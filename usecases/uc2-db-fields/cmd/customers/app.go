@@ -284,13 +284,8 @@ func loadRow(ctx context.Context, pool *pgxpool.Pool, id string) (*storedRow, er
 	return &s, nil
 }
 
-func openRow(ks *keyset.Keyset, o *sealbatch.Opener, s *storedRow) (*customer, error) {
-	if o == nil {
-		var err error
-		if o, err = sealbatch.Open(ks, s.record); err != nil {
-			return nil, err
-		}
-	}
+// openRow opens a row's fields with an already-unwrapped data key (see readAndOpen).
+func openRow(o *sealbatch.Opener, s *storedRow) (*customer, error) {
 	var vals [3]string
 	for i, f := range s.fields {
 		pt, err := o.Open(ctxFor(s.id, columns[i]), f)
@@ -302,21 +297,61 @@ func openRow(ks *keyset.Keyset, o *sealbatch.Opener, s *storedRow) (*customer, e
 	return &customer{ID: s.id, Name: vals[0], Email: vals[1], SSN: vals[2]}, nil
 }
 
+// errOpen marks a data-key record that no live keyset could open (tampered or foreign).
+var errOpen = errors.New("open failed")
+
+// maxOpenAttempts bounds how many times readAndOpen re-reads a record while the keyset moves.
+const maxOpenAttempts = 3
+
+// readAndOpen reads a data-key record and unwraps it with the live keyset, without racing a
+// rotation. Neither load order is safe alone: a keyset loaded before the SELECT can miss a key
+// added since (rotation start: records are re-wrapped to the new primary right after it is
+// stored), and one loaded after can miss a key dropped since (rotation end: old keys go only
+// after every re-wrap committed). So it opens with the pre-SELECT snapshot, falls back to a
+// fresh post-SELECT load, and if the keyset moved during the read but neither opened (a whole
+// add-and-drop inside the window) it reads again. A failure while the keyset did not move is
+// genuine and returns errOpen at once. read's own errors (no rows, db) pass through unchanged.
+func (a *app) readAndOpen(read func() ([]byte, error)) (*sealbatch.Opener, error) {
+	for attempt := 0; attempt < maxOpenAttempts; attempt++ {
+		before := a.ks.Load()
+		rec, err := read()
+		if err != nil {
+			return nil, err
+		}
+		if o, err := sealbatch.Open(before, rec); err == nil {
+			return o, nil
+		}
+		after := a.ks.Load()
+		if after == before {
+			return nil, errOpen
+		}
+		if o, err := sealbatch.Open(after, rec); err == nil {
+			return o, nil
+		}
+	}
+	return nil, errOpen
+}
+
 func (a *app) getCustomer(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool) {
-	// Snapshot the keyset BEFORE reading the record. A rotation drops old keys only after
-	// every re-wrap has committed, so a keyset loaded before the drop still holds the old
-	// and new keys (opens either record), and one loaded after it is followed by a SELECT
-	// that sees the re-wrapped record. Loading after the SELECT would race the drop.
-	ks := a.ks.Load()
-	s, err := loadRow(r.Context(), pool, r.PathValue("id"))
+	var s *storedRow
+	o, err := a.readAndOpen(func() ([]byte, error) {
+		var err error
+		if s, err = loadRow(r.Context(), pool, r.PathValue("id")); err != nil {
+			return nil, err
+		}
+		return s.record, nil
+	})
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, http.StatusNotFound, "no such customer")
+		return
+	} else if errors.Is(err, errOpen) {
+		fail(w, http.StatusUnprocessableEntity, "open failed")
 		return
 	} else if err != nil {
 		fail(w, http.StatusInternalServerError, "db error")
 		return
 	}
-	c, err := openRow(ks, nil, s)
+	c, err := openRow(o, s)
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, "open failed")
 		return
@@ -348,18 +383,20 @@ func (a *app) getBatch(w http.ResponseWriter, r *http.Request, pool *pgxpool.Poo
 		return
 	}
 	ctx := r.Context()
-	ks := a.ks.Load() // before the SELECT; see getCustomer
 	var rec []byte
-	if err := pool.QueryRow(ctx, `SELECT record FROM uc2_data_keys WHERE id = $1`, bid).Scan(&rec); errors.Is(err, pgx.ErrNoRows) {
+	o, err := a.readAndOpen(func() ([]byte, error) {
+		rec = nil
+		err := pool.QueryRow(ctx, `SELECT record FROM uc2_data_keys WHERE id = $1`, bid).Scan(&rec)
+		return rec, err
+	})
+	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, http.StatusNotFound, "no such batch")
+		return
+	} else if errors.Is(err, errOpen) {
+		fail(w, http.StatusUnprocessableEntity, "open failed")
 		return
 	} else if err != nil {
 		fail(w, http.StatusInternalServerError, "db error")
-		return
-	}
-	o, err := sealbatch.Open(ks, rec)
-	if err != nil {
-		fail(w, http.StatusUnprocessableEntity, "open failed")
 		return
 	}
 	rows, err := pool.Query(ctx, `SELECT id, name, email, ssn FROM uc2_customers WHERE batch_id = $1 ORDER BY id`, bid)
@@ -375,7 +412,7 @@ func (a *app) getBatch(w http.ResponseWriter, r *http.Request, pool *pgxpool.Poo
 			fail(w, http.StatusInternalServerError, "db error")
 			return
 		}
-		c, err := openRow(nil, o, &s)
+		c, err := openRow(o, &s)
 		if err != nil {
 			fail(w, http.StatusUnprocessableEntity, "open failed")
 			return
