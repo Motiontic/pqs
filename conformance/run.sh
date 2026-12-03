@@ -1,14 +1,15 @@
 #!/usr/bin/env bash
-# make conformance: run each SDK's vector runner against spec/vectors.
+# make conformance: each SDK's vector runner against spec/vectors, then the cross-language matrix
+# (conformance/matrix.mjs: seal/sign in each of ts/py/go, open/verify in each, 9 + 9 pairs).
 #
-# L00 skeleton. An SDK is "pending" until its loop (L01 ts, L02 py, L03 go) adds the runner file
-# below; L04 adds the cross-language matrix here. Missing toolchains are skipped.
-# PQS_CONFORMANCE_STRICT=1 turns "pending" and "skipped" into failures (L04 sets this).
+# Strict by default (L04): a missing runner or toolchain is a failure, because `make ci` installs
+# every toolchain first. PQS_CONFORMANCE_STRICT=0 downgrades "pending"/"skipped" to warnings for a
+# partial local run. PQS_CONFORMANCE_REPORT=FILE also writes the matrix result as JSON.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$(pwd)/.toolchain/bin:$PATH"
 have() { command -v "$1" >/dev/null 2>&1; }
-STRICT=${PQS_CONFORMANCE_STRICT:-0}
+STRICT=${PQS_CONFORMANCE_STRICT:-1}
 fail=0; pending=0
 
 run_lang() { # lang tool runner-file command...
@@ -22,6 +23,21 @@ run_lang() { # lang tool runner-file command...
 run_lang ts node packages/ts/test/vectors.test.ts node --test packages/ts/test/vectors.test.ts
 run_lang py python3 packages/py/tests/test_vectors.py env PYTHONPATH=packages/py python3 -m unittest tests.test_vectors -v
 run_lang go go packages/go/vectors_test.go bash -c 'cd packages/go && go test -run Vectors .'
+
+# Cross-language matrix: needs all three runtimes.
+if have node && have python3 && have go; then
+  echo "==> matrix: node conformance/matrix.mjs"
+  if node conformance/matrix.mjs ${PQS_CONFORMANCE_REPORT:+--report "$PQS_CONFORMANCE_REPORT"}; then
+    echo "PASS    matrix"
+  else
+    echo "FAIL    matrix"; fail=$((fail+1))
+  fi
+  # The matrix runner's own tests (option parsing, cleanup of private keysets on interrupt).
+  echo "==> matrix tests: node --test conformance/*.test.mjs"
+  if node --test conformance/*.test.mjs; then echo "PASS    matrix tests"; else echo "FAIL    matrix tests"; fail=$((fail+1)); fi
+else
+  echo "SKIP    matrix: needs node, python3 and go"; pending=$((pending+1))
+fi
 
 echo "conformance: $fail failed, $pending pending/skipped (strict=$STRICT)"
 [ "$fail" -eq 0 ] || exit 1
