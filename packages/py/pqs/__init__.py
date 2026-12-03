@@ -17,7 +17,7 @@ from . import (  # noqa: F401
     webhooks,
     seal_batch,
 )
-from .errors import NotImplementedYet, OpenError, PQSError, VerifyError  # noqa: F401
+from .errors import KeysetError, NotImplementedYet, OpenError, PolicyError, PQSError, VerifyError  # noqa: F401
 
 __all__ = [
     "seal",
@@ -32,8 +32,10 @@ __all__ = [
     "rotate",
     "webhooks",
     "seal_batch",
+    "KeysetError",
     "NotImplementedYet",
     "OpenError",
+    "PolicyError",
     "PQSError",
     "VerifyError",
 ]

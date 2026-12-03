@@ -18,3 +18,12 @@ class OpenError(PQSError):
 
 class VerifyError(PQSError):
     """The single error verify()/check() raise (spec/envelope.md section 5, spec/tokens.md)."""
+
+
+class KeysetError(PQSError):
+    """A keyset file is invalid, or a keyset cannot be used for the requested operation
+    (wrong purpose, no secret for the primary key, unknown kid, retiring the primary...)."""
+
+
+class PolicyError(PQSError):
+    """A pqs.policy.yaml file is invalid or asks for something this build cannot do."""

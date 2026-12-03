@@ -1,25 +1,251 @@
-"""pqs.keyset: stub. Implemented by the loop that owns packages/*/keyset (see loops/)."""
+"""pqs.keyset: keysets for one purpose with exactly one primary key (spec/keyset.md).
 
-from ..errors import NotImplementedYet
+Keysets are immutable: ``add``, ``promote`` and ``retire`` return a new keyset.
 
-__all__ = ["create", "load", "add", "promote", "retire"]
+    ks = keyset.create("seal")
+    ks = keyset.add(ks)                       # new key, status "active"
+    ks = keyset.promote(ks, ks.keys[1].kid)   # it becomes primary, the old primary "active"
+    text = keyset.dump(ks)                    # JSON; contains secrets: never commit it
+    ks2 = keyset.load(text)                   # str/bytes JSON, a dict, or a pathlib.Path
+    pub = keyset.public(ks)                   # no secrets: can seal / verify only
+"""
+
+from __future__ import annotations
+
+import datetime as _dt
+import json
+import os
+from collections.abc import Mapping
+from dataclasses import dataclass, field, replace
+from pathlib import Path
+from typing import Union
+
+from .. import _suite as S
+from ..errors import KeysetError
+
+__all__ = ["Key", "Keyset", "create", "load", "dump", "public", "add", "promote", "retire"]
+
+FORMAT_VERSION = 0
+STATUSES = ("primary", "active", "retired")
+_TOP_FIELDS = {"pqs_keyset", "purpose", "keys"}
+_KEY_FIELDS = {"kid", "suite", "status", "created", "public", "secret"}
 
 
-def create(*args: object, **kwargs: object) -> None:
-    raise NotImplementedYet("keyset.create")
+@dataclass(frozen=True)
+class Key:
+    kid: bytes
+    suite: str
+    status: str
+    created: str
+    public: bytes = field(repr=False)
+    secret: bytes | None = field(default=None, repr=False)
+
+    @property
+    def kid_hex(self) -> str:
+        return self.kid.hex()
+
+    @property
+    def suite_id(self) -> int:
+        return S.SUITE_NAMES[self.suite]
 
 
-def load(*args: object, **kwargs: object) -> None:
-    raise NotImplementedYet("keyset.load")
+@dataclass(frozen=True)
+class Keyset:
+    purpose: str
+    keys: tuple[Key, ...]
+
+    @property
+    def primary(self) -> Key:
+        return next(k for k in self.keys if k.status == "primary")
+
+    @property
+    def is_private(self) -> bool:
+        return all(k.secret is not None for k in self.keys)
+
+    def find(self, kid: bytes) -> Key | None:
+        """The key with this kid, or None. Kids are not secret, so a plain compare is fine."""
+        for k in self.keys:
+            if k.kid == kid:
+                return k
+        return None
+
+    def __repr__(self) -> str:
+        return f"Keyset(purpose={self.purpose!r}, keys={list(self.keys)!r})"
 
 
-def add(*args: object, **kwargs: object) -> None:
-    raise NotImplementedYet("keyset.add")
+def _now() -> str:
+    return _dt.datetime.now(_dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def promote(*args: object, **kwargs: object) -> None:
-    raise NotImplementedYet("keyset.promote")
+def _new_key(purpose: str, suite: str, status: str) -> Key:
+    secret = os.urandom(S.SECRET_LEN[purpose])
+    pub = S.public_from_secret(purpose, secret)
+    return Key(S.kid(S.SUITE_NAMES[suite], purpose, pub), suite, status, _now(), pub, secret)
 
 
-def retire(*args: object, **kwargs: object) -> None:
-    raise NotImplementedYet("keyset.retire")
+def _check_purpose_suite(purpose: object, suite: object) -> None:
+    if purpose not in S.PURPOSES:
+        raise KeysetError(f"pqs: unknown keyset purpose {purpose!r}")
+    if suite not in S.SUITE_NAMES:
+        raise KeysetError(f"pqs: unsupported suite {suite!r}")
+
+
+def _validate(ks: Keyset) -> Keyset:
+    primaries = sum(1 for k in ks.keys if k.status == "primary")
+    if primaries != 1:
+        raise KeysetError("pqs: a keyset needs exactly one primary key")
+    if len({k.kid for k in ks.keys}) != len(ks.keys):
+        raise KeysetError("pqs: duplicate kid in keyset")
+    return ks
+
+
+def _kid_bytes(kid: bytes | str) -> bytes:
+    if isinstance(kid, (bytes, bytearray)):
+        return bytes(kid)
+    if isinstance(kid, str):
+        try:
+            return bytes.fromhex(kid)
+        except ValueError:
+            raise KeysetError("pqs: kid must be bytes or hex") from None
+    raise TypeError("kid must be bytes or a hex string")
+
+
+def _require(ks: object) -> Keyset:
+    if not isinstance(ks, Keyset):
+        raise TypeError("expected a pqs.keyset.Keyset")
+    return ks
+
+
+def create(purpose: str, suite: str = "PQS-DEFAULT") -> Keyset:
+    """A new private keyset with one fresh primary key."""
+    _check_purpose_suite(purpose, suite)
+    return Keyset(purpose, (_new_key(purpose, suite, "primary"),))
+
+
+def add(ks: Keyset, suite: str = "PQS-DEFAULT") -> Keyset:
+    """A copy of ``ks`` with one new key, status ``active``."""
+    _require(ks)
+    _check_purpose_suite(ks.purpose, suite)
+    key = _new_key(ks.purpose, suite, "active")
+    if ks.find(key.kid) is not None:
+        raise KeysetError("pqs: kid collision")
+    return _validate(Keyset(ks.purpose, ks.keys + (key,)))
+
+
+def promote(ks: Keyset, kid: bytes | str) -> Keyset:
+    """``kid`` becomes primary; the old primary becomes ``active``. The new primary needs its secret
+    for seal/sign keysets that are private; a public keyset may promote too (seal needs no secret)."""
+    _require(ks)
+    k = _kid_bytes(kid)
+    if ks.find(k) is None:
+        raise KeysetError("pqs: kid not in keyset")
+    keys = tuple(
+        replace(x, status="primary") if x.kid == k else replace(x, status="active") if x.status == "primary" else x
+        for x in ks.keys
+    )
+    return _validate(Keyset(ks.purpose, keys))
+
+
+def retire(ks: Keyset, kid: bytes | str) -> Keyset:
+    """``kid`` becomes ``retired`` (still opens / verifies). The primary cannot be retired."""
+    _require(ks)
+    k = _kid_bytes(kid)
+    key = ks.find(k)
+    if key is None:
+        raise KeysetError("pqs: kid not in keyset")
+    if key.status == "primary":
+        raise KeysetError("pqs: cannot retire the primary key; promote another key first")
+    keys = tuple(replace(x, status="retired") if x.kid == k else x for x in ks.keys)
+    return _validate(Keyset(ks.purpose, keys))
+
+
+def public(ks: Keyset) -> Keyset:
+    """The same keyset without secrets (for encrypt-only or verify-only services)."""
+    _require(ks)
+    return Keyset(ks.purpose, tuple(replace(k, secret=None) for k in ks.keys))
+
+
+def dump(ks: Keyset) -> str:
+    """Keyset JSON (keyset.md section 4). A private keyset's JSON is a secret."""
+    _require(ks)
+    keys = []
+    for k in ks.keys:
+        d = {"kid": k.kid.hex(), "suite": k.suite, "status": k.status, "created": k.created, "public": S.b64u(k.public)}
+        if k.secret is not None:
+            d["secret"] = S.b64u(k.secret)
+        keys.append(d)
+    return json.dumps({"pqs_keyset": FORMAT_VERSION, "purpose": ks.purpose, "keys": keys}, indent=2) + "\n"
+
+
+Source = Union[str, bytes, bytearray, Mapping, os.PathLike]
+
+
+def load(source: Source) -> Keyset:
+    """Load and fully re-check a keyset: ``str``/``bytes`` are JSON text, a ``Mapping`` is parsed JSON,
+    an ``os.PathLike`` (e.g. ``pathlib.Path``) is a file to read. Raises KeysetError on any problem."""
+    if isinstance(source, os.PathLike):
+        source = Path(source).read_bytes()
+    if isinstance(source, (str, bytes, bytearray)):
+        try:
+            source = json.loads(source, parse_constant=_reject_constant)
+        except (ValueError, UnicodeDecodeError):
+            raise KeysetError("pqs: keyset is not valid JSON") from None
+    if not isinstance(source, Mapping):
+        raise KeysetError("pqs: keyset must be a JSON object")
+    return _from_obj(source)
+
+
+def _reject_constant(name: str) -> None:
+    raise ValueError(f"non-standard JSON constant {name}")
+
+
+def _from_obj(obj: Mapping) -> Keyset:
+    if set(obj) - _TOP_FIELDS:
+        raise KeysetError("pqs: unknown top-level field in keyset")
+    v = obj.get("pqs_keyset")
+    if type(v) is not int or v != FORMAT_VERSION:
+        raise KeysetError("pqs: unsupported keyset format version")
+    purpose = obj.get("purpose")
+    if purpose not in S.PURPOSES:
+        raise KeysetError("pqs: unknown keyset purpose")
+    raw = obj.get("keys")
+    if not isinstance(raw, list) or not raw:
+        raise KeysetError("pqs: keyset has no keys")
+    keys = tuple(_key_from_obj(purpose, d) for d in raw)
+    return _validate(Keyset(purpose, keys))
+
+
+def _key_from_obj(purpose: str, d: object) -> Key:
+    if not isinstance(d, Mapping):
+        raise KeysetError("pqs: key entry must be an object")
+    if set(d) - _KEY_FIELDS or not {"kid", "suite", "status", "created", "public"} <= set(d):
+        raise KeysetError("pqs: key entry has unknown or missing fields")
+    suite, status, created = d["suite"], d["status"], d["created"]
+    _check_purpose_suite(purpose, suite)
+    if status not in STATUSES:
+        raise KeysetError("pqs: unknown key status")
+    if not isinstance(created, str):
+        raise KeysetError("pqs: created must be a string")
+    try:
+        kid_text = d["kid"]
+        if not isinstance(kid_text, str) or kid_text != kid_text.lower() or len(kid_text) != 2 * S.KID_LEN:
+            raise ValueError
+        kid = bytes.fromhex(kid_text)
+        pub = S.from_b64u(d["public"])
+        secret = S.from_b64u(d["secret"]) if "secret" in d else None
+    except (ValueError, TypeError):
+        raise KeysetError("pqs: bad kid, public or secret encoding") from None
+    if len(pub) != S.PUBLIC_LEN[purpose]:
+        raise KeysetError("pqs: public key has the wrong length")
+    if secret is not None:
+        if len(secret) != S.SECRET_LEN[purpose]:
+            raise KeysetError("pqs: secret has the wrong length")
+        try:
+            derived = S.public_from_secret(purpose, secret)
+        except ValueError:
+            raise KeysetError("pqs: secret is not a valid key") from None
+        if derived != pub:
+            raise KeysetError("pqs: public key does not match secret")
+    if S.kid(S.SUITE_NAMES[suite], purpose, pub) != kid:
+        raise KeysetError("pqs: kid does not match public key")
+    return Key(kid, suite, status, created, pub, secret)
