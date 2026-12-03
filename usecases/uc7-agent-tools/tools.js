@@ -22,6 +22,9 @@ const AGENT_ID = process.env.PQS_UC7_AGENT_ID || 'uc7-agent';
 const AGENT_URL = process.env.PQS_UC7_AGENT_URL || '';
 const MAX_BODY = 256 * 1024;
 const MAX_ENTRIES = 10000; // the log is in memory; when it is full every call is refused (fail closed)
+// POST /audit/verify must take a full log: an entry is about 5 KB (mostly its ML-DSA-65 + Ed25519
+// signature) and at most 6 KiB, since every event field is length-bounded.
+const MAX_LOG_BODY = MAX_ENTRIES * 6 * 1024;
 
 const TOOLS = {
   add(args) {
@@ -130,7 +133,7 @@ async function main() {
     res.end(s);
   }
 
-  function readBody(req) {
+  function readBody(req, limit = MAX_BODY) {
     return new Promise((resolve, reject) => {
       const chunks = [];
       let n = 0;
@@ -138,7 +141,7 @@ async function main() {
       req.on('data', (c) => {
         if (tooBig) return; // drained and dropped; the 413 closes the connection
         n += c.length;
-        if (n > MAX_BODY) { tooBig = true; chunks.length = 0; reject(Object.assign(new Error('body too large'), { status: 413 })); return; }
+        if (n > limit) { tooBig = true; chunks.length = 0; reject(Object.assign(new Error('body too large'), { status: 413 })); return; }
         chunks.push(c);
       });
       req.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
@@ -152,7 +155,7 @@ async function main() {
     if (req.method === 'GET' && path === '/audit/log') return send(res, 200, log.text(), 'application/x-ndjson');
     if (req.method === 'GET' && path === '/audit/head') return send(res, 200, { entries: log.length, head: log.head });
     if (req.method === 'GET' && path === '/keys/audit-public') return send(res, 200, keyset.toJSON(logPublic, { secret: false }));
-    if (req.method === 'POST' && path === '/audit/verify') return send(res, 200, audit.verify(logPublic, await readBody(req)));
+    if (req.method === 'POST' && path === '/audit/verify') return send(res, 200, audit.verify(logPublic, await readBody(req, MAX_LOG_BODY)));
     if (req.method === 'POST' && path === '/rpc') {
       let body;
       try {

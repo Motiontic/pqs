@@ -85,11 +85,18 @@ export async function run(ctx) {
     await fs.writeFile(logPath, logText);
     const good = await pqs(ctx, ['audit', 'verify', '-k', pubPath, '--length', String(head.entries), '--head', head.head, logPath]);
     const decisions = new Set(events.map((e) => `${e.decision}:${e.reason ?? ''}`));
+    // Regression: ISSUE-002 (found by /qa on 2026-12-04): the tool server's verifier refused logs
+    // over 256 KiB (about 50 entries) with 413. The live log repeated past that size must get a
+    // verdict: first bad entry = the first repeated line, reason seq.
+    const reps = Math.ceil((300 * 1024) / Math.max(logText.length, 1)) + 1;
+    const big = await post(tools, '/audit/verify', logText.repeat(reps), true).catch((e) => ({ status: 0, body: { error: String(e) } }));
+    const bigOk = big.status === 200 && big.body.ok === false && big.body.firstBad === head.entries && big.body.reason === 'seq';
     const recorded = ['accepted:', 'refused:unsigned', 'refused:signature', 'refused:agent', 'refused:args', 'refused:replay'].every((d) => decisions.has(d));
     check(
       'audit log verifies and records every decision',
-      good.code === 0 && good.stdout === `ok ${head.entries} ${head.head}\n` && recorded && entries.length === head.entries,
-      `pqs: exit ${good.code} ${JSON.stringify(good.stdout + good.stderr)}; ${entries.length} entries; decisions ${[...decisions].join(', ')}`,
+      good.code === 0 && good.stdout === `ok ${head.entries} ${head.head}\n` && recorded && entries.length === head.entries && bigOk,
+      `pqs: exit ${good.code} ${JSON.stringify(good.stdout + good.stderr)}; ${entries.length} entries; decisions ${[...decisions].join(', ')}; ` +
+        `${logText.length * reps}-byte log: ${short(big)}`,
     );
 
     // 7. Edited log entry detected: rewrite the replay refusal as "accepted" (a cover-up). Both
