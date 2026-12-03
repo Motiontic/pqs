@@ -1,6 +1,6 @@
 {
   "name": "@pqs/sdk",
-  "version": "0.0.0",
+  "version": "0.1.0",
   "private": true,
   "type": "module",
   "description": "PQS post-quantum seal SDK for Node (TypeScript, run with Node >= 26 type stripping)",
@@ -12,5 +12,10 @@
   },
   "scripts": {
     "test": "node --test test/"
-  }
+  },
+  "files": [
+    "**/*.ts",
+    "!**/*.test.ts",
+    "!test/**"
+  ]
 }
