@@ -1,19 +1,22 @@
-# L10-scanner-cbom
+# L11-harden-release
 
-Wave 3 · needs: L04
+Wave 4 · needs: L05, L06, L07, L08, L09, L10
 
 ## Goal
-`pqs scan` + CycloneDX 1.7 CBOM, and the migration use case (UC8).
+Harden and cut v0.1.0.
 
 ## Owns (only edit these)
-- `cli/scan`
-- `cli/cbom`
-- `usecases/uc8-migration/`
+- `fuzz/`
+- `timing/`
+- packages/* (bug fixes only)
+- `docs/`
 
 ## Acceptance criteria
-- [ ] Scan Node/Python/Go source, package manifests, JWT/JWKS, TLS and SSH configs, PEM certificates; classify each finding (algorithm, use, quantum-vulnerable yes/no)
-- [ ] `pqs cbom` writes CycloneDX 1.7 that validates against the official schema
-- [ ] UC8: seeded legacy Node app (RS256 JWT, RSA-OAEP, ECDH); scan recall 100% on the seeded list; after the swap, old and new tokens both work and new data is PQ-only
+- [ ] Time-boxed fuzzing of envelope, keyset and token parsers in the Witness build; zero crashes
+- [ ] Timing tests on PQS's own compare and parse paths; NIST ACVP vectors for ML-KEM/ML-DSA through each engine
+- [ ] Suites PQS-HIGH (P-384 + ML-KEM-1024, P-384 + ML-DSA-87) and PQS-CNSA
+- [ ] Docs: quickstart per language, migration guide, threat model
+- [ ] Release dry-run for npm, PyPI and a Go tag; all 8 UCs pass on a fresh `witness base-deploy` of main
 
 ## Rules for every PQS loop
 - PQS never implements crypto math. Only call: Node `node:crypto` (OpenSSL >= 3.5), Python `cryptography` >= 47 (OpenSSL >= 3.5), Go stdlib (`crypto/mlkem`, `crypto/mldsa`, Go >= 1.27). Composing primitives (X-Wing combiner, RFC 10073 composite signatures, HKDF, AEAD) is allowed and must match `spec/` byte for byte.
@@ -50,19 +53,19 @@ Full context: PRD and plan on Intraface, https://app.intraface.cc/b/quantum-safe
   and start commands are fixed in `witness/pqs.config.json`. Don't change it; if you need a change,
   write it up in the PR description.
 - Edit only the folders this loop owns. Never merge.
-- Wiring: every service gets `PORT` and the internal URL of each other service as `PQS_<SVC>_URL`
-  (for example `PQS_UC1_API_URL`, `PQS_UC5_RECEIVER_URL`; see `wiring` in `witness/pqs.config.json`).
-  The harness runs `usecases/<uc>/scenario.mjs` for `/run/<uc>`. Make your use case's scenario
-  report real checks (pass/fail per planned check) instead of `pending`.
-- Postgres (uc2): Witness has no Postgres service. Use `DATABASE_URL` when it is set; otherwise the
-  uc2 Go service starts its own throwaway Postgres, for example with
-  `github.com/fergusstrange/embedded-postgres` (binaries fetched on first start; data under a temp
-  dir; pick an unreserved port such as 54329). Keep the health route answering only once the DB is up.
-- Object storage (uc3): there's no MinIO. Use `S3_ENDPOINT` when it is set; otherwise start an
-  in-process S3-compatible server (for example `moto[server]`'s ThreadedMotoServer on an unreserved
-  port such as 8399), with the dependency in `usecases/uc3-backups/requirements.txt`.
-- Several wave-3 loops run in parallel. Where you must register a new command or route in a shared
-  dispatch file (for example the `packages/go/cli` command table for `pqs sign --release`, `pqs scan`
-  or `pqs cbom`), keep it to the smallest additive edit. The wave runner rebases before merging.
-- Go use-case binaries are built by `scripts/ci/build.sh` from `usecases/<uc>/cmd/<name>`
-  (one go.mod per use case is fine). Node and Python services start through `scripts/run.sh`.
+- All 8 use cases pass on `main` already (uc1..uc8 are live). The fresh `witness base-deploy` of
+  `main` is done by the wave runner after your PR merges, so don't try to run it yourself.
+- Suites PQS-HIGH and PQS-CNSA need changes in `spec/` (suite ids, vectors) and in all three SDKs.
+  That is allowed for this loop, beyond "bug fixes only". Keep the three SDKs and the conformance
+  matrix (`conformance/`) in agreement, and regenerate vectors with the existing reference checkers.
+  Still wrap only node:crypto, pyca/cryptography and the Go stdlib; check each engine actually
+  exposes P-384, ML-KEM-1024 and ML-DSA-87, and write down any gap instead of hand-rolling.
+- Fuzzing runs inside `make ci` (the Witness build), so time-box it: about 30-60 s per target and a
+  few minutes in total. Go native fuzzing (`go test -fuzz`) and Node/Python property tests are fine.
+  Commit a small corpus. Crashes fail the build.
+- NIST ACVP vectors: vendor a small public subset (keyGen/encap/decap for ML-KEM, keyGen/sigVer for
+  ML-DSA) with its source URL. Don't fetch it at build time.
+- Release dry-run means no publishing and no credentials: `npm pack --dry-run`, a Python sdist/wheel
+  build, and a local Go tag (`git tag -n`), never pushed. Record the outputs as proof.
+- `make ci` must stay green and reasonably fast; a new step goes in `scripts/ci/` with a Makefile
+  target, as a minimal additive edit to shared files.
