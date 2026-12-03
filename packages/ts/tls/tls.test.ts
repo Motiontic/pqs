@@ -18,12 +18,12 @@ test('exported from the entry point', () => {
 test('hybrid only by default; fallback flag adds X25519', () => {
   assert.equal(groups(), 'X25519MLKEM768');
   assert.equal(groups({ fallback: false }), 'X25519MLKEM768');
-  assert.equal(groups({ fallback: true }), 'X25519MLKEM768:X25519');
+  assert.equal(groups({ fallback: true }), 'X25519MLKEM768/X25519');
   const s = serverOptions({ key, cert });
   assert.equal(s.ecdhCurve, 'X25519MLKEM768');
   assert.equal(s.minVersion, 'TLSv1.3');
   assert.equal('fallback' in s, false);
-  assert.equal(clientConfig({ fallback: true }).ecdhCurve, 'X25519MLKEM768:X25519');
+  assert.equal(clientConfig({ fallback: true }).ecdhCurve, 'X25519MLKEM768/X25519');
 });
 
 test('rejects options that would weaken or bypass the hybrid group', () => {
@@ -99,6 +99,26 @@ test('fallback on: a classical-only client gets X25519; a hybrid client still ge
   t.after(() => s.srv.close());
   assert.deepEqual(await connect(s.port, { ecdhCurve: 'X25519' }), { client: 'X25519', server: 'X25519' });
   assert.deepEqual(await connect(s.port, clientConfig()), { client: 'X25519MLKEM768', server: 'X25519MLKEM768' });
+});
+
+test('fallback on: a client that lists X25519 first but supports the hybrid still gets the hybrid', async (t) => {
+  // The client sends a key share for X25519 only; the fallback server must still prefer
+  // X25519MLKEM768 (via HelloRetryRequest) rather than accept the classical share.
+  const s = await server(true);
+  t.after(() => s.srv.close());
+  assert.deepEqual(await connect(s.port, { ecdhCurve: 'X25519:X25519MLKEM768' }), { client: 'X25519MLKEM768', server: 'X25519MLKEM768' });
+  assert.deepEqual(await connect(s.port, { ecdhCurve: 'X25519' }), { client: 'X25519', server: 'X25519' });
+});
+
+test('fallback client: hybrid against a hybrid server, X25519 against a classical-only server', async (t) => {
+  const s = await server(true);
+  t.after(() => s.srv.close());
+  assert.deepEqual(await connect(s.port, clientConfig({ fallback: true })), { client: 'X25519MLKEM768', server: 'X25519MLKEM768' });
+  const classical = tls.createServer({ key, cert, ecdhCurve: 'X25519', minVersion: 'TLSv1.3' }, (c) => c.end('ok'));
+  await new Promise<void>((r) => classical.listen(0, '127.0.0.1', () => r()));
+  t.after(() => classical.close());
+  const r = await connect((classical.address() as net.AddressInfo).port, clientConfig({ fallback: true }));
+  assert.deepEqual(r, { client: 'X25519', server: 'ok' });
 });
 
 test('a HelloRetryRequest is followed to the real ServerHello', async (t) => {

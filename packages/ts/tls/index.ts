@@ -49,9 +49,14 @@ function fallbackOf(opts: HybridOptions): boolean {
   return f;
 }
 
-/** The OpenSSL group list for these options, most preferred first. */
+/**
+ * The OpenSSL group list for these options, most preferred first. With fallback the two groups are
+ * separate tuples ("/", OpenSSL >= 3.5): a server then picks X25519MLKEM768 whenever the client
+ * supports it, with a HelloRetryRequest if needed, instead of taking a client's X25519 key share
+ * just because the client listed X25519 first (":" in one tuple would allow that downgrade).
+ */
 export function groups(opts: HybridOptions = {}): string {
-  return fallbackOf(opts) ? `${HYBRID_GROUP}:${FALLBACK_GROUP}` : HYBRID_GROUP;
+  return fallbackOf(opts) ? `${HYBRID_GROUP}/${FALLBACK_GROUP}` : HYBRID_GROUP;
 }
 
 function hybrid<T extends tls.SecureContextOptions & { minVersion?: tls.SecureVersion; maxVersion?: tls.SecureVersion }>(

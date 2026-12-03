@@ -173,3 +173,17 @@ func TestNegotiatedGroupBeforeHandshake(t *testing.T) {
 		t.Errorf("got %q", g)
 	}
 }
+
+// A client that supports the hybrid but lists X25519 first still gets the hybrid from a fallback
+// server: the server's preference wins, not the client's first key share.
+func TestFallbackServerPrefersHybridOverClientOrder(t *testing.T) {
+	srv, cli := configs(t, true, true)
+	cli.CurvePreferences = []tls.CurveID{tls.X25519, tls.X25519MLKEM768}
+	c, s, err := handshake(t, srv, cli)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c != "X25519MLKEM768" || s != "X25519MLKEM768" {
+		t.Fatalf("got client=%s server=%s, want X25519MLKEM768 on both", c, s)
+	}
+}
