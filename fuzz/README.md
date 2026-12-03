@@ -25,3 +25,8 @@ it only copies public test vectors, the keyset seeds are **public** keysets) plu
 themselves. Reproduce a TS/Python run with `--seed HEX` (printed at the start). Crashing inputs are
 written to `$PQS_FUZZ_CRASH_DIR` (default `$TMPDIR/pqs-fuzz-crashers`); Go writes its own under
 `fuzz/go/testdata/fuzz/`, which `go test .` then replays as a regression test once committed.
+
+Reading Go output: `go test -fuzz` adds a worker's executions to the `execs:` counter only when
+that worker hands a batch back, so the line can sit at `(0/sec)` for seconds while all workers run
+at full CPU, and the final count leaves out batches still in flight. A low final `execs:` is not a
+stall; a hang or crash is reported as `FAIL` with the input written under `testdata/fuzz/`.
