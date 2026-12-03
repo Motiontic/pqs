@@ -18,12 +18,12 @@ async function get(base, p, method = 'GET') {
   return { code: r.status, body: method === 'HEAD' ? null : await r.json() };
 }
 
-test('the repo has exactly uc1..uc8, all valid (pending or active)', () => {
+test('the repo has exactly uc1..uc8, all valid and pending', () => {
   const list = discover(USECASES);
   assert.deepEqual(list.map((u) => u.id), ['uc1', 'uc2', 'uc3', 'uc4', 'uc5', 'uc6', 'uc7', 'uc8']);
   for (const u of list) {
     assert.deepEqual(u.errors, [], u.name);
-    assert.ok(u.status === 'pending' || u.status === 'active', u.name);
+    assert.equal(u.status, 'pending', u.name);
     assert.ok(u.services.length >= 1, u.name);
     assert.ok(fs.existsSync(path.join(u.dir, u.runner)), `${u.name} runner exists`);
   }
@@ -63,19 +63,16 @@ test('HTTP API against the real use cases', async (t) => {
   const rep = await get(base, '/report');
   assert.equal(rep.code, 200);
   assert.equal(rep.body.usecases.length, 8);
-  // Use cases go live one loop at a time: pending ones stay pending, active ones are not_run until
-  // called, and with no wiring (env {}) an active one fails its "service wired" checks.
-  const live = new Set(discover(USECASES).filter((u) => u.status === 'active').map((u) => u.id));
-  for (const u of rep.body.usecases) assert.equal(u.status, live.has(u.id) ? 'not_run' : 'pending', u.id);
-  assert.equal(rep.body.summary.pending, 8 - live.size);
+  assert.ok(rep.body.usecases.every((u) => u.status === 'pending'));
+  assert.equal(rep.body.summary.pending, 8);
 
   const one = await get(base, '/run/uc3');
   assert.equal(one.code, 200);
-  assert.equal(one.body.status, live.has('uc3') ? 'fail' : 'pending');
+  assert.equal(one.body.status, 'pending');
   assert.equal((await get(base, '/run/uc3-backups')).body.id, 'uc3');
 
   const all = await get(base, '/run/all');
-  assert.equal(all.body.status, live.size ? 'fail' : 'pending');
+  assert.equal(all.body.status, 'pending');
   assert.equal(all.body.results.length, 8);
 
   assert.equal((await get(base, '/run/uc99')).code, 404);
