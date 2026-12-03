@@ -41,13 +41,21 @@ function credentialsOk(body) {
 function readJson(req) {
   return new Promise((resolve, reject) => {
     let size = 0;
+    let tooLarge = false;
     const chunks = [];
     req.on('data', (c) => {
+      if (tooLarge) return; // discard the rest so the 413 reply reaches the client
       size += c.length;
-      if (size > MAX_BODY) { reject(Object.assign(new Error('body too large'), { status: 413 })); req.destroy(); return; }
+      if (size > MAX_BODY) {
+        tooLarge = true;
+        chunks.length = 0;
+        reject(Object.assign(new Error('body too large'), { status: 413, close: true }));
+        return;
+      }
       chunks.push(c);
     });
     req.on('end', () => {
+      if (tooLarge) return;
       if (!chunks.length) return resolve({});
       try { resolve(JSON.parse(Buffer.concat(chunks).toString('utf8'))); } catch { reject(Object.assign(new Error('bad json'), { status: 400 })); }
     });
@@ -136,7 +144,7 @@ export function createLoginService() {
 
   return http.createServer((req, res) => {
     handle(req, res).catch((e) => {
-      if (!res.headersSent) send(res, e?.status ?? 500, { error: e?.status ? e.message : 'internal error' });
+      if (!res.headersSent) send(res, e?.status ?? 500, { error: e?.status ? e.message : 'internal error' }, e?.close ? { connection: 'close' } : {});
       else res.end();
     });
   });
