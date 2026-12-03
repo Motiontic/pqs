@@ -1,6 +1,5 @@
-// pqs.tokens: ML-DSA-65 JWS login tokens (spec/tokens.md §1-2). L01 ships issue/check so the
-// token vectors and token-keyset domain separation are covered; reference mode (§3) and
-// legacy JWT verification are added by L05.
+// pqs.tokens: ML-DSA-65 JWS login tokens (spec/tokens.md). issue/check (§1-2, L01) and reference
+// mode for cookies (§3, L05). Classical RS256/ES256 tokens are read only by pqs.legacy.
 import crypto from 'node:crypto';
 import { PQSError, PQSVerifyError } from '../errors.ts';
 import { b64u, fromB64uOrNull } from '../internal/bytes.ts';
@@ -120,4 +119,122 @@ function claimsProblem(c: Record<string, unknown>): string | null {
   if (!Number.isSafeInteger(c.exp)) return 'claim exp must be an integer';
   if (typeof c.jti !== 'string' || c.jti.length === 0) return 'claim jti must be a non-empty string';
   return null;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Reference mode (spec/tokens.md §3): the browser cookie carries only a 32-byte random id; the
+// server stores the signed token under SHA-256(id) and runs the full check on every request.
+
+export const REF_PREFIX = 'pqsr.';
+export const REF_ID_LEN = 32;
+const REF_RE = /^pqsr\.[A-Za-z0-9_-]{43}$/;
+
+/**
+ * Server-side token store. Keys are lowercase hex SHA-256(id) (referenceKey), values are signed
+ * tokens. Methods may be sync or async (a Redis client fits directly).
+ */
+export interface ReferenceStore {
+  get(key: string): string | null | undefined | Promise<string | null | undefined>;
+  set(key: string, token: string, ttlSeconds: number): void | Promise<void>;
+  delete(key: string): unknown;
+}
+
+/** In-process store with per-entry expiry. For a single process (tests, demos); use a shared store in production. */
+export class MemoryStore implements ReferenceStore {
+  #m = new Map<string, { token: string; expires: number }>();
+  #clock: () => number;
+
+  /** `clock` returns milliseconds since the epoch (default Date.now). */
+  constructor(clock: () => number = Date.now) {
+    this.#clock = clock;
+  }
+
+  get(key: string): string | null {
+    const e = this.#m.get(key);
+    if (!e) return null;
+    if (this.#clock() >= e.expires) {
+      this.#m.delete(key);
+      return null;
+    }
+    return e.token;
+  }
+
+  set(key: string, token: string, ttlSeconds: number): void {
+    const now = this.#clock();
+    for (const [k, e] of this.#m) if (now >= e.expires) this.#m.delete(k);
+    this.#m.set(key, { token, expires: now + ttlSeconds * 1000 });
+  }
+
+  delete(key: string): boolean {
+    return this.#m.delete(key);
+  }
+
+  get size(): number {
+    return this.#m.size;
+  }
+}
+
+/** Store key for a cookie value: lowercase hex SHA-256(id). Null when the cookie is malformed. */
+export function referenceKey(cookie: unknown): string | null {
+  if (typeof cookie !== 'string' || !REF_RE.test(cookie)) return null;
+  const id = fromB64uOrNull(cookie.slice(REF_PREFIX.length));
+  if (id === null || id.length !== REF_ID_LEN) return null;
+  return crypto.createHash('sha256').update(id).digest('hex');
+}
+
+export interface ReferenceToken {
+  cookie: string; // "pqsr." || b64u(32 random bytes), ~48 bytes
+  token: string; // the signed token, kept server-side only
+  ttl: number; // seconds the store keeps it (exp - now)
+}
+
+/** Issue a token and store it; returns the cookie value to hand to the browser. */
+export async function issueReference(
+  keyset: Keyset,
+  store: ReferenceStore,
+  claims: Partial<Claims> & Record<string, unknown>,
+  opts: IssueOptions = {},
+): Promise<ReferenceToken> {
+  const now = opts.now ?? nowSeconds();
+  const token = issue(keyset, claims, { ...opts, now });
+  const exp = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')).exp as number;
+  const ttl = exp - now;
+  if (!(ttl > 0)) throw new PQSError('pqs: reference token is already expired');
+  const id = crypto.randomBytes(REF_ID_LEN);
+  const cookie = REF_PREFIX + b64u(id);
+  await store.set(referenceKey(cookie) as string, token, ttl);
+  return { cookie, token, ttl };
+}
+
+/**
+ * Resolve a cookie value and run the full check on the stored token. Malformed cookies, unknown
+ * ids, store failures and every check failure throw the single PQSVerifyError.
+ */
+export async function checkReference(keyset: Keyset, store: ReferenceStore, cookie: unknown, opts: CheckOptions): Promise<Claims> {
+  const key = referenceKey(cookie);
+  if (key === null) throw new PQSVerifyError('pqs: token check failed');
+  let token: unknown;
+  try {
+    token = await store.get(key);
+  } catch {
+    throw new PQSVerifyError('pqs: token check failed');
+  }
+  if (typeof token !== 'string') throw new PQSVerifyError('pqs: token check failed');
+  return check(keyset, token, opts);
+}
+
+/** Logout: delete the stored token. Malformed cookies are ignored. */
+export async function revokeReference(store: ReferenceStore, cookie: unknown): Promise<void> {
+  const key = referenceKey(cookie);
+  if (key !== null) await store.delete(key);
+}
+
+const COOKIE_NAME_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+/** Set-Cookie header value for a reference cookie: HttpOnly; Secure; SameSite=Lax (spec/tokens.md §3). */
+export function setCookieHeader(name: string, ref: Pick<ReferenceToken, 'cookie' | 'ttl'>): string {
+  if (!COOKIE_NAME_RE.test(name)) throw new PQSError('pqs: bad cookie name');
+  if (referenceKey(ref.cookie) === null) throw new PQSError('pqs: bad reference cookie');
+  if (!Number.isSafeInteger(ref.ttl) || ref.ttl <= 0) throw new PQSError('pqs: bad cookie ttl');
+  return `${name}=${ref.cookie}; Path=/; Max-Age=${ref.ttl}; HttpOnly; Secure; SameSite=Lax`;
 }
