@@ -1,0 +1,18 @@
+{
+  "id": "uc5",
+  "title": "Signed webhooks: Go sender to Python receiver",
+  "owner": "L07-sign-release-webhooks",
+  "status": "pending",
+  "services": [
+    "uc5-sender",
+    "uc5-receiver"
+  ],
+  "runner": "scenario.mjs",
+  "checks": [
+    "valid webhook accepted",
+    "replay rejected",
+    "edited body rejected",
+    "unknown key rejected",
+    "outside 5-minute window rejected"
+  ]
+}

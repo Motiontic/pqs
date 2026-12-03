@@ -1,0 +1,16 @@
+{
+  "id": "uc6",
+  "title": "Hybrid TLS: Node server, Go client, X25519MLKEM768",
+  "owner": "L08-tls-hybrid",
+  "status": "pending",
+  "services": [
+    "uc6-tls-server",
+    "uc6-tls-client"
+  ],
+  "runner": "scenario.mjs",
+  "checks": [
+    "X25519MLKEM768 negotiated",
+    "fallback flag works",
+    "handshake latency recorded"
+  ]
+}
