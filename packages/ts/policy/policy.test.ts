@@ -1,9 +1,57 @@
-// Stub test. The loop that implements this module replaces this file.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NotImplementedError } from '../errors.ts';
-import * as mod from './index.ts';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { PQSError } from '../errors.ts';
+import * as policy from './index.ts';
 
-test('policy.load is a stub', () => {
-  assert.throws(() => mod.load(), NotImplementedError);
+const EXAMPLE = `# pqs.policy.yaml: one file controls the whole app
+suite: PQS-DEFAULT       # hybrid: X25519+ML-KEM-768, Ed25519+ML-DSA-65, AES-256-GCM
+fips: false              # true = only the FIPS-validated engine may run
+legacy: verify-only      # old RSA/ECC data can be read, never created
+rotate_every: 90d
+cbom: ./cbom.json        # every key and algorithm in use, CycloneDX 1.7
+`;
+
+test('parses the documented example', () => {
+  assert.deepEqual({ ...policy.parse(EXAMPLE) }, { suite: 'PQS-DEFAULT', fips: false, legacy: 'verify-only', rotateEvery: 90 * 86400, cbom: './cbom.json' });
+});
+
+test('empty file gives safe defaults; quoted values and CRLF work', () => {
+  assert.deepEqual({ ...policy.parse('') }, { ...policy.DEFAULTS });
+  assert.equal(policy.DEFAULTS.legacy, 'deny');
+  const p = policy.parse('suite: "PQS-DEFAULT"\r\ncbom: \'out/c bom.json\' # c\r\nrotate_every: 12h\r\n');
+  assert.equal(p.cbom, 'out/c bom.json');
+  assert.equal(p.rotateEvery, 43200);
+  assert.ok(Object.isFrozen(p));
+});
+
+test('rejects anything that could silently weaken the policy', () => {
+  const bad = [
+    'suite: PQS-LEGACY', 'suite: PQS-HIGH', 'suite: PQS-CNSA', 'suite: pqs-default', 'suite:',
+    'fips: yes', 'fips: 1', 'legacy: allow', 'rotate_every: 0d', 'rotate_every: 90', 'rotate_every: -1d', 'rotate_every: 1w',
+    'suit: PQS-DEFAULT', 'suite: PQS-DEFAULT\nsuite: PQS-DEFAULT', '  suite: PQS-DEFAULT', 'suite:\n  name: x',
+    '- suite', '---', 'suite: [PQS-DEFAULT]', 'suite: &a PQS-DEFAULT', 'cbom: ""', 'just text',
+  ];
+  for (const b of bad) assert.throws(() => policy.parse(b), PQSError, JSON.stringify(b));
+  assert.throws(() => policy.parse('# x\n'.repeat(20000)), /too large/);
+});
+
+test('fips: true fails closed unless node:crypto runs a FIPS provider', async () => {
+  const crypto = await import('node:crypto');
+  if (crypto.getFips() === 1) assert.equal(policy.parse('fips: true').fips, true);
+  else assert.throws(() => policy.parse('fips: true'), /FIPS/);
+});
+
+test('load reads pqs.policy.yaml from a path and reports unreadable files', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pqs-policy-'));
+  try {
+    const f = path.join(dir, 'pqs.policy.yaml');
+    fs.writeFileSync(f, EXAMPLE);
+    assert.equal(policy.load(f).legacy, 'verify-only');
+    assert.throws(() => policy.load(path.join(dir, 'missing.yaml')), PQSError);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
 });

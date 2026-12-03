@@ -1,10 +1,96 @@
-// pqs.seal — stub. Implemented by the loop that owns packages/*/seal (see loops/).
-import { NotImplementedError } from '../errors.ts';
+// pqs.seal: seal / open with PQS-DEFAULT (X-Wing + AES-256-GCM + key commitment), spec/envelope.md.
+import crypto from 'node:crypto';
+import { PQSError, PQSOpenError } from '../errors.ts';
+import { asBytes, b64u, fromB64uOrNull } from '../internal/bytes.ts';
+import { xwingDecaps, xwingEncaps } from '../internal/xwing.ts';
+import type { XWingPrivate } from '../internal/xwing.ts';
+import {
+  COMMIT_LEN, KID_LEN, MAGIC_SEAL, NONCE_LEN, SEAL_HEADER_LEN, SEAL_MIN_LEN, SEAL_TEXT_PREFIX, SUITE_DEFAULT, TAG_LEN, VERSION, XWING_CT_LEN,
+} from '../internal/suite.ts';
+import { findKey, privateEngineKey, requirePurpose } from '../keyset/index.ts';
+import type { Keyset } from '../keyset/index.ts';
+import { sealKeys, sealWith } from './core.ts';
 
-export function seal(..._args: unknown[]): never {
-  throw new NotImplementedError('seal.seal');
+/**
+ * Seal `plaintext` to the keyset's primary key. Works with a public (encrypt-only) seal keyset.
+ * Returns the binary PQS1 envelope; use toText() for the `pqs1.` text form.
+ */
+export function seal(keyset: Keyset, plaintext: Uint8Array): Buffer {
+  const ks = requirePurpose(keyset, 'seal');
+  const pt = asBytes(plaintext, 'plaintext');
+  const key = ks.primary;
+  return sealWith(Buffer.from(key.kid, 'hex'), pt, xwingEncaps(key.publicKey), crypto.randomBytes(NONCE_LEN));
 }
 
-export function open(..._args: unknown[]): never {
-  throw new NotImplementedError('seal.open');
+/**
+ * Open a PQS1 envelope (bytes or `pqs1.` text). Fails closed: any failure (wrong keyset purpose,
+ * truncation, bad magic/version/suite, unknown kid, missing secret, bad commitment, bad tag)
+ * throws the single PQSOpenError and returns no plaintext.
+ */
+export function open(keyset: Keyset, envelope: Uint8Array | string): Buffer {
+  try {
+    return openInner(keyset, envelope);
+  } catch {
+    throw new PQSOpenError('pqs: open failed');
+  }
+}
+
+function fail(): never {
+  throw new PQSError('open');
+}
+
+function openInner(keyset: Keyset, envelope: Uint8Array | string): Buffer {
+  const ks = requirePurpose(keyset, 'seal');
+  const env = typeof envelope === 'string' ? fromText(envelope) : asBytes(envelope, 'envelope');
+  // 1. length  2. magic/version  3. suite
+  if (env.length < SEAL_MIN_LEN) fail();
+  if (!env.subarray(0, 4).equals(MAGIC_SEAL) || env[4] !== VERSION) fail();
+  if (env.readUInt16BE(5) !== SUITE_DEFAULT) fail();
+  let o = 7;
+  const kid = env.subarray(o, (o += KID_LEN));
+  const kemCt = env.subarray(o, (o += XWING_CT_LEN));
+  const nonce = env.subarray(o, (o += NONCE_LEN));
+  const header = env.subarray(0, SEAL_HEADER_LEN);
+  const aead = env.subarray(SEAL_HEADER_LEN, env.length - COMMIT_LEN);
+  const commitment = env.subarray(env.length - COMMIT_LEN);
+  // 4. kid lookup among seal keys (any status)
+  const key = findKey(ks, kid);
+  if (!key) fail();
+  const sk = privateEngineKey('seal', key) as XWingPrivate | undefined;
+  if (!sk) fail();
+  // 5. decapsulate, derive dek + commitment from the header
+  const ss = xwingDecaps(sk, kemCt);
+  const { dek, commitment: expected } = sealKeys(ss, header);
+  ss.fill(0);
+  try {
+    // 6. commitment, constant time, before decryption
+    if (!crypto.timingSafeEqual(expected, commitment)) fail();
+    // 7. AES-256-GCM; plaintext is returned only after final() verified the tag
+    const d = crypto.createDecipheriv('aes-256-gcm', dek, nonce);
+    d.setAAD(header);
+    d.setAuthTag(aead.subarray(aead.length - TAG_LEN));
+    const head = d.update(aead.subarray(0, aead.length - TAG_LEN));
+    try {
+      d.final();
+    } catch {
+      head.fill(0);
+      fail();
+    }
+    return head;
+  } finally {
+    dek.fill(0);
+  }
+}
+
+/** `pqs1.` || unpadded base64url(envelope) (spec/envelope.md §4). */
+export function toText(envelope: Uint8Array): string {
+  return SEAL_TEXT_PREFIX + b64u(asBytes(envelope, 'envelope'));
+}
+
+/** Parse the `pqs1.` text form. Strict: exact lowercase prefix, canonical unpadded base64url. */
+export function fromText(text: string): Buffer {
+  if (typeof text !== 'string' || !text.startsWith(SEAL_TEXT_PREFIX)) throw new PQSOpenError('pqs: bad envelope text');
+  const b = fromB64uOrNull(text.slice(SEAL_TEXT_PREFIX.length));
+  if (b === null) throw new PQSOpenError('pqs: bad envelope text');
+  return b;
 }
