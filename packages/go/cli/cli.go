@@ -37,7 +37,8 @@ Usage:
   pqs sign   -k KEYSET [--text] [-o OUT] [IN]
   pqs verify -k KEYSET --sig SIG [IN]    SIG is binary or "pqsg." text
 
-IN and OUT default to stdin and stdout ("-" also means stdin/stdout). Flags go before IN.
+IN and OUT default to stdin and stdout ("-" also means stdin/stdout). Flags may come before or after
+IN; "--" ends the flags.
 Private keysets are secrets: they are written with mode 0600 and must never be committed.
 Exit status: 0 ok, 1 failed (open or verify rejected, bad keyset, I/O), 2 usage error.
 `
@@ -98,11 +99,25 @@ func newFlags(name string) *flag.FlagSet {
 	return fs
 }
 
+// parse parses flags before or after the positional arguments (the flag package stops at the
+// first positional). "--" still ends flag parsing: everything after it is positional.
 func parse(fs *flag.FlagSet, args []string, minPos, maxPos int) ([]string, error) {
-	if err := fs.Parse(args); err != nil {
-		return nil, usageErr("%s: %v", fs.Name(), err)
+	var pos []string
+	for {
+		if err := fs.Parse(args); err != nil {
+			return nil, usageErr("%s: %v", fs.Name(), err)
+		}
+		rest := fs.Args()
+		if n := len(args) - len(rest); n > 0 && args[n-1] == "--" {
+			pos = append(pos, rest...)
+			break
+		}
+		if len(rest) == 0 {
+			break
+		}
+		pos = append(pos, rest[0])
+		args = rest[1:]
 	}
-	pos := fs.Args()
 	if len(pos) < minPos || len(pos) > maxPos {
 		return nil, usageErr("%s: wrong number of arguments", fs.Name())
 	}
