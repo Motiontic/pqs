@@ -1,5 +1,6 @@
-// Package sign implements PQS sign/verify (spec/envelope.md section 5): PQSG detached composite
-// signatures, ML-DSA-65 + Ed25519 per RFC 10073, over the message with ctx = the signature header.
+// Package sign implements PQS sign/verify (spec/envelope.md section 5): PQSG detached signatures
+// over the message with ctx = the signature header. PQS-DEFAULT is composite ML-DSA-65 + Ed25519
+// (RFC 10073), PQS-HIGH composite ML-DSA-87 + ECDSA-P384, PQS-CNSA ML-DSA-87 (spec/suites.md).
 package sign
 
 import (
@@ -11,15 +12,15 @@ import (
 // TextPrefix is the prefix of the text form of a signature.
 const TextPrefix = core.SigTextPrefix
 
-// Sign returns a 3388-byte PQSG signature of message made with the primary key of a private sign
-// keyset. A keyset of another purpose, or without the primary's secret, is an error wrapping
+// Sign returns a PQSG signature of message made with the primary key of a private sign keyset, in
+// that key's suite (3388 bytes PQS-DEFAULT, 4738 PQS-HIGH, 4642 PQS-CNSA). A keyset of another purpose, or without the primary's secret, is an error wrapping
 // pqs.ErrKeyset.
 func Sign(ks *keyset.Keyset, message []byte) ([]byte, error) {
 	return core.Sign(ks, message)
 }
 
-// Verify checks a PQSG signature against any sign key in the keyset (any status). Both the ML-DSA
-// and the Ed25519 halves must verify. Every failure returns pqs.ErrVerify.
+// Verify checks a PQSG signature against the sign key its kid names (any status), which must carry
+// the suite in the signature. Both halves of a composite must verify. Every failure returns pqs.ErrVerify.
 func Verify(ks *keyset.Keyset, message, signature []byte) error {
 	return core.Verify(ks, message, signature)
 }

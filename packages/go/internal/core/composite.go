@@ -75,13 +75,18 @@ func (p *CompositePublic) Bytes() []byte { return append([]byte(nil), p.raw...) 
 
 // CompositeMessage builds M' = Prefix || Label || u8(len(ctx)) || ctx || SHA-512(M).
 func CompositeMessage(ctx, msg []byte) ([]byte, error) {
+	return compositeMessage(compositeLabel, ctx, msg)
+}
+
+// compositeMessage builds M' for the given composite label (RFC 10073).
+func compositeMessage(label string, ctx, msg []byte) ([]byte, error) {
 	if len(ctx) > 255 {
 		return nil, errComposite
 	}
 	h := sha512.Sum512(msg)
-	out := make([]byte, 0, len(compositePrefix)+len(compositeLabel)+1+len(ctx)+len(h))
+	out := make([]byte, 0, len(compositePrefix)+len(label)+1+len(ctx)+len(h))
 	out = append(out, compositePrefix...)
-	out = append(out, compositeLabel...)
+	out = append(out, label...)
 	out = append(out, byte(len(ctx)))
 	out = append(out, ctx...)
 	return append(out, h[:]...), nil

@@ -44,6 +44,7 @@ type verifyTask struct {
 }
 
 type job struct {
+	Suite   string        `json:"suite"` // "PQS-DEFAULT" (or absent), "PQS-HIGH", "PQS-CNSA"
 	Keysets keysets       `json:"keysets"`
 	Seal    []produceCase `json:"seal"`
 	Sign    []produceCase `json:"sign"`
@@ -102,11 +103,19 @@ func writeKeysets(ks *keyset.Keyset, private, public string) error {
 }
 
 func produce(j *job) error {
-	sealKs, err := keyset.Create(keyset.Seal)
+	name := j.Suite
+	if name == "" {
+		name = "PQS-DEFAULT"
+	}
+	suite, err := keyset.ParseSuite(name)
 	if err != nil {
 		return err
 	}
-	signKs, err := keyset.Create(keyset.Sign)
+	sealKs, err := keyset.Create(keyset.Seal, keyset.WithSuite(suite))
+	if err != nil {
+		return err
+	}
+	signKs, err := keyset.Create(keyset.Sign, keyset.WithSuite(suite))
 	if err != nil {
 		return err
 	}

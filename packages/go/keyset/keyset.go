@@ -24,7 +24,10 @@ type Purpose = core.Purpose
 // Status is a key status.
 type Status = core.Status
 
-// Purposes and statuses.
+// Suite is a PQS suite (spec/suites.md). Each key carries its own suite; a keyset may mix them.
+type Suite = core.Suite
+
+// Purposes, statuses and suites.
 const (
 	Seal  = core.PurposeSeal
 	Sign  = core.PurposeSign
@@ -33,7 +36,39 @@ const (
 	Primary = core.StatusPrimary
 	Active  = core.StatusActive
 	Retired = core.StatusRetired
+
+	SuiteDefault = core.SuiteDefault // PQS-DEFAULT: X-Wing, ML-DSA-65 + Ed25519 (seal, sign, token)
+	SuiteHigh    = core.SuiteHigh    // PQS-HIGH: ML-KEM-1024 + P-384, ML-DSA-87 + ECDSA-P384 (seal, sign)
+	SuiteCNSA    = core.SuiteCNSA    // PQS-CNSA: ML-KEM-1024, ML-DSA-87 (seal, sign)
 )
+
+// ParseSuite returns the suite named s ("PQS-DEFAULT", "PQS-HIGH" or "PQS-CNSA").
+func ParseSuite(s string) (Suite, error) {
+	id, ok := core.ParseSuite(s)
+	if !ok {
+		return 0, fmt.Errorf("%w: unknown suite %q", pqs.ErrKeyset, s)
+	}
+	return id, nil
+}
+
+// Option configures Create and Add.
+type Option func(*options)
+
+type options struct{ suite Suite }
+
+// WithSuite picks the suite of the new key (default PQS-DEFAULT). Token keysets accept only
+// PQS-DEFAULT in v0.1.
+func WithSuite(s Suite) Option { return func(o *options) { o.suite = s } }
+
+func collect(opts []Option) options {
+	o := options{suite: SuiteDefault}
+	for _, f := range opts {
+		if f != nil {
+			f(&o)
+		}
+	}
+	return o
+}
 
 // ParsePurpose returns the purpose named s ("seal", "sign" or "token").
 func ParsePurpose(s string) (Purpose, error) {
@@ -44,8 +79,11 @@ func ParsePurpose(s string) (Purpose, error) {
 	return p, nil
 }
 
-// Create returns a new private keyset of the given purpose with one primary PQS-DEFAULT key.
-func Create(p Purpose) (*Keyset, error) { return core.Create(p) }
+// Create returns a new private keyset of the given purpose with one primary key, of suite
+// PQS-DEFAULT unless WithSuite says otherwise.
+func Create(p Purpose, opts ...Option) (*Keyset, error) {
+	return core.CreateSuite(p, collect(opts).suite)
+}
 
 // Load parses and validates a keyset file's bytes.
 func Load(data []byte) (*Keyset, error) { return core.Load(data) }
@@ -59,12 +97,14 @@ func LoadFile(path string) (*Keyset, error) {
 	return core.Load(b)
 }
 
-// Add adds a new active key to a private keyset and returns its kid (lowercase hex).
-func Add(ks *Keyset) (string, error) {
+// Add adds a new active key to a private keyset and returns its kid (lowercase hex). The key is
+// PQS-DEFAULT unless WithSuite says otherwise; a keyset may mix suites (add a PQS-HIGH key,
+// promote it, keep the old key to open old data).
+func Add(ks *Keyset, opts ...Option) (string, error) {
 	if ks == nil {
 		return "", fmt.Errorf("%w: nil keyset", pqs.ErrKeyset)
 	}
-	k, err := ks.Add()
+	k, err := ks.AddSuite(collect(opts).suite)
 	if err != nil {
 		return "", err
 	}

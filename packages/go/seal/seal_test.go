@@ -139,3 +139,75 @@ func TestWrongInputs(t *testing.T) {
 		}
 	}
 }
+
+// PQS-HIGH and PQS-CNSA envelopes: suite-specific lengths, public-keyset seal, round trip.
+func TestSuitesRoundTrip(t *testing.T) {
+	minLen := map[keyset.Suite]int{keyset.SuiteDefault: 1195, keyset.SuiteHigh: 1740, keyset.SuiteCNSA: 1643}
+	for s, n := range minLen {
+		t.Run(s.String(), func(t *testing.T) {
+			ks, err := keyset.Create(keyset.Seal, keyset.WithSuite(s))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, pt := range [][]byte{nil, []byte("x"), bytes.Repeat([]byte("q"), 5000)} {
+				env, err := Seal(keyset.Public(ks), pt)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if len(env) != n+len(pt) || env[5] != 0 || env[6] != byte(s) {
+					t.Fatalf("length %d / suite bytes %x", len(env), env[5:7])
+				}
+				if got, err := Open(ks, env); err != nil || !bytes.Equal(got, pt) {
+					t.Fatalf("open: %v", err)
+				}
+				if _, err := Open(ks, env[:n-1]); err != pqs.ErrOpen {
+					t.Fatal("below suite minimum opened")
+				}
+			}
+		})
+	}
+}
+
+// Migration DEFAULT -> HIGH: add a PQS-HIGH key, promote it. New envelopes are PQS-HIGH, old
+// PQS-DEFAULT envelopes still open. Rewriting the suite id of either never opens.
+func TestMixedSuiteRotation(t *testing.T) {
+	ks := newSealKS(t)
+	old, err := Seal(ks, []byte("old data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	kid, err := keyset.Add(ks, keyset.WithSuite(keyset.SuiteHigh))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := keyset.Promote(ks, kid); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := keyset.Marshal(ks)
+	ks, err = keyset.Load(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fresh, err := Seal(ks, []byte("new data"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fresh[6] != 0x02 || len(fresh) != 1740+8 {
+		t.Fatalf("new envelope suite 0x%02x len %d", fresh[6], len(fresh))
+	}
+	for _, env := range [][]byte{old, fresh} {
+		if _, err := Open(ks, env); err != nil {
+			t.Fatalf("open: %v", err)
+		}
+		for _, sid := range []byte{0x00, 0x01, 0x02, 0x03, 0xFF} {
+			if sid == env[6] {
+				continue
+			}
+			bad := append([]byte(nil), env...)
+			bad[6] = sid
+			if pt, err := Open(ks, bad); err != pqs.ErrOpen || pt != nil {
+				t.Fatalf("suite 0x%02x -> 0x%02x opened", env[6], sid)
+			}
+		}
+	}
+}
