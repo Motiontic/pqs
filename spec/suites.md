@@ -1,4 +1,4 @@
-# PQS suites v0
+# PQS suites v0 (v0.1: PQS-HIGH and PQS-CNSA added)
 
 Normative. A suite fixes every algorithm for a key and for the bytes it produces. Suite ids are the
 2-byte field in `PQS1` envelopes and `PQSG` signatures ([envelope.md](envelope.md)).
@@ -7,13 +7,18 @@ Normative. A suite fixes every algorithm for a key and for the bytes it produces
 |---|---|---|
 | `0x0000` | — | invalid, never assigned |
 | `0x0001` | PQS-DEFAULT | seal, sign, token |
-| `0x0002` | PQS-HIGH | reserved for L11 (P-384 + ML-KEM-1024, P-384 + ML-DSA-87); rejected in v0 |
-| `0x0003` | PQS-CNSA | reserved for L11; rejected in v0 |
+| `0x0002` | PQS-HIGH | seal, sign (P-384 + ML-KEM-1024, P-384 + ML-DSA-87), §6 |
+| `0x0003` | PQS-CNSA | seal, sign (ML-KEM-1024, ML-DSA-87, SHA-384), §7 |
 | `0x00FF` | PQS-LEGACY | classical keys imported for read-only use; never seals, signs, opens or verifies a `PQS1`/`PQSG` |
 | other | — | unassigned; rejected |
 
 An SDK rejects any suite id it does not implement. There is no negotiation and no downgrade: the
-suite is read from the bytes and must be one the caller's keyset holds a key for.
+suite is read from the bytes and must be one the caller's keyset holds a key for. The key found by
+`kid` must also carry that same suite; a `kid` of a key from another suite is an error, so suite
+bytes cannot be rewritten to re-interpret an envelope under a different composition.
+
+Token keysets (`token` purpose) exist only for PQS-DEFAULT in v0.1. `create`/`load` of a `token`
+key with suite PQS-HIGH or PQS-CNSA is an error (JOSE ML-DSA-87 tokens are a later version).
 
 ## 1. Engines
 
@@ -91,3 +96,101 @@ Marks classical keys imported so old data and old tokens can still be **read** d
 RS256 / ES256 JWT verification (`legacy.verifyJwt`, L05) and similar read-only helpers. A PQS-LEGACY
 key can never seal, sign, or issue, and `open`/`verify` reject `PQS1`/`PQSG` bytes carrying suite
 `0x00FF` (vectors `wrong-suite-legacy`).
+
+## 6. PQS-HIGH (`0x0002`)
+
+Higher security level, still hybrid: every classical half is NIST P-384, every PQ half is the
+category-5 parameter set. Engines: Node `node:crypto` (`ml-kem-1024`, `ml-dsa-87`, `ec` P-384),
+pyca `cryptography` (`MLKEM1024*`, `MLDSA87*`, `SECP384R1`), Go (`crypto/mlkem` 1024,
+`crypto/mldsa` `MLDSA87`, `crypto/ecdh.P384`, `crypto/ecdsa` P-384). All three expose every
+primitive; nothing is hand-rolled.
+
+### 6.1 P-384 encodings (both PQS-HIGH halves)
+
+- Private scalar: 48 bytes, big-endian, and `1 <= d < n` where
+  `n = ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973`.
+  SDKs check the range on the bytes before handing the scalar to the engine (some engines silently
+  reduce out-of-range scalars, others reject them; PQS must not depend on which).
+- Public point: SEC1 **uncompressed**, 97 bytes, first byte `0x04`. Compressed (`0x02`/`0x03`) and
+  hybrid (`0x06`/`0x07`) forms are rejected even where an engine would accept them; the point must
+  be on the curve (the engine checks this on import).
+
+### 6.2 Seal: MLKEM1024-P384 hybrid KEM + AES-256-GCM
+
+Secret key: 112 bytes = ML-KEM-1024 seed `d || z` (64, FIPS 203) `||` P-384 private scalar (48).
+Public key: 1665 bytes = ML-KEM-1024 encapsulation key (1568) `||` P-384 public point (97).
+KEM ciphertext: 1665 bytes. Shared secret: 32 bytes.
+
+    HighKemLabel = ASCII "PQS-HIGH MLKEM1024-P384"           # 23 bytes
+
+    Encaps(pk):
+      (ct_M, ss_M) = ML-KEM-1024.Encaps(pk_M)
+      e            = fresh P-384 key pair from the engine
+      ct_E         = SEC1-uncompressed(e.public)              # 97 bytes
+      ss_E         = ECDH-P384(e.private, pk_E)               # x-coordinate, 48 bytes
+      ss           = SHA3-256(ss_M || ss_E || ct_E || pk_E || HighKemLabel)
+      ct           = ct_M || ct_E                             # 1568 + 97
+
+    Decaps(sk, ct):
+      ss_M = ML-KEM-1024.Decaps(sk_M, ct_M)                   # implicit rejection
+      ss_E = ECDH-P384(sk_E, ct_E)                            # ct_E must pass §6.1, else open fails
+      ss   = SHA3-256(ss_M || ss_E || ct_E || pk_E || HighKemLabel)
+
+The combiner has the X-Wing / composite-KEM shape (both shared secrets, the classical ciphertext
+and public key, a fixed label). The secret key stores both component keys instead of one seed so
+no engine has to derive a P-384 scalar from hash output.
+
+**DEM**: the envelope.md §2 schedule with SHA-384 in place of SHA-256 (`th = SHA-384(header)`,
+HKDF-SHA384, same salt and info strings, `L = 32`), AES-256-GCM, 32-byte commitment.
+
+### 6.3 Sign: composite ML-DSA-87 + ECDSA-P384-SHA512
+
+Following RFC 10073's `id-MLDSA87-ECDSA-P384-SHA512`, with one deliberate difference: the ECDSA
+half is the fixed-width IEEE P1363 form `r || s` (96 bytes) instead of DER, so `PQSG` keeps a fixed
+length per suite.
+
+Secret key: 80 bytes = ML-DSA-87 seed (32, FIPS 204 `ξ`) `||` P-384 private scalar (48).
+Public key: 2689 bytes = ML-DSA-87 public key (2592) `||` P-384 public point (97).
+Signature: 4723 bytes = ML-DSA-87 signature (4627) `||` ECDSA `r || s` (96).
+
+    Prefix = ASCII "CompositeAlgorithmSignatures2025"         # 32 bytes, as §3
+    Label  = ASCII "COMPSIG-MLDSA87-ECDSA-P384-SHA512"        # 33 bytes
+
+    Sign(sk, M, ctx):                                         # ctx = sig_header (15 bytes)
+      M'    = Prefix || Label || u8(len(ctx)) || ctx || SHA-512(M)
+      sig_D = ML-DSA-87.Sign(sk_D, M', context = Label)       # hedged
+      sig_E = ECDSA-P384.Sign(sk_E, M', hash = SHA-512)       # r || s, each 48 bytes big-endian
+      return sig_D || sig_E
+
+    Verify(pk, M, ctx, sig):
+      valid iff ML-DSA-87.Verify(pk_D, M', sig_D, context = Label)
+            AND ECDSA-P384.Verify(pk_E, M', r || s, hash = SHA-512)
+
+Both halves are always evaluated. ECDSA signatures are randomized and malleable (`s` and `n - s`
+both verify); PQS never uses a signature as an identifier, so this is not a problem.
+
+## 7. PQS-CNSA (`0x0003`)
+
+For deployments that must follow NSA CNSA 2.0: PQ-only at the category-5 level, AES-256 and
+SHA-384. No classical half. Engines as §6.
+
+### 7.1 Seal: ML-KEM-1024 + AES-256-GCM
+
+Secret key: 64 bytes = ML-KEM-1024 seed `d || z`. Public key: 1568 bytes. KEM ciphertext: 1568
+bytes. `ss` is the ML-KEM-1024 shared secret (32 bytes) unchanged. DEM: as §6.2 (HKDF-SHA384,
+SHA-384 header hash, AES-256-GCM, 32-byte commitment).
+
+### 7.2 Sign: ML-DSA-87
+
+Secret key: 32-byte ML-DSA-87 seed. Public key: 2592 bytes. Signature: 4627 bytes.
+
+    Sign(sk, M, ctx):   sig = ML-DSA-87.Sign(sk, M, context = ctx)   # pure ML-DSA, ctx = sig_header, hedged
+    Verify(pk, M, ctx, sig): ML-DSA-87.Verify(pk, M, sig, context = ctx)
+
+## 8. Sizes
+
+| Suite | seal secret | seal public | KEM ct | envelope header | min envelope | sign secret | sign public | `PQSG` length |
+|---|---|---|---|---|---|---|---|---|
+| PQS-DEFAULT | 32 | 1216 | 1120 | 1147 | 1195 | 64 | 1984 | 3388 |
+| PQS-HIGH | 112 | 1665 | 1665 | 1692 | 1740 | 80 | 2689 | 4738 |
+| PQS-CNSA | 64 | 1568 | 1568 | 1595 | 1643 | 32 | 2592 | 4642 |
