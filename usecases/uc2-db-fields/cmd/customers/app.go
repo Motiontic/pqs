@@ -303,6 +303,11 @@ func openRow(ks *keyset.Keyset, o *sealbatch.Opener, s *storedRow) (*customer, e
 }
 
 func (a *app) getCustomer(w http.ResponseWriter, r *http.Request, pool *pgxpool.Pool) {
+	// Snapshot the keyset BEFORE reading the record. A rotation drops old keys only after
+	// every re-wrap has committed, so a keyset loaded before the drop still holds the old
+	// and new keys (opens either record), and one loaded after it is followed by a SELECT
+	// that sees the re-wrapped record. Loading after the SELECT would race the drop.
+	ks := a.ks.Load()
 	s, err := loadRow(r.Context(), pool, r.PathValue("id"))
 	if errors.Is(err, pgx.ErrNoRows) {
 		fail(w, http.StatusNotFound, "no such customer")
@@ -311,7 +316,7 @@ func (a *app) getCustomer(w http.ResponseWriter, r *http.Request, pool *pgxpool.
 		fail(w, http.StatusInternalServerError, "db error")
 		return
 	}
-	c, err := openRow(a.ks.Load(), nil, s)
+	c, err := openRow(ks, nil, s)
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, "open failed")
 		return
@@ -343,6 +348,7 @@ func (a *app) getBatch(w http.ResponseWriter, r *http.Request, pool *pgxpool.Poo
 		return
 	}
 	ctx := r.Context()
+	ks := a.ks.Load() // before the SELECT; see getCustomer
 	var rec []byte
 	if err := pool.QueryRow(ctx, `SELECT record FROM uc2_data_keys WHERE id = $1`, bid).Scan(&rec); errors.Is(err, pgx.ErrNoRows) {
 		fail(w, http.StatusNotFound, "no such batch")
@@ -351,7 +357,7 @@ func (a *app) getBatch(w http.ResponseWriter, r *http.Request, pool *pgxpool.Poo
 		fail(w, http.StatusInternalServerError, "db error")
 		return
 	}
-	o, err := sealbatch.Open(a.ks.Load(), rec)
+	o, err := sealbatch.Open(ks, rec)
 	if err != nil {
 		fail(w, http.StatusUnprocessableEntity, "open failed")
 		return
