@@ -2,6 +2,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 ROOT=$(pwd)
+export PATH="$ROOT/.toolchain/bin:$PATH"   # pinned runtimes, see scripts/toolchain.sh
 have() { command -v "$1" >/dev/null 2>&1; }
 skip() { echo "SKIP $*"; }
 step() { echo "==> $*"; }

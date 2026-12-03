@@ -6,6 +6,7 @@
 # PQS_CONFORMANCE_STRICT=1 turns "pending" and "skipped" into failures (L04 sets this).
 set -euo pipefail
 cd "$(dirname "$0")/.."
+export PATH="$(pwd)/.toolchain/bin:$PATH"
 have() { command -v "$1" >/dev/null 2>&1; }
 STRICT=${PQS_CONFORMANCE_STRICT:-0}
 fail=0; pending=0

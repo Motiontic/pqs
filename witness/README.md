@@ -9,10 +9,15 @@ How it differs from the first draft, and why:
 
 - **Port 8080 is reserved** (witnessd's front door). The harness listens on **8000** and is the `primary`,
   `public` service, so the bare preview host serves it. Other reserved ports: 4317-4319, 6379, 49983.
-- **No top-level `build` or `toolchains`.** Build and runtime are per service. The harness carries
-  `build: "make ci"` and all three runtimes (node 26, python 3.13, go 1.27); every use-case service
-  `dependsOn: ["harness"]` and runs from that build, so `make ci` must also produce the Go use-case
-  binaries under `usecases/*/bin/`.
+- **No top-level `build` or `toolchains`, and no `runtime` pins.** Build and runtime are per service,
+  and the sandbox has one version of each runtime (Node 22, Go 1.23, Python 3.12), older than PQS
+  needs (Node >= 26 and Go >= 1.27 for ML-KEM / ML-DSA). So every service has `runtime: {}` and
+  `make ci` starts with `scripts/toolchain.sh`, which fetches Node 26.14.0 (checked against
+  nodejs.org's SHASUMS256) and Go 1.27.4 (through `GOTOOLCHAIN`, checked against sum.golang.org)
+  into `.toolchain/` only when the machine's own are too old. Node and Python services start
+  through `scripts/run.sh`, which puts `.toolchain/bin` first on PATH. Every use-case service
+  `dependsOn: ["harness"]` and runs from the harness build, so `make ci` also produces the Go
+  use-case binaries under `usecases/*/bin/`.
 - **No `backing` containers.** Witness has no Postgres/MinIO service type. Redis is built in
   (`{{redis}}`). Postgres comes from the project's database setting (a Neon branch per feature when a
   PR touches `migrationPaths`, giving `DATABASE_URL`) or a repo `DATABASE_URL` secret. MinIO has no

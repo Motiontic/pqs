@@ -2,7 +2,9 @@
   "repo": "Motiontic/pqs",
   "targetBranch": "main",
   "deployable": true,
-  "migrationPaths": ["usecases/uc2-db-fields/migrations/**"],
+  "migrationPaths": [
+    "usecases/uc2-db-fields/migrations/**"
+  ],
   "wiring": {
     "PORT": "{{port}}",
     "PQS_DEPLOYMENT": "{{deployment}}",
@@ -24,27 +26,198 @@
     {
       "name": "harness",
       "cwd": ".",
-      "runtime": { "node": "26", "python": "3.13", "go": "1.27" },
+      "runtime": {},
       "build": "make ci",
-      "start": "node usecases/harness/server.js",
+      "start": "scripts/run.sh node usecases/harness/server.js",
       "port": 8000,
       "health": "/health",
-      "routes": ["/health", "/report"],
+      "routes": [
+        "/health",
+        "/report"
+      ],
       "dependsOn": [],
       "public": true,
       "primary": true
     },
-    { "name": "uc1-login", "cwd": ".", "runtime": { "node": "26" }, "start": "node usecases/uc1-login/login.js", "port": 8101, "health": "/health", "routes": ["/health"], "dependsOn": ["harness"], "public": false },
-    { "name": "uc1-api", "cwd": ".", "runtime": { "python": "3.13" }, "start": "python3 usecases/uc1-login/api.py", "port": 8102, "health": "/health", "routes": ["/health"], "dependsOn": ["harness"], "public": false },
-    { "name": "uc2-customers", "cwd": ".", "runtime": { "go": "1.27" }, "start": "usecases/uc2-db-fields/bin/customers", "port": 8201, "health": "/health", "routes": ["/health"], "dependsOn": ["harness"], "public": false },
-    { "name": "uc3-backup", "cwd": ".", "runtime": { "python": "3.13" }, "start": "python3 usecases/uc3-backups/worker.py", "port": 8301, "health": "/health", "routes": ["/health"], "dependsOn": ["harness"], "public": false },
-    { "name": "uc4-installer", "cwd": ".", "runtime": { "node": "26" }, "start": "node usecases/uc4-release-signing/installer.js", "port": 8401, "health": "/health", "routes": ["/health"], "dependsOn": ["harness"], "public": false },
-    { "name": "uc5-sender", "cwd": ".", "runtime": { "go": "1.27" }, "start": "usecases/uc5-webhooks/bin/sender", "port": 8501, "health": "/health", "routes": ["/health"], "dependsOn": ["harness"], "public": false },
-    { "name": "uc5-receiver", "cwd": ".", "runtime": { "python": "3.13" }, "start": "python3 usecases/uc5-webhooks/receiver.py", "port": 8502, "health": "/health", "routes": ["/health"], "dependsOn": ["harness"], "public": false },
-    { "name": "uc6-tls-server", "cwd": ".", "runtime": { "node": "26" }, "start": "node usecases/uc6-hybrid-tls/server.js", "port": 8601, "health": "/health", "routes": ["/health"], "dependsOn": ["harness"], "public": false },
-    { "name": "uc6-tls-client", "cwd": ".", "runtime": { "go": "1.27" }, "start": "usecases/uc6-hybrid-tls/bin/client", "port": 8602, "health": "/health", "routes": ["/health"], "dependsOn": ["harness"], "public": false },
-    { "name": "uc7-agent", "cwd": ".", "runtime": { "python": "3.13" }, "start": "python3 usecases/uc7-agent-tools/agent.py", "port": 8701, "health": "/health", "routes": ["/health"], "dependsOn": ["harness"], "public": false },
-    { "name": "uc7-tools", "cwd": ".", "runtime": { "node": "26" }, "start": "node usecases/uc7-agent-tools/tools.js", "port": 8702, "health": "/health", "routes": ["/health"], "dependsOn": ["harness"], "public": false },
-    { "name": "uc8-legacy", "cwd": ".", "runtime": { "node": "26" }, "start": "node usecases/uc8-migration/legacy.js", "port": 8801, "health": "/health", "routes": ["/health"], "dependsOn": ["harness"], "public": false }
+    {
+      "name": "uc1-login",
+      "cwd": ".",
+      "runtime": {},
+      "start": "scripts/run.sh node usecases/uc1-login/login.js",
+      "port": 8101,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    },
+    {
+      "name": "uc1-api",
+      "cwd": ".",
+      "runtime": {},
+      "start": "scripts/run.sh python3 usecases/uc1-login/api.py",
+      "port": 8102,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    },
+    {
+      "name": "uc2-customers",
+      "cwd": ".",
+      "runtime": {},
+      "start": "usecases/uc2-db-fields/bin/customers",
+      "port": 8201,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    },
+    {
+      "name": "uc3-backup",
+      "cwd": ".",
+      "runtime": {},
+      "start": "scripts/run.sh python3 usecases/uc3-backups/worker.py",
+      "port": 8301,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    },
+    {
+      "name": "uc4-installer",
+      "cwd": ".",
+      "runtime": {},
+      "start": "scripts/run.sh node usecases/uc4-release-signing/installer.js",
+      "port": 8401,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    },
+    {
+      "name": "uc5-sender",
+      "cwd": ".",
+      "runtime": {},
+      "start": "usecases/uc5-webhooks/bin/sender",
+      "port": 8501,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    },
+    {
+      "name": "uc5-receiver",
+      "cwd": ".",
+      "runtime": {},
+      "start": "scripts/run.sh python3 usecases/uc5-webhooks/receiver.py",
+      "port": 8502,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    },
+    {
+      "name": "uc6-tls-server",
+      "cwd": ".",
+      "runtime": {},
+      "start": "scripts/run.sh node usecases/uc6-hybrid-tls/server.js",
+      "port": 8601,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    },
+    {
+      "name": "uc6-tls-client",
+      "cwd": ".",
+      "runtime": {},
+      "start": "usecases/uc6-hybrid-tls/bin/client",
+      "port": 8602,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    },
+    {
+      "name": "uc7-agent",
+      "cwd": ".",
+      "runtime": {},
+      "start": "scripts/run.sh python3 usecases/uc7-agent-tools/agent.py",
+      "port": 8701,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    },
+    {
+      "name": "uc7-tools",
+      "cwd": ".",
+      "runtime": {},
+      "start": "scripts/run.sh node usecases/uc7-agent-tools/tools.js",
+      "port": 8702,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    },
+    {
+      "name": "uc8-legacy",
+      "cwd": ".",
+      "runtime": {},
+      "start": "scripts/run.sh node usecases/uc8-migration/legacy.js",
+      "port": 8801,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    }
   ]
 }
