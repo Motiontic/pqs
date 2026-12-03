@@ -14,6 +14,7 @@ import (
 	"time"
 
 	pqs "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/audit"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/seal"
 	"github.com/Motiontic/pqs/packages/go/sign"
@@ -37,6 +38,7 @@ Usage:
   pqs open   -k KEYSET [-o OUT] [IN]     accepts binary or "pqs1." text
   pqs sign   -k KEYSET [--text] [-o OUT] [IN]
   pqs verify -k KEYSET --sig SIG [IN]    SIG is binary or "pqsg." text
+  pqs audit verify -k KEYSET [--length N] [--head HEX] [LOG]   find the first bad audit log entry
 
 IN and OUT default to stdin and stdout ("-" also means stdin/stdout). Flags may come before or after
 IN; "--" ends the flags.
@@ -78,6 +80,8 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		err = e.sign(args[1:])
 	case "verify":
 		err = e.verify(args[1:])
+	case "audit":
+		return audit.RunCLI(args[1:], stdin, stdout, stderr)
 	default:
 		err = usageErr("unknown command %q", args[0])
 	}

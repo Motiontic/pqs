@@ -1,0 +1,96 @@
+package audit
+
+import (
+	"flag"
+	"fmt"
+	"io"
+	"os"
+
+	"github.com/Motiontic/pqs/packages/go/keyset"
+)
+
+const cliUsage = `Usage:
+  pqs audit verify -k PUBLIC_SIGN_KEYSET [--length N] [--head HEX] [LOG]
+
+Checks a pqs-audit/v0 log (JSON Lines; LOG defaults to stdin). Prints "ok <entries> <head>" and
+exits 0, or prints "bad entry <index>: <reason>" for the first bad entry and exits 1.
+--length and --head are an anchor kept elsewhere; with them a truncated log is detected too.
+Exit status: 0 ok, 1 bad log / keyset / I/O, 2 usage error.
+`
+
+// RunCLI runs "pqs audit ARGS" and returns the exit code (0 ok, 1 failed, 2 usage).
+func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
+	usageErr := func(msg string) int {
+		fmt.Fprintf(stderr, "pqs: audit: %s\n%s", msg, cliUsage)
+		return 2
+	}
+	if len(args) == 0 {
+		return usageErr("want a subcommand")
+	}
+	if args[0] != "verify" {
+		if args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
+			fmt.Fprint(stderr, cliUsage)
+			return 0
+		}
+		return usageErr(fmt.Sprintf("unknown subcommand %q", args[0]))
+	}
+	fs := flag.NewFlagSet("audit verify", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
+	ksPath := fs.String("k", "", "public sign keyset")
+	fs.StringVar(ksPath, "keyset", "", "public sign keyset")
+	length := fs.Int("length", 0, "expected entry count")
+	head := fs.String("head", "", "expected hash of the last entry")
+	// Flags may come before or after LOG.
+	var pos []string
+	rest := args[1:]
+	for {
+		if err := fs.Parse(rest); err != nil {
+			return usageErr(err.Error())
+		}
+		after := fs.Args()
+		if n := len(rest) - len(after); n > 0 && rest[n-1] == "--" { // everything after "--" is positional
+			pos = append(pos, after...)
+			break
+		}
+		if len(after) == 0 {
+			break
+		}
+		pos = append(pos, after[0])
+		rest = after[1:]
+	}
+	if len(pos) > 1 {
+		return usageErr("at most one LOG")
+	}
+	if *ksPath == "" {
+		return usageErr("-k KEYSET is required")
+	}
+	if *length < 0 || (*head != "" && !hex64RE.MatchString(*head)) {
+		return usageErr("--length must be >= 0 and --head 64 lowercase hex characters")
+	}
+	ks, err := keyset.LoadFile(*ksPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
+	if ks.Purpose != keyset.Sign {
+		fmt.Fprintf(stderr, "pqs: audit: -k must be a sign keyset, not %q\n", ks.Purpose)
+		return 1
+	}
+	var log []byte
+	if len(pos) == 0 || pos[0] == "-" {
+		log, err = io.ReadAll(stdin)
+	} else {
+		log, err = os.ReadFile(pos[0])
+	}
+	if err != nil {
+		fmt.Fprintf(stderr, "pqs: %v\n", err)
+		return 1
+	}
+	r := Verify(ks, log, Anchor{Length: *length, Head: *head})
+	if !r.OK {
+		fmt.Fprintf(stdout, "bad entry %d: %s\n", r.FirstBad, r.Reason)
+		return 1
+	}
+	fmt.Fprintf(stdout, "ok %d %s\n", r.Entries, r.Head)
+	return 0
+}
