@@ -1,0 +1,29 @@
+{
+  "description": "Every quantum-vulnerable use seeded into legacy-app/. scenario.mjs requires pqs scan to report each one (same file, the line holding `match`, same algorithm, classified quantum-vulnerable). public/jwks.json is fetched from the running service at scan time.",
+  "seeds": [
+    { "file": "auth.js", "match": "generateKeyPairSync('rsa'", "algorithm": "RSA", "use": "key-generation" },
+    { "file": "auth.js", "match": "alg: 'RS256'", "algorithm": "RS256", "use": "signature" },
+    { "file": "auth.js", "match": "createSign('RSA-SHA256')", "algorithm": "RSASSA-PKCS1-v1_5", "use": "signature" },
+    { "file": "auth.js", "match": "createVerify('RSA-SHA256')", "algorithm": "RSASSA-PKCS1-v1_5", "use": "signature" },
+    { "file": "store.js", "match": "generateKeyPairSync('rsa'", "algorithm": "RSA", "use": "key-generation" },
+    { "file": "store.js", "match": "crypto.publicEncrypt(", "algorithm": "RSA-OAEP", "use": "encryption" },
+    { "file": "store.js", "match": "crypto.privateDecrypt(", "algorithm": "RSA-OAEP", "use": "encryption" },
+    { "file": "session.js", "match": "createECDH('prime256v1')", "algorithm": "ECDH-P256", "use": "key-exchange" },
+    { "file": "config/jwt.json", "match": "\"algorithm\": \"RS256\"", "algorithm": "RS256", "use": "signature" },
+    { "file": "config/nginx.conf", "match": "ssl_protocols", "algorithm": "TLS 1.2", "use": "protocol" },
+    { "file": "config/nginx.conf", "match": "ssl_ciphers", "algorithm": "ECDHE", "use": "key-exchange" },
+    { "file": "config/nginx.conf", "match": "ssl_ciphers", "algorithm": "RSA", "use": "signature" },
+    { "file": "config/nginx.conf", "match": "ssl_ciphers", "algorithm": "ECDSA", "use": "signature" },
+    { "file": "config/nginx.conf", "match": "ssl_ciphers", "algorithm": "RSA-PKCS1v1.5", "use": "key-exchange" },
+    { "file": "config/nginx.conf", "match": "ssl_ecdh_curve", "algorithm": "ECDH-P256", "use": "key-exchange" },
+    { "file": "config/nginx.conf", "match": "ssl_ecdh_curve", "algorithm": "ECDH-P384", "use": "key-exchange" },
+    { "file": "config/sshd_config", "match": "HostKey /etc/ssh/ssh_host_rsa_key", "algorithm": "RSA", "use": "private-key" },
+    { "file": "config/sshd_config", "match": "HostKeyAlgorithms", "algorithm": "RSA", "use": "signature" },
+    { "file": "config/sshd_config", "match": "HostKeyAlgorithms", "algorithm": "ECDSA-P256", "use": "signature" },
+    { "file": "config/sshd_config", "match": "KexAlgorithms", "algorithm": "ECDH-P256", "use": "key-exchange" },
+    { "file": "config/sshd_config", "match": "KexAlgorithms", "algorithm": "DH", "use": "key-exchange" },
+    { "file": "package.json", "match": "\"jsonwebtoken\"", "library": "jsonwebtoken", "use": "dependency" },
+    { "file": "package.json", "match": "\"node-rsa\"", "library": "node-rsa", "use": "dependency" },
+    { "file": "public/jwks.json", "match": "\"kty\"", "algorithm": "RS256", "use": "public-key", "param": "2048" }
+  ]
+}

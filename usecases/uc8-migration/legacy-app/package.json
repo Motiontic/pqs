@@ -1,0 +1,12 @@
+{
+  "name": "legacy-shop",
+  "version": "1.4.2",
+  "private": true,
+  "description": "uc8 seeded legacy app: RS256 JWT, RSA-OAEP records, ECDH sessions. Scanned by pqs scan; dependencies are never installed.",
+  "type": "commonjs",
+  "main": "index.js",
+  "dependencies": {
+    "jsonwebtoken": "9.0.2",
+    "node-rsa": "1.1.1"
+  }
+}
