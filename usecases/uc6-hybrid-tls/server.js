@@ -125,7 +125,7 @@ async function main() {
   const modeFor = (sni) => (sni === FALLBACK_NAME ? 'fallback' : sni === STRICT_NAME ? 'strict' : defaultFallback ? 'fallback' : 'strict');
 
   const plain = http.createServer((req, res) => {
-    if (req.method !== 'GET') return send(res, 405, { error: 'method not allowed' });
+    if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'method not allowed' });
     const url = req.url.split('?')[0];
     if (url === '/health') return send(res, 200, { ok: true, service: SERVICE, groups: { strict: pqstls.groups(), fallback: pqstls.groups({ fallback: true }) }, default_mode: defaultFallback ? 'fallback' : 'strict' });
     if (url === '/cert') {
