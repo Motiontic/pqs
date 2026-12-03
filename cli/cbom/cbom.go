@@ -331,6 +331,8 @@ func newSerial() (string, error) {
 }
 
 // Build converts a scan report into a CycloneDX 1.7 CBOM.
+var sha256Hex = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
+
 func Build(rep *scan.Report, opt Options) (*BOM, error) {
 	if rep == nil || rep.Format != scan.ReportFormat {
 		return nil, errors.New("pqs cbom: not a " + scan.ReportFormat + " report")
@@ -415,6 +417,9 @@ func Build(rep *scan.Report, opt Options) (*BOM, error) {
 			})
 
 		case f.Kind == "certificate" && f.Cert != nil:
+			if !sha256Hex.MatchString(f.Cert.SHA256) {
+				return nil, fmt.Errorf("pqs cbom: %s:%d: certificate finding without a SHA-256 fingerprint", f.File, f.Line)
+			}
 			if certs[f.Cert.SHA256] {
 				continue
 			}

@@ -224,6 +224,10 @@ func TestBuildRejectsForeignInput(t *testing.T) {
 	if _, err := Build(nil, Options{}); err == nil {
 		t.Error("nil report accepted")
 	}
+	short := &scan.Report{Format: scan.ReportFormat, Findings: []scan.Finding{{File: "c.pem", Line: 1, Kind: "certificate", Algorithm: "RSA", Cert: &scan.CertInfo{SHA256: "abc"}}}}
+	if _, err := Build(short, Options{}); err == nil {
+		t.Error("certificate without a full sha256 accepted")
+	}
 }
 
 // python returns an interpreter that has jsonschema, or "".
