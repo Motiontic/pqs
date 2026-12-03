@@ -1,0 +1,28 @@
+{
+  "maxParallel": 4,
+  "fixCycles": 3,
+  "waves": {
+    "0": [
+      "L00-foundation"
+    ],
+    "1": [
+      "L01-core-ts",
+      "L02-core-py",
+      "L03-core-go"
+    ],
+    "2": [
+      "L04-conformance"
+    ],
+    "3": [
+      "L05-tokens-login",
+      "L06-seal-data",
+      "L07-sign-release-webhooks",
+      "L08-tls-hybrid",
+      "L09-agent-audit",
+      "L10-scanner-cbom"
+    ],
+    "4": [
+      "L11-harden-release"
+    ]
+  }
+}

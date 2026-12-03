@@ -1,0 +1,9 @@
+worktrees/
+.loops/
+.loops-wave-*.log
+node_modules/
+__pycache__/
+.venv/
+.env
+*.pem
+*.key

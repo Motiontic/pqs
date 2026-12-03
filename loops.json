@@ -1,0 +1,52 @@
+{
+  "worktreeDir": "worktrees",
+  "branchPrefix": "feat/",
+  "portStride": 100,
+  "repos": [
+    {
+      "name": "pqs",
+      "path": ".",
+      "baseBranch": "main",
+      "basePort": 4000,
+      "dev": [
+        "npm",
+        "run",
+        "dev"
+      ],
+      "env": {}
+    }
+  ],
+  "review": {
+    "fixCycles": 3,
+    "security": true,
+    "sensitivePaths": [
+      ".github/workflows/**",
+      ".gitlab-ci.yml",
+      ".circleci/**",
+      "Jenkinsfile",
+      "CODEOWNERS",
+      ".github/CODEOWNERS",
+      "**/auth/**",
+      "**/billing/**",
+      "**/payments/**",
+      "**/migrations/**",
+      "setup",
+      "**/install*",
+      "spec/**",
+      "**/envelope*",
+      "**/xwing*",
+      "**/x_wing*",
+      "**/kem*",
+      "**/combiner*",
+      "**/composite*",
+      "**/seal/**",
+      "**/seal.*",
+      "**/sign/**",
+      "**/sign.*"
+    ]
+  },
+  "hooks": {
+    "preLoop": null,
+    "postShip": null
+  }
+}
