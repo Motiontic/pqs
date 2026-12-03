@@ -108,3 +108,76 @@ class Tokens(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Reference(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.ks = keyset.create("token")
+        cls.base = {"iss": ISS, "sub": "u1", "aud": AUD}
+
+    def store(self):
+        self.clock = float(NOW)
+        return tokens.MemoryStore(lambda: self.clock)
+
+    def test_round_trip(self) -> None:
+        import hashlib
+
+        st = self.store()
+        ref = tokens.issue_reference(self.base, self.ks, st, now=NOW)
+        self.assertRegex(ref.cookie, r"^pqsr\.[A-Za-z0-9_-]{43}$")
+        rid = S.from_b64u(ref.cookie[5:])
+        self.assertEqual(len(rid), 32)
+        self.assertEqual(tokens.reference_key(ref.cookie), hashlib.sha256(rid).hexdigest())
+        self.assertEqual(st.get(hashlib.sha256(rid).hexdigest()), ref.token)
+        self.assertEqual(ref.ttl, tokens.DEFAULT_TTL)
+        self.assertEqual(tokens.check_reference(ref.cookie, self.ks, st, iss=ISS, aud=AUD, now=NOW)["sub"], "u1")
+        hdr = tokens.set_cookie_header("pqs_session", ref)
+        self.assertTrue(hdr.endswith("; HttpOnly; Secure; SameSite=Lax"))
+        self.assertLess(len(hdr), 4096)
+        self.assertNotIn(ref.token, repr(ref))
+        tokens.revoke_reference(ref.cookie, st)
+        with self.assertRaises(VerifyError):
+            tokens.check_reference(ref.cookie, self.ks, st, iss=ISS, aud=AUD, now=NOW)
+
+    def test_fails_closed(self) -> None:
+        st = self.store()
+        ref = tokens.issue_reference(self.base, self.ks, st, now=NOW)
+        key = tokens.reference_key(ref.cookie)
+        for junk in ["", "pqsr.", ref.cookie + "A", ref.cookie[:-1], "pqsx" + ref.cookie[4:], ref.token, "pqsr." + "A" * 42 + "B", 42, None]:
+            self.assertIsNone(tokens.reference_key(junk))
+            with self.assertRaises(VerifyError):
+                tokens.check_reference(junk, self.ks, st, iss=ISS, aud=AUD, now=NOW)
+        with self.assertRaises(VerifyError):
+            tokens.check_reference("pqsr." + S.b64u(bytes(32)), self.ks, st, iss=ISS, aud=AUD, now=NOW)
+        h, p, s = ref.token.split(".")
+        edited = S.b64u(json.dumps({**json.loads(S.from_b64u(p)), "sub": "admin"}).encode())
+        st.set(key, f"{h}.{edited}.{s}", 100)
+        with self.assertRaises(VerifyError):
+            tokens.check_reference(ref.cookie, self.ks, st, iss=ISS, aud=AUD, now=NOW)
+        st.set(key, ref.token, 100)
+        with self.assertRaises(VerifyError):
+            tokens.check_reference(ref.cookie, keyset.create("token"), st, iss=ISS, aud=AUD, now=NOW)
+
+        class Broken:
+            def get(self, k):
+                raise OSError("down")
+
+        with self.assertRaises(VerifyError):
+            tokens.check_reference(ref.cookie, self.ks, Broken(), iss=ISS, aud=AUD, now=NOW)  # type: ignore[arg-type]
+        r2 = tokens.issue_reference({**self.base, "exp": NOW + 5}, self.ks, st, now=NOW)
+        self.assertEqual(r2.ttl, 5)
+        self.clock += 5
+        with self.assertRaises(VerifyError):
+            tokens.check_reference(r2.cookie, self.ks, st, iss=ISS, aud=AUD, now=NOW)
+        with self.assertRaises(ValueError):
+            tokens.issue_reference({**self.base, "exp": NOW - 1}, self.ks, st, now=NOW)
+        with self.assertRaises(ValueError):
+            tokens.set_cookie_header("bad name", r2)
+
+    def test_unique_ids(self) -> None:
+        st = tokens.MemoryStore()
+        a = tokens.issue_reference(self.base, self.ks, st)
+        b = tokens.issue_reference(self.base, self.ks, st)
+        self.assertNotEqual(a.cookie, b.cookie)
+        self.assertEqual(len(st), 2)

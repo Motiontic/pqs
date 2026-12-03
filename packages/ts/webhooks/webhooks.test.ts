@@ -1,13 +1,122 @@
-// Stub test. The loop that implements this module replaces this file.
+// pqs.webhooks: ML-DSA-44 webhook signatures, 5-minute window and replay cache.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NotImplementedError } from '../errors.ts';
-import * as mod from './index.ts';
+import { PQSError, PQSVerifyError } from '../errors.ts';
+import { b64u, fromB64uOrNull } from '../internal/bytes.ts';
+import * as W from './index.ts';
 
-test('webhooks.sign is a stub', () => {
-  assert.throws(() => mod.sign(), NotImplementedError);
+const T0 = 1_800_000_000;
+
+function pair(cacheSize?: number) {
+  const clock = { now: T0 * 1000 };
+  const key = W.generateKey();
+  const v = new W.Verifier([key.public], { clock: () => clock.now, ...(cacheSize ? { cache: new W.ReplayCache(cacheSize) } : {}) });
+  return { key, v, clock };
+}
+
+function rejects(fn: () => unknown, reason: W.Reason) {
+  assert.throws(fn, (e: unknown) => e instanceof W.WebhookError && e instanceof PQSVerifyError && e.reason === reason);
+}
+
+const enc = (s: string) => Buffer.from(s);
+
+test('sign and verify', () => {
+  const { key, v } = pair();
+  const body = enc('{"type":"invoice.paid"}');
+  const h = W.sign(key, body, T0);
+  assert.ok(h.startsWith(`t=${T0},kid=${key.kid},sig=`));
+  assert.equal(v.verify(h, body), key.kid);
 });
 
-test('webhooks.verify is a stub', () => {
-  assert.throws(() => mod.verify(), NotImplementedError);
+test('key from seed, sizes, secret not enumerable', () => {
+  const { key } = pair();
+  const k2 = W.keyFromSeed(key.seed);
+  assert.equal(k2.kid, key.kid);
+  assert.ok(k2.public.equals(key.public));
+  assert.equal(key.public.length, 1312);
+  assert.match(key.kid, /^[0-9a-f]{16}$/);
+  assert.ok(!JSON.stringify(key).includes('seed'));
+  assert.throws(() => W.keyFromSeed(Buffer.alloc(31)), PQSError);
+  assert.throws(() => new W.Verifier([]), PQSError);
+  assert.throws(() => new W.Verifier([Buffer.alloc(10)]), PQSError);
+});
+
+test('replay rejected', () => {
+  const { key, v } = pair();
+  const body = enc('hello');
+  const h = W.sign(key, body, T0);
+  v.verify(h, body);
+  rejects(() => v.verify(h, body), 'replay');
+  rejects(() => v.verify(W.sign(key, body, T0), body), 'replay');
+  v.verify(W.sign(key, body, T0 + 1), body);
+});
+
+test('edited body rejected and not recorded', () => {
+  const { key, v } = pair();
+  const h = W.sign(key, enc('{"amount":10}'), T0);
+  rejects(() => v.verify(h, enc('{"amount":99}')), 'bad_signature');
+  v.verify(h, enc('{"amount":10}'));
+});
+
+test('tampered timestamp or signature rejected', () => {
+  const { key, v } = pair();
+  const h = W.sign(key, enc('x'), T0);
+  rejects(() => v.verify(h.replace(`t=${T0}`, `t=${T0 + 1}`), enc('x')), 'bad_signature');
+  const sig = fromB64uOrNull(h.split(',sig=')[1])!;
+  sig[100] ^= 1;
+  rejects(() => v.verify(`t=${T0},kid=${key.kid},sig=${b64u(sig)}`, enc('x')), 'bad_signature');
+});
+
+test('unknown key rejected; claiming a trusted kid fails the signature', () => {
+  const { key, v } = pair();
+  const rogue = W.generateKey();
+  rejects(() => v.verify(W.sign(rogue, enc('x'), T0), enc('x')), 'unknown_key');
+  rejects(() => v.verify(W.sign(rogue, enc('x'), T0).replace(rogue.kid, key.kid), enc('x')), 'bad_signature');
+});
+
+test('5-minute window', () => {
+  const { key, v } = pair();
+  for (const d of [-300, 300, -240, 0]) v.verify(W.sign(key, enc(String(d)), T0 + d), enc(String(d)));
+  for (const d of [-301, 301, -3600, 86400]) rejects(() => v.verify(W.sign(key, enc(String(d)), T0 + d), enc(String(d))), 'expired');
+});
+
+test('malformed headers', () => {
+  const { key, v } = pair();
+  const good = W.sign(key, enc(''), T0);
+  const sig = good.split(',sig=')[1];
+  const kid = key.kid;
+  for (const h of [
+    '', null, undefined, 'garbage', good + ',', ' ' + good, good.replace('t=', 'T='),
+    `kid=${kid},t=${T0},sig=${sig}`, `t=0${T0},kid=${kid},sig=${sig}`, `t=-1,kid=${kid},sig=${sig}`,
+    `t=${T0},kid=${kid.toUpperCase()},sig=${sig}`, `t=${T0},kid=${kid.slice(0, 15)},sig=${sig}`,
+    `t=${T0},kid=${kid},sig=${sig}=`, `t=${T0},kid=${kid},sig=${sig.slice(0, -4)}`,
+    `t=1800000000000,kid=${kid},sig=${sig}`, good + '\n',
+  ]) {
+    rejects(() => v.verify(h, enc('')), 'malformed');
+  }
+  v.verify(good, enc(''));
+});
+
+test('full replay cache fails closed, then frees expired entries', () => {
+  const { key, v, clock } = pair(2);
+  for (let i = 0; i < 2; i++) v.verify(W.sign(key, Buffer.from([i]), T0), Buffer.from([i]));
+  rejects(() => v.verify(W.sign(key, Buffer.from([9]), T0), Buffer.from([9])), 'cache_full');
+  clock.now += 301_000;
+  v.verify(W.sign(key, Buffer.from([9]), T0 + 301), Buffer.from([9]));
+});
+
+test('one-shot verify needs a shared cache', () => {
+  const { key } = pair();
+  const cache = new W.ReplayCache();
+  const h = W.sign(key, enc('x'));
+  assert.equal(W.verify([key.public], h, enc('x'), { cache }), key.kid);
+  rejects(() => W.verify([key.public], h, enc('x'), { cache }), 'replay');
+  assert.throws(() => W.verify([key.public], h, enc('x'), {} as never), PQSError);
+});
+
+test('bad arguments', () => {
+  const { key } = pair();
+  assert.throws(() => new W.Verifier([key.public], { tolerance: 0 }), PQSError);
+  assert.throws(() => W.sign(key, enc('x'), -1), PQSError);
+  assert.throws(() => W.sign(key, 'text' as never), PQSError);
 });

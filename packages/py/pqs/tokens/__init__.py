@@ -3,23 +3,49 @@
     tok    = tokens.issue({"iss": ..., "sub": ..., "aud": ...}, token_keyset)
     claims = tokens.check(tok, token_keyset, iss="https://login.example", aud="api")  # or VerifyError
 
-Reference-mode cookies (spec/tokens.md section 3) are added by L05 (packages/*/tokens).
+Reference mode for cookies (spec/tokens.md section 3):
+
+    ref    = tokens.issue_reference(claims, token_keyset, store)    # ref.cookie -> Set-Cookie
+    claims = tokens.check_reference(cookie, token_keyset, store, iss=..., aud=...)
+    tokens.revoke_reference(cookie, store)                         # logout
+
+Classical RS256/ES256 tokens are read only by pqs.legacy.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import logging
 import math
 import os
+import re
+import threading
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, field
+from typing import Protocol
 
 from .. import _suite as S
 from ..errors import KeysetError, VerifyError
 from ..keyset import Keyset
 
-__all__ = ["issue", "check", "MAX_SKEW", "DEFAULT_TTL"]
+__all__ = [
+    "issue",
+    "check",
+    "issue_reference",
+    "check_reference",
+    "revoke_reference",
+    "reference_key",
+    "set_cookie_header",
+    "ReferenceStore",
+    "ReferenceToken",
+    "MemoryStore",
+    "MAX_SKEW",
+    "DEFAULT_TTL",
+    "REF_PREFIX",
+    "REF_ID_LEN",
+]
 
 _log = logging.getLogger("pqs")
 
@@ -124,3 +150,122 @@ def _check(token: str, keyset: Keyset, iss: str, aud: str, now: int) -> dict:
     if claims["iat"] > now + MAX_SKEW:
         raise ValueError("issued in the future")
     return claims
+
+
+# ---- reference mode (spec/tokens.md section 3) ----------------------------------------------------
+REF_PREFIX = "pqsr."
+REF_ID_LEN = 32
+_REF_RE = re.compile(r"pqsr\.[A-Za-z0-9_-]{43}")
+_COOKIE_NAME_RE = re.compile(r"[!#$%&'*+.^_`|~0-9A-Za-z-]+")
+
+
+class ReferenceStore(Protocol):
+    """Server-side token store. Keys are lowercase hex SHA-256(id) (reference_key); values are
+    signed tokens."""
+
+    def get(self, key: str) -> str | None: ...
+    def set(self, key: str, token: str, ttl: int) -> None: ...
+    def delete(self, key: str) -> None: ...
+
+
+class MemoryStore:
+    """In-process store with per-entry expiry, for one process (tests, demos). Thread-safe.
+    ``clock`` returns seconds since the epoch (default time.time)."""
+
+    def __init__(self, clock: Callable[[], float] = time.time) -> None:
+        self._m: dict[str, tuple[str, float]] = {}
+        self._clock = clock
+        self._lock = threading.Lock()
+
+    def get(self, key: str) -> str | None:
+        with self._lock:
+            e = self._m.get(key)
+            if e is None:
+                return None
+            if self._clock() >= e[1]:
+                del self._m[key]
+                return None
+            return e[0]
+
+    def set(self, key: str, token: str, ttl: int) -> None:
+        with self._lock:
+            now = self._clock()
+            for k in [k for k, e in self._m.items() if now >= e[1]]:
+                del self._m[k]
+            self._m[key] = (token, now + ttl)
+
+    def delete(self, key: str) -> None:
+        with self._lock:
+            self._m.pop(key, None)
+
+    def __len__(self) -> int:
+        return len(self._m)
+
+
+@dataclass(frozen=True)
+class ReferenceToken:
+    cookie: str  # "pqsr." || b64u(32 random bytes)
+    token: str = field(repr=False)  # the signed token, server-side only
+    ttl: int  # seconds the store keeps it (exp - now)
+
+
+def reference_key(cookie: object) -> str | None:
+    """Store key for a cookie value (lowercase hex SHA-256(id)), or None if it is malformed."""
+    if not isinstance(cookie, str) or not _REF_RE.fullmatch(cookie):
+        return None
+    try:
+        rid = S.from_b64u(cookie[len(REF_PREFIX) :])
+    except ValueError:
+        return None
+    if len(rid) != REF_ID_LEN:
+        return None
+    return hashlib.sha256(rid).hexdigest()
+
+
+def issue_reference(
+    claims: Mapping, keyset: Keyset, store: ReferenceStore, *, ttl: int = DEFAULT_TTL, now: int | None = None
+) -> ReferenceToken:
+    """Issue a token, store it under SHA-256(id) and return the cookie value."""
+    t = _now(now)
+    token = issue(claims, keyset, ttl=ttl, now=t)
+    exp = json.loads(S.from_b64u(token.split(".")[1]))["exp"]
+    life = int(exp - t)
+    if life <= 0:
+        raise ValueError("pqs: reference token is already expired")
+    cookie = REF_PREFIX + S.b64u(os.urandom(REF_ID_LEN))
+    store.set(reference_key(cookie), token, life)
+    return ReferenceToken(cookie=cookie, token=token, ttl=life)
+
+
+def check_reference(
+    cookie: object, keyset: Keyset, store: ReferenceStore, *, iss: str, aud: str, now: int | None = None
+) -> dict:
+    """Resolve the cookie and run the full check on the stored token. Malformed cookies, unknown
+    ids, store failures and every check failure raise VerifyError."""
+    key = reference_key(cookie)
+    if key is None:
+        raise VerifyError("pqs: verification failed")
+    try:
+        token = store.get(key)
+    except Exception as e:  # a broken store is a failed check, never a pass
+        _log.debug("pqs: reference store failed: %r", e)
+        raise VerifyError("pqs: verification failed") from None
+    if not isinstance(token, str):
+        raise VerifyError("pqs: verification failed")
+    return check(token, keyset, iss=iss, aud=aud, now=now)
+
+
+def revoke_reference(cookie: object, store: ReferenceStore) -> None:
+    """Logout: delete the stored token. Malformed cookies are ignored."""
+    key = reference_key(cookie)
+    if key is not None:
+        store.delete(key)
+
+
+def set_cookie_header(name: str, ref: ReferenceToken) -> str:
+    """Set-Cookie value: HttpOnly; Secure; SameSite=Lax (spec/tokens.md section 3)."""
+    if not isinstance(name, str) or not _COOKIE_NAME_RE.fullmatch(name):
+        raise ValueError("pqs: bad cookie name")
+    if reference_key(ref.cookie) is None or not isinstance(ref.ttl, int) or ref.ttl <= 0:
+        raise ValueError("pqs: bad reference cookie")
+    return f"{name}={ref.cookie}; Path=/; Max-Age={ref.ttl}; HttpOnly; Secure; SameSite=Lax"
