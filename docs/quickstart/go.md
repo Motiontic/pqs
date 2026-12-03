@@ -51,7 +51,9 @@ keyset.Create(keyset.Sign, keyset.WithSuite(keyset.SuiteCNSA))
 ```
 
 The `pqs` command line (`cli/`) seals, opens, signs and verifies with keysets of any suite;
-`pqs keys new` creates PQS-DEFAULT keys only in v0.1 (create HIGH/CNSA keysets with the SDK).
+`pqs keys new` and `pqs keys add` create PQS-DEFAULT keys only in v0.1, even on a HIGH/CNSA
+keyset, so create and rotate HIGH/CNSA keysets with the SDK. `keyset.Add` without `WithSuite` also
+adds a PQS-DEFAULT key; name the suite when you rotate (see [migration.md](../migration.md)).
 
 ## 6. Run the tests
 

@@ -53,6 +53,9 @@ keyset.create("seal", suite="PQS-HIGH")
 keyset.create("sign", suite="PQS-CNSA")
 ```
 
+`keyset.add(ks)` without `suite=` adds a PQS-DEFAULT key, even to a PQS-HIGH keyset. Name the suite
+when you rotate: `keyset.add(ks, suite="PQS-HIGH")` (see [migration.md](../migration.md)).
+
 ## 6. Run the tests
 
     PYTHONPATH=packages/py python3 -m unittest discover -s packages/py -t packages/py -p 'test_*.py'

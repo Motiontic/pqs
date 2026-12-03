@@ -61,6 +61,9 @@ keyset.create('sign', { suite: 'PQS-CNSA' });   // ML-DSA-87 only
 Set the app-wide choice in `pqs.policy.yaml` (`suite: PQS-HIGH`, read with `policy.load()`).
 Token keysets are PQS-DEFAULT only in v0.1.
 
+`keyset.add(ks)` without `{ suite }` adds a PQS-DEFAULT key, even to a PQS-HIGH keyset. Name the
+suite when you rotate: `keyset.add(ks, { suite: 'PQS-HIGH' })` (see [migration.md](../migration.md)).
+
 ## 6. Run the tests
 
     make ci                                   # everything (lint, unit, vectors, conformance, timing, fuzz)

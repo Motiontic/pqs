@@ -78,6 +78,10 @@ rejected rather than reinterpreted.
 Equivalent calls: TS `keyset.add(ks, { suite: 'PQS-HIGH' })`, Python `keyset.add(ks,
 suite="PQS-HIGH")`, Go `keyset.Add(ks, keyset.WithSuite(keyset.SuiteHigh))`.
 
+Always name the suite when you add a key. `add` without a suite creates a **PQS-DEFAULT** key in
+every SDK, even on a PQS-HIGH or PQS-CNSA keyset, and promoting that key moves new data down to
+PQS-DEFAULT. Check `suite` on each key in the keyset file before you promote.
+
 Limits in v0.1:
 
 - **Data-key records** (`rotate`, `seal_batch`, `stream`) have a fixed size for a PQS-DEFAULT
@@ -85,4 +89,7 @@ Limits in v0.1:
   keyset error. Existing records under PQS-DEFAULT keys keep opening from a mixed keyset. Keep the
   `seal` keyset that backs batches/streams on PQS-DEFAULT until a later record format.
 - **Token keysets** are PQS-DEFAULT only (ML-DSA-65 JWS).
-- `pqs keys new` on the command line creates PQS-DEFAULT keys; use an SDK for other suites.
+- `pqs keys new` and `pqs keys add` on the command line create PQS-DEFAULT keys only, whatever the
+  suite of the keys already in the keyset. `pqs keys add` + `pqs keys promote` on a PQS-HIGH or
+  PQS-CNSA keyset therefore downgrades the primary to PQS-DEFAULT. Rotate HIGH/CNSA keysets with an
+  SDK (`add` with the suite named).
