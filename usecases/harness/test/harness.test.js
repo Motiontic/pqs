@@ -18,12 +18,14 @@ async function get(base, p, method = 'GET') {
   return { code: r.status, body: method === 'HEAD' ? null : await r.json() };
 }
 
-test('the repo has exactly uc1..uc8, all valid and pending', () => {
+// Use cases go from "pending" to "active" as their loops land, so these tests check structure,
+// not a fixed status, and never run an active scenario (there are no services in a unit test).
+test('the repo has exactly uc1..uc8, all valid', () => {
   const list = discover(USECASES);
   assert.deepEqual(list.map((u) => u.id), ['uc1', 'uc2', 'uc3', 'uc4', 'uc5', 'uc6', 'uc7', 'uc8']);
   for (const u of list) {
     assert.deepEqual(u.errors, [], u.name);
-    assert.equal(u.status, 'pending', u.name);
+    assert.ok(['pending', 'active'].includes(u.status), `${u.name}: status ${u.status}`);
     assert.ok(u.services.length >= 1, u.name);
     assert.ok(fs.existsSync(path.join(u.dir, u.runner)), `${u.name} runner exists`);
   }
@@ -63,17 +65,19 @@ test('HTTP API against the real use cases', async (t) => {
   const rep = await get(base, '/report');
   assert.equal(rep.code, 200);
   assert.equal(rep.body.usecases.length, 8);
-  assert.ok(rep.body.usecases.every((u) => u.status === 'pending'));
-  assert.equal(rep.body.summary.pending, 8);
+  const st = rep.body.summary;
+  assert.equal(st.total, 8);
+  assert.equal(st.pass + st.fail + st.pending + st.error + st.not_run, 8);
+  assert.equal(st.error, 0);
 
-  const one = await get(base, '/run/uc3');
-  assert.equal(one.code, 200);
-  assert.equal(one.body.status, 'pending');
-  assert.equal((await get(base, '/run/uc3-backups')).body.id, 'uc3');
-
-  const all = await get(base, '/run/all');
-  assert.equal(all.body.status, 'pending');
-  assert.equal(all.body.results.length, 8);
+  // Run one still-pending use case by id and by name, if any are left.
+  const pend = discover(USECASES).find((u) => u.status === 'pending');
+  if (pend) {
+    const one = await get(base, `/run/${pend.id}`);
+    assert.equal(one.code, 200);
+    assert.equal(one.body.status, 'pending');
+    assert.equal((await get(base, `/run/${pend.name}`)).body.id, pend.id);
+  }
 
   assert.equal((await get(base, '/run/uc99')).code, 404);
   assert.equal((await get(base, '/run/..%2F..%2Fetc')).code, 404);
