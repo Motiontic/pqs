@@ -2,7 +2,7 @@
   "id": "uc1",
   "title": "PQ login tokens: Node issues, Python verifies",
   "owner": "L05-tokens-login",
-  "status": "pending",
+  "status": "active",
   "services": [
     "uc1-login",
     "uc1-api"
