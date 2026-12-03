@@ -7,15 +7,18 @@ import crypto from 'node:crypto';
 import { PQSError } from '../errors.ts';
 import { b64u, fromB64uOrNull, sha256, u16, u8 } from '../internal/bytes.ts';
 import { compositeFromSeed, compositePublic, mldsa65FromSeed, mldsa65Public, publicBytes } from '../internal/composite.ts';
-import type { CompositePrivate, CompositePublic } from '../internal/composite.ts';
 import { xwingFromSeed } from '../internal/xwing.ts';
-import type { XWingPrivate } from '../internal/xwing.ts';
-import { KID_LEN, PUBLIC_LEN, PURPOSE_CODE, SECRET_LEN, SUITE_DEFAULT, SUITE_NAME_DEFAULT, isPurpose } from '../internal/suite.ts';
-import type { Purpose } from '../internal/suite.ts';
+import { KID_LEN, PURPOSE_CODE, SIZES, SUITE_IDS, SUITE_NAME_DEFAULT, isPurpose, isSuiteName } from '../internal/suite.ts';
+import type { Purpose, SuiteName } from '../internal/suite.ts';
+import {
+  cnsaKemFromSecret, composite87FromSecret, composite87Public, highKemFromSecret, mldsa87FromSeed, mldsa87Public, p384Public,
+} from '../internal/suites_v01.ts';
 
-export type { Purpose };
+export type { Purpose, SuiteName };
 export type Status = 'primary' | 'active' | 'retired';
-export type SuiteName = 'PQS-DEFAULT';
+// Engine key material per (purpose, suite); opaque outside the SDK.
+type PrivKey = object;
+type PubKey = object;
 
 export const FORMAT_VERSION = 0;
 
@@ -46,8 +49,8 @@ export interface KeysetJSON {
 
 // Secret seeds and derived engine keys, keyed by the frozen Key object.
 const SECRETS = new WeakMap<Key, Buffer>();
-const PRIVATE_CACHE = new WeakMap<Key, XWingPrivate | CompositePrivate | crypto.KeyObject>();
-const PUBLIC_CACHE = new WeakMap<Key, CompositePublic | crypto.KeyObject>();
+const PRIVATE_CACHE = new WeakMap<Key, PrivKey>();
+const PUBLIC_CACHE = new WeakMap<Key, PubKey>();
 const KEYSETS = new WeakSet<Keyset>();
 
 export class Keyset {
@@ -83,12 +86,29 @@ const CONSTRUCT = Symbol('pqs.keyset.construct');
 // Key ids and derivation
 
 /** kid = SHA-256("PQS1 kid" || u16(suite) || u8(purpose) || public)[0:8] (spec/keyset.md §2). */
-export function computeKid(purpose: Purpose, publicKey: Uint8Array, suite: number = SUITE_DEFAULT): Buffer {
+export function computeKid(purpose: Purpose, publicKey: Uint8Array, suite: number = SUITE_IDS['PQS-DEFAULT']): Buffer {
   return sha256(Buffer.concat([Buffer.from('PQS1 kid', 'ascii'), u16(suite), u8(PURPOSE_CODE[purpose]), publicKey])).subarray(0, KID_LEN);
 }
 
-function derive(purpose: Purpose, secret: Buffer): { publicKey: Buffer; priv: XWingPrivate | CompositePrivate | crypto.KeyObject } {
-  if (secret.length !== SECRET_LEN[purpose]) throw new PQSError(`pqs: ${purpose} secret must be ${SECRET_LEN[purpose]} bytes`);
+const secretLen = (purpose: Purpose, suite: SuiteName): number | undefined => SIZES[suite].secret[purpose];
+const publicLen = (purpose: Purpose, suite: SuiteName): number | undefined => SIZES[suite].public[purpose];
+
+function derive(purpose: Purpose, secret: Buffer, suite: SuiteName = SUITE_NAME_DEFAULT): { publicKey: Buffer; priv: PrivKey } {
+  const want = secretLen(purpose, suite);
+  if (want === undefined) throw new PQSError(`pqs: ${suite} has no ${purpose} keys`);
+  if (secret.length !== want) throw new PQSError(`pqs: ${suite} ${purpose} secret must be ${want} bytes`);
+  if (suite === 'PQS-HIGH') {
+    const priv = purpose === 'seal' ? highKemFromSecret(secret) : composite87FromSecret(secret);
+    return { publicKey: priv.publicKey, priv };
+  }
+  if (suite === 'PQS-CNSA') {
+    if (purpose === 'seal') {
+      const priv = cnsaKemFromSecret(secret);
+      return { publicKey: priv.publicKey, priv };
+    }
+    const priv = mldsa87FromSeed(secret);
+    return { publicKey: publicBytes(priv), priv };
+  }
   if (purpose === 'seal') {
     const priv = xwingFromSeed(secret);
     return { publicKey: priv.publicKey, priv };
@@ -103,12 +123,12 @@ function derive(purpose: Purpose, secret: Buffer): { publicKey: Buffer; priv: XW
 
 function makeKey(
   purpose: Purpose,
-  fields: { status: Status; created: string; publicKey: Buffer; secret?: Buffer },
-  priv?: XWingPrivate | CompositePrivate | crypto.KeyObject,
+  fields: { suite: SuiteName; status: Status; created: string; publicKey: Buffer; secret?: Buffer },
+  priv?: PrivKey,
 ): Key {
   const key: Key = Object.freeze({
-    kid: computeKid(purpose, fields.publicKey).toString('hex'),
-    suite: SUITE_NAME_DEFAULT,
+    kid: computeKid(purpose, fields.publicKey, SUITE_IDS[fields.suite]).toString('hex'),
+    suite: fields.suite,
     status: fields.status,
     created: fields.created,
     publicKey: fields.publicKey,
@@ -121,7 +141,7 @@ function makeKey(
 
 function withStatus(purpose: Purpose, k: Key, status: Status): Key {
   if (k.status === status) return k;
-  const nk = makeKey(purpose, { status, created: k.created, publicKey: k.publicKey, secret: SECRETS.get(k) });
+  const nk = makeKey(purpose, { suite: k.suite, status, created: k.created, publicKey: k.publicKey, secret: SECRETS.get(k) });
   const priv = PRIVATE_CACHE.get(k);
   if (priv !== undefined) PRIVATE_CACHE.set(nk, priv);
   const pub = PUBLIC_CACHE.get(k);
@@ -131,10 +151,19 @@ function withStatus(purpose: Purpose, k: Key, status: Status): Key {
 
 const nowRfc3339 = (): string => new Date().toISOString().replace(/\.\d{3}Z$/, 'Z');
 
-function newKey(purpose: Purpose, status: Status): Key {
-  const secret = crypto.randomBytes(SECRET_LEN[purpose]);
-  const { publicKey, priv } = derive(purpose, secret);
-  return makeKey(purpose, { status, created: nowRfc3339(), publicKey, secret }, priv);
+/** Fresh secret for (purpose, suite). P-384 scalars come from the engine's key generation. */
+function freshSecret(purpose: Purpose, suite: SuiteName): Buffer {
+  const len = secretLen(purpose, suite) as number;
+  if (suite !== 'PQS-HIGH') return crypto.randomBytes(len);
+  const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' }).privateKey;
+  const scalar = ec.export({ format: 'raw-private' } as never) as Buffer;
+  return Buffer.concat([crypto.randomBytes(len - scalar.length), scalar]);
+}
+
+function newKey(purpose: Purpose, status: Status, suite: SuiteName): Key {
+  const secret = freshSecret(purpose, suite);
+  const { publicKey, priv } = derive(purpose, secret, suite);
+  return makeKey(purpose, { suite, status, created: nowRfc3339(), publicKey, secret }, priv);
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -147,15 +176,17 @@ export interface CreateOptions {
 /** New private keyset with one freshly generated primary key. */
 export function create(purpose: Purpose, opts: CreateOptions = {}): Keyset {
   if (!isPurpose(purpose)) throw new PQSError('pqs: keyset purpose must be seal, sign or token');
-  checkSuiteName(opts.suite ?? SUITE_NAME_DEFAULT);
-  return new Keyset(purpose, [newKey(purpose, 'primary')], CONSTRUCT);
+  const suite = opts.suite ?? SUITE_NAME_DEFAULT;
+  checkSuite(purpose, suite);
+  return new Keyset(purpose, [newKey(purpose, 'primary', suite)], CONSTRUCT);
 }
 
 /** Add a freshly generated key with status `active`. The primary is unchanged. */
 export function add(ks: Keyset, opts: CreateOptions = {}): Keyset {
   assertKeyset(ks);
-  checkSuiteName(opts.suite ?? SUITE_NAME_DEFAULT);
-  const k = newKey(ks.purpose, 'active');
+  const suite = opts.suite ?? SUITE_NAME_DEFAULT;
+  checkSuite(ks.purpose, suite);
+  const k = newKey(ks.purpose, 'active', suite);
   if (ks.keys.some((x) => x.kid === k.kid)) throw new PQSError('pqs: duplicate kid');
   return new Keyset(ks.purpose, [...ks.keys, k], CONSTRUCT);
 }
@@ -189,7 +220,7 @@ export function toPublic(ks: Keyset): Keyset {
   return new Keyset(
     ks.purpose,
     ks.keys.map((k) => {
-      const nk = makeKey(ks.purpose, { status: k.status, created: k.created, publicKey: k.publicKey });
+      const nk = makeKey(ks.purpose, { suite: k.suite, status: k.status, created: k.created, publicKey: k.publicKey });
       const pub = PUBLIC_CACHE.get(k);
       if (pub !== undefined) PUBLIC_CACHE.set(nk, pub);
       return nk;
@@ -250,33 +281,39 @@ export function load(input: string | Uint8Array | object): Keyset {
   for (const raw of obj.keys as unknown[]) {
     if (!isPlainObject(raw)) throw new PQSError('pqs: keyset key must be an object');
     for (const f of Object.keys(raw)) if (!KEY_FIELDS.has(f)) throw new PQSError(`pqs: unknown key field ${JSON.stringify(f)}`);
-    checkSuiteName(raw.suite);
+    const suite = raw.suite;
+    checkSuite(purpose, suite);
     const status = raw.status;
     if (status !== 'primary' && status !== 'active' && status !== 'retired') throw new PQSError('pqs: bad key status');
     if (typeof raw.created !== 'string' || !RFC3339_RE.test(raw.created) || Number.isNaN(Date.parse(raw.created))) {
       throw new PQSError('pqs: bad key created timestamp');
     }
     const publicKey = fromB64uOrNull(raw.public);
-    if (publicKey === null || publicKey.length !== PUBLIC_LEN[purpose]) throw new PQSError('pqs: bad public key');
+    if (publicKey === null || publicKey.length !== publicLen(purpose, suite)) throw new PQSError('pqs: bad public key');
     let secret: Buffer | undefined;
-    let priv: XWingPrivate | CompositePrivate | crypto.KeyObject | undefined;
+    let priv: PrivKey | undefined;
     if (raw.secret !== undefined) {
       const s = fromB64uOrNull(raw.secret);
-      if (s === null || s.length !== SECRET_LEN[purpose]) throw new PQSError('pqs: bad secret');
-      const d = derive(purpose, s);
+      if (s === null || s.length !== secretLen(purpose, suite)) throw new PQSError('pqs: bad secret');
+      let d: { publicKey: Buffer; priv: PrivKey };
+      try {
+        d = derive(purpose, s, suite);
+      } catch {
+        throw new PQSError('pqs: bad secret');
+      }
       if (!d.publicKey.equals(publicKey)) throw new PQSError('pqs: public key does not match secret');
       secret = s;
       priv = d.priv;
     } else {
       // Fail early on public bytes the engine will not import.
       try {
-        publicEngineKey(purpose, publicKey);
+        publicEngineKey(purpose, suite, publicKey);
       } catch {
         throw new PQSError('pqs: bad public key');
       }
     }
     if (typeof raw.kid !== 'string' || !KID_RE.test(raw.kid)) throw new PQSError('pqs: bad kid');
-    const key = makeKey(purpose, { status, created: raw.created, publicKey, secret }, priv);
+    const key = makeKey(purpose, { suite, status, created: raw.created, publicKey, secret }, priv);
     if (key.kid !== raw.kid) throw new PQSError('pqs: kid does not match public key');
     if (seen.has(key.kid)) throw new PQSError('pqs: duplicate kid');
     seen.add(key.kid);
@@ -292,17 +329,22 @@ export function load(input: string | Uint8Array | object): Keyset {
  * entry is primary unless statuses are given. Used for importing seeds from a secret store and by
  * the vector tests.
  */
-export function fromSecrets(purpose: Purpose, entries: ReadonlyArray<{ secret: Uint8Array; status?: Status; created?: string }>): Keyset {
+export function fromSecrets(
+  purpose: Purpose,
+  entries: ReadonlyArray<{ secret: Uint8Array; status?: Status; created?: string; suite?: SuiteName }>,
+): Keyset {
   if (!isPurpose(purpose)) throw new PQSError('pqs: keyset purpose must be seal, sign or token');
   return load({
     pqs_keyset: FORMAT_VERSION,
     purpose,
     keys: entries.map((e, i) => {
       const secret = Buffer.from(e.secret);
-      const { publicKey } = derive(purpose, secret);
+      const suite = e.suite ?? SUITE_NAME_DEFAULT;
+      checkSuite(purpose, suite);
+      const { publicKey } = derive(purpose, secret, suite);
       return {
-        kid: computeKid(purpose, publicKey).toString('hex'),
-        suite: SUITE_NAME_DEFAULT,
+        kid: computeKid(purpose, publicKey, SUITE_IDS[suite]).toString('hex'),
+        suite,
         status: e.status ?? (i === 0 ? 'primary' : 'active'),
         created: e.created ?? nowRfc3339(),
         public: b64u(publicKey),
@@ -337,28 +379,40 @@ export function findKey(ks: Keyset, kid: Uint8Array): Key | undefined {
 }
 
 /** Engine private key for `key`, derived from its seed on first use. Undefined for public keys. */
-export function privateEngineKey(purpose: Purpose, key: Key): XWingPrivate | CompositePrivate | crypto.KeyObject | undefined {
+export function privateEngineKey(purpose: Purpose, key: Key): PrivKey | undefined {
   const cached = PRIVATE_CACHE.get(key);
   if (cached !== undefined) return cached;
   const s = SECRETS.get(key);
   if (s === undefined) return undefined;
-  const { priv } = derive(purpose, s);
+  const { priv } = derive(purpose, s, key.suite);
   PRIVATE_CACHE.set(key, priv);
   return priv;
 }
 
-function publicEngineKey(purpose: Purpose, publicKey: Buffer): CompositePublic | crypto.KeyObject | undefined {
+function publicEngineKey(purpose: Purpose, suite: SuiteName, publicKey: Buffer): PubKey | undefined {
+  if (publicKey.length !== publicLen(purpose, suite)) throw new PQSError('pqs: bad public key');
+  if (suite === 'PQS-HIGH') {
+    if (purpose === 'sign') return composite87Public(publicKey);
+    // seal: ML-KEM-1024 key || P-384 point; both are imported so bad bytes fail at load time
+    crypto.createPublicKey({ key: publicKey.subarray(0, publicKey.length - 97), format: 'raw-public', asymmetricKeyType: 'ml-kem-1024' } as never);
+    p384Public(publicKey.subarray(publicKey.length - 97));
+    return undefined;
+  }
+  if (suite === 'PQS-CNSA') {
+    if (purpose === 'sign') return mldsa87Public(publicKey);
+    crypto.createPublicKey({ key: publicKey, format: 'raw-public', asymmetricKeyType: 'ml-kem-1024' } as never);
+    return undefined;
+  }
   if (purpose === 'sign') return compositePublic(publicKey);
   if (purpose === 'token') return mldsa65Public(publicKey);
-  if (publicKey.length !== PUBLIC_LEN.seal) throw new PQSError('pqs: bad x-wing public key');
   return undefined; // seal: the public key is used as raw bytes by encapsulation
 }
 
-/** Engine public key for verification (sign: composite pair, token: ML-DSA-65). Cached. */
-export function verifyEngineKey(purpose: 'sign' | 'token', key: Key): CompositePublic | crypto.KeyObject {
+/** Engine public key for verification (per suite: composite pair or ML-DSA key). Cached. */
+export function verifyEngineKey(purpose: 'sign' | 'token', key: Key): PubKey {
   const cached = PUBLIC_CACHE.get(key);
   if (cached !== undefined) return cached;
-  const pub = publicEngineKey(purpose, key.publicKey) as CompositePublic | crypto.KeyObject;
+  const pub = publicEngineKey(purpose, key.suite, key.publicKey) as PubKey;
   PUBLIC_CACHE.set(key, pub);
   return pub;
 }
@@ -372,9 +426,11 @@ function kidHex(kid: string | Uint8Array): string {
   throw new PQSError('pqs: kid must be 8 bytes');
 }
 
-function checkSuiteName(suite: unknown): asserts suite is SuiteName {
-  if (suite === SUITE_NAME_DEFAULT) return;
-  if (suite === 'PQS-HIGH' || suite === 'PQS-CNSA') throw new PQSError(`pqs: suite ${suite} is reserved and not available in v0`);
+function checkSuite(purpose: Purpose, suite: unknown): asserts suite is SuiteName {
+  if (isSuiteName(suite)) {
+    if (purpose === 'token' && suite !== SUITE_NAME_DEFAULT) throw new PQSError(`pqs: token keysets are PQS-DEFAULT only (${suite} has no token keys)`);
+    return;
+  }
   if (suite === 'PQS-LEGACY') throw new PQSError('pqs: PQS-LEGACY keys never appear in seal/sign/token keysets');
   throw new PQSError('pqs: unknown suite');
 }

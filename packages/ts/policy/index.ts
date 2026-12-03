@@ -1,7 +1,7 @@
 // pqs.policy: loader for pqs.policy.yaml, the one file that sets the app's crypto policy.
 //
 // Fields (from the PQS PRD, section 8 "Developer experience"):
-//   suite: PQS-DEFAULT        # the only suite available in v0; PQS-HIGH / PQS-CNSA are reserved
+//   suite: PQS-DEFAULT        # PQS-DEFAULT | PQS-HIGH | PQS-CNSA (spec/suites.md)
 //   fips: false               # true = refuse to run unless node:crypto is in FIPS mode
 //   legacy: verify-only       # verify-only (old classical data readable, never created) | deny
 //   rotate_every: 90d         # optional; <n>s|m|h|d
@@ -19,7 +19,7 @@ export const DEFAULT_PATH = 'pqs.policy.yaml';
 export type Legacy = 'verify-only' | 'deny';
 
 export interface Policy {
-  readonly suite: 'PQS-DEFAULT';
+  readonly suite: 'PQS-DEFAULT' | 'PQS-HIGH' | 'PQS-CNSA';
   readonly fips: boolean;
   readonly legacy: Legacy;
   readonly rotateEvery: number | null; // seconds
@@ -63,8 +63,7 @@ export function parse(text: string): Policy {
   });
 
   const suite = raw.get('suite') ?? DEFAULTS.suite;
-  if (suite === 'PQS-HIGH' || suite === 'PQS-CNSA') throw new PQSError(`pqs: policy suite ${suite} is reserved and not available in v0`);
-  if (suite !== 'PQS-DEFAULT') throw new PQSError(`pqs: unknown policy suite ${JSON.stringify(suite)}`);
+  if (suite !== 'PQS-DEFAULT' && suite !== 'PQS-HIGH' && suite !== 'PQS-CNSA') throw new PQSError(`pqs: unknown policy suite ${JSON.stringify(suite)}`);
 
   let fips = DEFAULTS.fips;
   if (raw.has('fips')) {
@@ -92,7 +91,7 @@ export function parse(text: string): Policy {
     if (cbom.length === 0 || cbom.includes('\0')) throw new PQSError('pqs: policy cbom must be a non-empty path');
   }
 
-  return Object.freeze({ suite: 'PQS-DEFAULT', fips, legacy, rotateEvery, cbom });
+  return Object.freeze({ suite, fips, legacy, rotateEvery, cbom });
 }
 
 /** One scalar: quoted string, or a plain word with an optional trailing ` # comment`. */

@@ -27,9 +27,14 @@ test('empty file gives safe defaults; quoted values and CRLF work', () => {
   assert.ok(Object.isFrozen(p));
 });
 
+test('suite: PQS-HIGH and PQS-CNSA are accepted (v0.1)', () => {
+  assert.equal(policy.parse('suite: PQS-HIGH').suite, 'PQS-HIGH');
+  assert.equal(policy.parse('suite: PQS-CNSA').suite, 'PQS-CNSA');
+});
+
 test('rejects anything that could silently weaken the policy', () => {
   const bad = [
-    'suite: PQS-LEGACY', 'suite: PQS-HIGH', 'suite: PQS-CNSA', 'suite: pqs-default', 'suite:',
+    'suite: PQS-LEGACY', 'suite: pqs-high', 'suite: PQS-CNSA2', 'suite: pqs-default', 'suite:',
     'fips: yes', 'fips: 1', 'legacy: allow', 'rotate_every: 0d', 'rotate_every: 90', 'rotate_every: -1d', 'rotate_every: 1w',
     'suit: PQS-DEFAULT', 'suite: PQS-DEFAULT\nsuite: PQS-DEFAULT', '  suite: PQS-DEFAULT', 'suite:\n  name: x',
     '- suite', '---', 'suite: [PQS-DEFAULT]', 'suite: &a PQS-DEFAULT', 'cbom: ""', 'just text',
