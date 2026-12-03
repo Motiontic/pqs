@@ -2,7 +2,7 @@
   "id": "uc4",
   "title": "Release signing: detached .pqssig checked by a Node installer",
   "owner": "L07-sign-release-webhooks",
-  "status": "pending",
+  "status": "active",
   "services": [
     "uc4-installer"
   ],
@@ -11,6 +11,7 @@
     "valid install ok",
     "flipped byte fails",
     "wrong key fails",
-    "stripped classic half fails"
+    "stripped classic half fails",
+    "valid install still ok after attacks"
   ]
 }

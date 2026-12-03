@@ -2,7 +2,7 @@
   "id": "uc5",
   "title": "Signed webhooks: Go sender to Python receiver",
   "owner": "L07-sign-release-webhooks",
-  "status": "pending",
+  "status": "active",
   "services": [
     "uc5-sender",
     "uc5-receiver"
@@ -13,6 +13,8 @@
     "replay rejected",
     "edited body rejected",
     "unknown key rejected",
-    "outside 5-minute window rejected"
+    "outside 5-minute window rejected",
+    "missing or malformed signature rejected",
+    "node sdk verifies the go signature"
   ]
 }
