@@ -1,0 +1,19 @@
+{
+  "id": "uc1",
+  "title": "PQ login tokens: Node issues, Python verifies",
+  "owner": "L05-tokens-login",
+  "status": "pending",
+  "services": [
+    "uc1-login",
+    "uc1-api"
+  ],
+  "runner": "scenario.mjs",
+  "checks": [
+    "login ok",
+    "forged token fails",
+    "edited token fails",
+    "expired token fails",
+    "cookie < 4 KB (reference mode)",
+    "legacy ES256 accepted read-only"
+  ]
+}

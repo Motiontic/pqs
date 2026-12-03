@@ -1,0 +1,9 @@
+{
+  "name": "pqs",
+  "private": true,
+  "description": "PQS monorepo. Build and test with make; npm scripts are thin aliases.",
+  "scripts": {
+    "build": "make ci",
+    "test": "make ci"
+  }
+}

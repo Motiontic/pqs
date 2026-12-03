@@ -1,0 +1,16 @@
+{
+  "id": "uc8",
+  "title": "Migration: scan a legacy Node app and swap to PQS",
+  "owner": "L10-scanner-cbom",
+  "status": "pending",
+  "services": [
+    "uc8-legacy"
+  ],
+  "runner": "scenario.mjs",
+  "checks": [
+    "scan recall 100% on seeded list",
+    "old tokens still work after swap",
+    "new tokens work",
+    "new data is PQ-only"
+  ]
+}

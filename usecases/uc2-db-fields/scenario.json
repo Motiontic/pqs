@@ -1,0 +1,16 @@
+{
+  "id": "uc2",
+  "title": "Sealed database fields: Go service + Postgres",
+  "owner": "L06-seal-data",
+  "status": "pending",
+  "services": [
+    "uc2-customers"
+  ],
+  "runner": "scenario.mjs",
+  "checks": [
+    "field round-trip",
+    "ciphertext moved to another row fails",
+    "rotation without downtime",
+    "batch overhead < 5%"
+  ]
+}

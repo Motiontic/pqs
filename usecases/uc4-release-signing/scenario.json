@@ -1,0 +1,16 @@
+{
+  "id": "uc4",
+  "title": "Release signing: detached .pqssig checked by a Node installer",
+  "owner": "L07-sign-release-webhooks",
+  "status": "pending",
+  "services": [
+    "uc4-installer"
+  ],
+  "runner": "scenario.mjs",
+  "checks": [
+    "valid install ok",
+    "flipped byte fails",
+    "wrong key fails",
+    "stripped classic half fails"
+  ]
+}
