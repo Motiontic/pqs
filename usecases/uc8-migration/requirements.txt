@@ -1,0 +1,3 @@
+# uc8 and cli/cbom/validate.py: CycloneDX 1.7 schema validation of the CBOM.
+jsonschema==4.23.0
+rfc3339-validator==0.1.4
