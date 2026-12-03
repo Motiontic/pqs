@@ -8,7 +8,12 @@ import (
 )
 
 func TestErrorsDistinct(t *testing.T) {
-	if errors.Is(pqs.ErrOpen, pqs.ErrVerify) || errors.Is(pqs.ErrNotImplemented, pqs.ErrOpen) || errors.Is(pqs.ErrNotImplemented, pqs.ErrVerify) {
-		t.Fatal("errors must be distinct")
+	all := []error{pqs.ErrNotImplemented, pqs.ErrOpen, pqs.ErrVerify, pqs.ErrKeyset, pqs.ErrPolicy}
+	for i, a := range all {
+		for j, b := range all {
+			if i != j && errors.Is(a, b) {
+				t.Fatalf("errors must be distinct: %v is %v", a, b)
+			}
+		}
 	}
 }
