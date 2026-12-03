@@ -1,5 +1,6 @@
-// Command pqs is the PQS command line: keys, seal, open, sign and verify (L03). Later loops add
-// their commands (scan, cbom) beside it. The logic lives in packages/go/cli.
+// Command pqs is the PQS command line: keys, seal, open, sign and verify (L03), plus release
+// signing, `sign --release` / `verify --release` (L07, cli/release), and `scan` / `cbom` (L10,
+// cli/scan and cli/cbom). The logic lives in packages/go/cli, cli/release, cli/scan and cli/cbom.
 //
 //	go build -o bin/pqs .
 package main
@@ -8,8 +9,8 @@ import (
 	"os"
 
 	"github.com/Motiontic/pqs/cli/cbom"
+	"github.com/Motiontic/pqs/cli/release"
 	"github.com/Motiontic/pqs/cli/scan"
-	"github.com/Motiontic/pqs/packages/go/cli"
 )
 
 func main() {
@@ -22,5 +23,5 @@ func main() {
 			os.Exit(cbom.Main(os.Args[2:], os.Stdout, os.Stderr))
 		}
 	}
-	os.Exit(cli.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
+	os.Exit(release.Main(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
 }

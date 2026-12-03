@@ -2,7 +2,7 @@
   "id": "uc7",
   "title": "Signed agent tool calls and audit log: Python agent to Node tools",
   "owner": "L09-agent-audit",
-  "status": "pending",
+  "status": "active",
   "services": [
     "uc7-agent",
     "uc7-tools"
@@ -12,7 +12,9 @@
     "signed call accepted",
     "unsigned call refused",
     "forged call refused",
+    "tampered call refused",
     "replayed call refused",
+    "audit log verifies and records every decision",
     "edited log entry detected"
   ]
 }

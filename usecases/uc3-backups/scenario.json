@@ -2,7 +2,7 @@
   "id": "uc3",
   "title": "Streamed backups: Python worker + object storage",
   "owner": "L06-seal-data",
-  "status": "pending",
+  "status": "active",
   "services": [
     "uc3-backup"
   ],

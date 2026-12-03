@@ -18,6 +18,8 @@ fi
 if have go; then
   step "go sdk: go test"
   (cd packages/go && go test ./...)
+  step "uc2 service: go test"
+  (cd usecases/uc2-db-fields && go test ./...)
 else
   skip "go sdk: go not installed"
 fi

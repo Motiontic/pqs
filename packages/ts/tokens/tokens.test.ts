@@ -49,3 +49,63 @@ test('issue validates required claims and refuses a public keyset', () => {
   assert.throws(() => tokens.issue(ks, { ...base, exp: 1.5 }), PQSError);
   assert.throws(() => tokens.issue(keyset.toPublic(ks), base), PQSError);
 });
+
+test('reference mode: cookie is pqsr.<32 random bytes>, store holds the token under SHA-256(id)', async () => {
+  const store = new tokens.MemoryStore(() => opts.now * 1000);
+  const ref = await tokens.issueReference(ks, store, base, { now: opts.now });
+  assert.match(ref.cookie, /^pqsr\.[A-Za-z0-9_-]{43}$/);
+  assert.equal(Buffer.from(ref.cookie.slice(5), 'base64url').length, 32);
+  assert.ok(ref.cookie.length < 64);
+  assert.equal(ref.ttl, tokens.DEFAULT_TTL);
+  const id = Buffer.from(ref.cookie.slice(5), 'base64url');
+  const key = (await import('node:crypto')).createHash('sha256').update(id).digest('hex');
+  assert.equal(tokens.referenceKey(ref.cookie), key);
+  assert.equal(store.get(key), ref.token);
+  const c = await tokens.checkReference(ks, store, ref.cookie, opts);
+  assert.equal(c.sub, 'u1');
+  const header = tokens.setCookieHeader('pqs_session', ref);
+  assert.match(header, /; HttpOnly; Secure; SameSite=Lax$/);
+  assert.ok(header.length < 4096);
+  await tokens.revokeReference(store, ref.cookie);
+  await assert.rejects(tokens.checkReference(ks, store, ref.cookie, opts), PQSVerifyError);
+});
+
+test('reference mode: two logins never share an id', async () => {
+  const store = new tokens.MemoryStore();
+  const a = await tokens.issueReference(ks, store, base);
+  const b = await tokens.issueReference(ks, store, base);
+  assert.notEqual(a.cookie, b.cookie);
+  assert.equal(store.size, 2);
+});
+
+test('reference mode fails closed: bad shapes, unknown ids, tampered store, other keyset, expiry', async () => {
+  const store = new tokens.MemoryStore(() => opts.now * 1000);
+  const ref = await tokens.issueReference(ks, store, base, { now: opts.now });
+  const key = tokens.referenceKey(ref.cookie) as string;
+  for (const junk of ['', 'pqsr.', ref.cookie + 'A', ref.cookie.slice(0, -1), 'pqsx' + ref.cookie.slice(4), ref.token, 'pqsr.' + 'A'.repeat(42) + 'B', 42, null]) {
+    assert.equal(tokens.referenceKey(junk), null, String(junk));
+    await assert.rejects(tokens.checkReference(ks, store, junk, opts), PQSVerifyError);
+  }
+  await assert.rejects(tokens.checkReference(ks, store, 'pqsr.' + Buffer.alloc(32, 7).toString('base64url'), opts), PQSVerifyError);
+  // storage is never trusted on its own: an edited stored token fails the full check
+  const [h, p, s] = ref.token.split('.');
+  const edited = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(p, 'base64url').toString()), sub: 'admin' })).toString('base64url');
+  store.set(key, `${h}.${edited}.${s}`, 100);
+  await assert.rejects(tokens.checkReference(ks, store, ref.cookie, opts), PQSVerifyError);
+  store.set(key, ref.token, 100);
+  await assert.rejects(tokens.checkReference(keyset.create('token'), store, ref.cookie, opts), PQSVerifyError);
+  await assert.rejects(tokens.checkReference(ks, store, ref.cookie, { ...opts, aud: 'other' }), PQSVerifyError);
+  // a store that throws is a check failure, not a pass
+  const broken = { get() { throw new Error('down'); }, set() {}, delete() {} };
+  await assert.rejects(tokens.checkReference(ks, broken, ref.cookie, opts), PQSVerifyError);
+  // entries expire with the token
+  let clock = opts.now * 1000;
+  const s2 = new tokens.MemoryStore(() => clock);
+  const r2 = await tokens.issueReference(ks, s2, { ...base, exp: opts.now + 5 }, { now: opts.now });
+  assert.equal(r2.ttl, 5);
+  clock += 5000;
+  await assert.rejects(tokens.checkReference(ks, s2, r2.cookie, opts), PQSVerifyError);
+  await assert.rejects(tokens.issueReference(ks, s2, { ...base, exp: opts.now - 1 }, { now: opts.now }), PQSError);
+  assert.throws(() => tokens.setCookieHeader('bad name', r2), PQSError);
+  assert.throws(() => tokens.setCookieHeader('s', { cookie: 'x', ttl: 5 }), PQSError);
+});
