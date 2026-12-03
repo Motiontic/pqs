@@ -51,6 +51,11 @@ func hybrid(base *tls.Config, o Options, what string) (*tls.Config, error) {
 	} else {
 		c = base.Clone()
 	}
+	// GetConfigForClient hands back a whole per-connection Config that replaces this one,
+	// CurvePreferences and MinVersion included, so the hybrid group could not be enforced.
+	if c.GetConfigForClient != nil {
+		return nil, fmt.Errorf("%w: %s cannot enforce the key-exchange groups of a GetConfigForClient config; leave it nil", ErrConfig, what)
+	}
 	if len(c.CurvePreferences) != 0 {
 		return nil, fmt.Errorf("%w: %s sets the key-exchange groups; leave CurvePreferences empty", ErrConfig, what)
 	}

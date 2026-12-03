@@ -35,6 +35,27 @@ test('rejects options that would weaken or bypass the hybrid group', () => {
   assert.throws(() => clientConfig(null as unknown as object), PQSError);
 });
 
+test('refuses a prebuilt secureContext or SNICallback, which would make Node ignore ecdhCurve', () => {
+  const ctx = tls.createSecureContext({ key, cert });
+  assert.throws(() => serverOptions({ secureContext: ctx }), PQSError);
+  assert.throws(() => clientConfig({ secureContext: ctx }), PQSError);
+  assert.throws(() => serverOptions({ key, cert, SNICallback: (_n, cb) => cb(null, ctx) }), PQSError);
+});
+
+test('a secureContext built from serverOptions() still refuses a classical-only client', async (t) => {
+  const ctx = tls.createSecureContext(serverOptions({ key, cert }));
+  const srv = net.createServer((raw) => {
+    const s = accept(raw, { secureContext: ctx });
+    s.on('error', () => {});
+    s.on('secure', () => s.end(negotiatedGroup(s) ?? 'none'));
+  });
+  await new Promise<void>((r) => srv.listen(0, '127.0.0.1', () => r()));
+  t.after(() => srv.close());
+  const port = (srv.address() as net.AddressInfo).port;
+  await assert.rejects(connect(port, { ecdhCurve: 'X25519', minVersion: 'TLSv1.3' }));
+  assert.deepEqual(await connect(port, clientConfig({})), { client: 'X25519MLKEM768', server: 'X25519MLKEM768' });
+});
+
 // A server built from serverOptions + accept(), reporting what negotiatedGroup() sees.
 async function server(fallback: boolean) {
   const opts = serverOptions({ key, cert, fallback });

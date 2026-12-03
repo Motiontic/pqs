@@ -61,6 +61,16 @@ function hybrid<T extends tls.SecureContextOptions & { minVersion?: tls.SecureVe
   if (opts === null || typeof opts !== 'object') throw new PQSError(`pqs: ${what} options must be an object`);
   const { fallback: _f, ...rest } = opts;
   const g = groups(opts);
+  // A prebuilt secureContext (or one handed back per-connection by SNICallback) makes Node ignore
+  // ecdhCurve and minVersion, so the handshake would run on OpenSSL's default groups. Refuse both:
+  // build the context from the returned options instead, e.g. tls.createSecureContext(serverOptions(...)).
+  const r = rest as { secureContext?: unknown; SNICallback?: unknown };
+  if (r.secureContext !== undefined) {
+    throw new PQSError(`pqs: ${what} cannot enforce the key-exchange groups of a prebuilt secureContext; build it from these options`);
+  }
+  if (r.SNICallback !== undefined) {
+    throw new PQSError(`pqs: ${what} cannot enforce the key-exchange groups of contexts returned by SNICallback`);
+  }
   if (rest.ecdhCurve !== undefined) throw new PQSError(`pqs: ${what} sets the key-exchange groups; do not pass ecdhCurve`);
   if (rest.minVersion !== undefined && rest.minVersion !== TLS13) throw new PQSError(`pqs: ${what} requires minVersion TLSv1.3`);
   if (rest.maxVersion !== undefined && rest.maxVersion !== TLS13) throw new PQSError(`pqs: ${what} requires maxVersion TLSv1.3`);
@@ -223,8 +233,8 @@ export interface AcceptOptions extends tls.TlsOptions {
 
 /**
  * Wraps an accepted raw connection in a server-side TLSSocket whose negotiated group is known to
- * negotiatedGroup(). `options` should come from serverOptions() (or carry a secureContext built from
- * it). `head` is any bytes already read from `raw` (for example by a protocol sniffer).
+ * negotiatedGroup(). `options` should come from serverOptions(), or carry only a secureContext built
+ * with tls.createSecureContext(serverOptions(...)); accept() itself does not enforce the groups. `head` is any bytes already read from `raw` (for example by a protocol sniffer).
  * Handshake errors are emitted as 'error' on the returned socket; the caller must handle them.
  */
 export function accept(raw: Duplex, options: AcceptOptions, head?: Buffer): tls.TLSSocket {

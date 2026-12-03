@@ -126,6 +126,12 @@ func TestRejectsWeakeningBase(t *testing.T) {
 		},
 		"tls12":    func() error { _, e := ServerOptions(&tls.Config{MaxVersion: tls.VersionTLS12}, Options{}); return e },
 		"insecure": func() error { _, e := ClientConfig(&tls.Config{InsecureSkipVerify: true}, Options{}); return e },
+		"getConfigForClient": func() error {
+			_, e := ServerOptions(&tls.Config{GetConfigForClient: func(*tls.ClientHelloInfo) (*tls.Config, error) {
+				return &tls.Config{}, nil
+			}}, Options{})
+			return e
+		},
 	} {
 		if err := fn(); !errors.Is(err, ErrConfig) {
 			t.Errorf("%s: want ErrConfig, got %v", name, err)
