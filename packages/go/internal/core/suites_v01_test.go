@@ -51,3 +51,12 @@ func TestP384Encodings(t *testing.T) {
 		t.Error("49-byte compressed point accepted")
 	}
 }
+
+func TestB64urlCharMatchesAlphabet(t *testing.T) {
+	for c := 0; c < 256; c++ {
+		want := c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '_'
+		if (b64urlChar(byte(c)) == 1) != want {
+			t.Fatalf("byte %#x: got %d", c, b64urlChar(byte(c)))
+		}
+	}
+}
