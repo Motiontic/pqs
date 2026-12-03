@@ -55,7 +55,15 @@ export async function run(ctx) {
   const tamperedArgsAndHash = await rpcCall({
     call: { ...signed, args: '{"a":2,"b":3000}', args_sha256: (await import('node:crypto')).createHash('sha256').update('{"a":2,"b":3000}').digest('hex') },
   });
-  check('tampered call refused', refusedWith(tamperedArgs, 'args') && refusedWith(tamperedArgsAndHash, 'signature'), `${short(tamperedArgs)} ${short(tamperedArgsAndHash)}`);
+  // Regression: ISSUE-001 (found by /qa on 2026-12-04): the real call with its ts re-encoded as
+  // "N.0" on the wire must be refused as malformed (FORMAT.md: integers have no fraction), not
+  // parsed as N and checked further.
+  const floatTs = await post(tools, '/rpc', JSON.stringify({ jsonrpc: '2.0', id: rpcId++, method: 'tools/call', params: { call: signed } }).replace(`"ts":${signed?.ts}`, `"ts":${signed?.ts}.0`), true);
+  check(
+    'tampered call refused',
+    refusedWith(tamperedArgs, 'args') && refusedWith(tamperedArgsAndHash, 'signature') && refusedWith(floatTs, 'malformed'),
+    `${short(tamperedArgs)} ${short(tamperedArgsAndHash)} ${short(floatTs)}`,
+  );
 
   // 5. Replayed call refused: the exact accepted call sent again.
   const replayed = await rpcCall({ call: signed });

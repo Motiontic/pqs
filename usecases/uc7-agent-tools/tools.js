@@ -156,7 +156,13 @@ async function main() {
     if (req.method === 'POST' && path === '/rpc') {
       let body;
       try {
-        body = JSON.parse(await readBody(req));
+        // A call's ts must be a plain decimal integer on the wire (FORMAT.md §1). Plain JSON.parse
+        // would turn "1.0" or "1e3" into an integer, so such a ts is kept as its source text and
+        // verifyCall refuses the call as malformed.
+        body = JSON.parse(await readBody(req), function (key, value, ctx) {
+          if (key === 'ts' && typeof value === 'number' && this && this.v === 'pqs-call/v0' && !/^(0|[1-9][0-9]*)$/.test(ctx?.source ?? '')) return String(ctx?.source ?? value);
+          return value;
+        });
       } catch (e) {
         if (e.status) throw e;
         return send(res, 200, { jsonrpc: '2.0', id: null, error: { code: -32700, message: 'parse error' } });
