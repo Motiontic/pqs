@@ -11,6 +11,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"time"
 
 	pqs "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/keyset"
@@ -165,6 +166,11 @@ func (e *env) keys(args []string) error {
 		if err != nil {
 			return err
 		}
+		unlock, err := lockKeyset(pos[0])
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		ks, err := keyset.LoadFile(pos[0])
 		if err != nil {
 			return err
@@ -183,6 +189,11 @@ func (e *env) keys(args []string) error {
 		if err != nil {
 			return err
 		}
+		unlock, err := lockKeyset(pos[0])
+		if err != nil {
+			return err
+		}
+		defer unlock()
 		ks, err := keyset.LoadFile(pos[0])
 		if err != nil {
 			return err
@@ -212,6 +223,32 @@ func (e *env) keys(args []string) error {
 		return e.write(*out, b, 0o644)
 	}
 	return usageErr("keys: unknown subcommand %q", args[0])
+}
+
+// lockWait is how long keys add/promote wait for another pqs process to release a keyset.
+const lockWait = 3 * time.Second
+
+// lockKeyset takes an exclusive lock on path for a read-modify-write (keys add, keys promote) by
+// creating path+".lock" with O_EXCL, so concurrent updates cannot silently drop each other's keys.
+// It waits up to lockWait, then fails closed and names the lock file (left by a crashed process,
+// it must be removed by hand).
+func lockKeyset(path string) (func(), error) {
+	lock := path + ".lock"
+	deadline := time.Now().Add(lockWait)
+	for {
+		f, err := os.OpenFile(lock, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+		if err == nil {
+			f.Close()
+			return func() { os.Remove(lock) }, nil
+		}
+		if !errors.Is(err, os.ErrExist) {
+			return nil, fmt.Errorf("pqs: %w", err)
+		}
+		if time.Now().After(deadline) {
+			return nil, fmt.Errorf("pqs: keyset is locked: %s exists (remove it if no other pqs is running)", lock)
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
 }
 
 // writeKeyset writes a keyset file with mode 0600. create=true refuses to overwrite an existing
