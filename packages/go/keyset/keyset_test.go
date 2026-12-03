@@ -1,23 +1,177 @@
-// Stub test. The loop that implements this package replaces this file.
 package keyset
 
 import (
+	"bytes"
+	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	pqs "github.com/Motiontic/pqs/packages/go"
 )
 
-func TestStubs(t *testing.T) {
-	for name, fn := range map[string]func(...any) error{
-		"Create":  Create,
-		"Load":    Load,
-		"Add":     Add,
-		"Promote": Promote,
-		"Retire":  Retire,
-	} {
-		if err := fn(); !errors.Is(err, pqs.ErrNotImplemented) {
-			t.Errorf("%s: want ErrNotImplemented, got %v", name, err)
+func mustCreate(t *testing.T, p Purpose) *Keyset {
+	t.Helper()
+	ks, err := Create(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ks
+}
+
+func mustMarshal(t *testing.T, ks *Keyset) []byte {
+	t.Helper()
+	b, err := Marshal(ks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return b
+}
+
+func TestCreateLoadRoundTrip(t *testing.T) {
+	for _, p := range []Purpose{Seal, Sign, Token} {
+		t.Run(string(p), func(t *testing.T) {
+			ks := mustCreate(t, p)
+			if len(ks.Keys) != 1 || ks.Primary() == nil || !ks.IsPrivate() {
+				t.Fatal("create: want one private primary key")
+			}
+			b := mustMarshal(t, ks)
+			ks2, err := Load(b)
+			if err != nil {
+				t.Fatalf("load: %v", err)
+			}
+			if !bytes.Equal(mustMarshal(t, ks2), b) {
+				t.Fatal("marshal(load(x)) != x")
+			}
+			pub := mustMarshal(t, Public(ks))
+			if bytes.Contains(pub, []byte(`"secret"`)) {
+				t.Fatal("public keyset leaks secret")
+			}
+			pks, err := Load(pub)
+			if err != nil || pks.IsPrivate() || pks.Primary().KidHex() != ks.Primary().KidHex() {
+				t.Fatalf("public load: %v", err)
+			}
+			if !ks.IsPrivate() {
+				t.Fatal("Public() mutated the original keyset")
+			}
+		})
+	}
+}
+
+func TestAddPromoteRetire(t *testing.T) {
+	ks := mustCreate(t, Seal)
+	first := ks.Primary().KidHex()
+	kid, err := Add(ks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ks.FindHex(kid).Status != Active {
+		t.Fatal("added key must be active")
+	}
+	if err := Promote(ks, kid); err != nil {
+		t.Fatal(err)
+	}
+	if ks.Primary().KidHex() != kid || ks.FindHex(first).Status != Active {
+		t.Fatal("promote: new primary / old primary active")
+	}
+	if err := Retire(ks, kid); !errors.Is(err, pqs.ErrKeyset) {
+		t.Fatalf("retiring the primary must fail, got %v", err)
+	}
+	if err := Retire(ks, first); err != nil || ks.FindHex(first).Status != Retired {
+		t.Fatalf("retire: %v", err)
+	}
+	for _, bad := range []string{"", "00", "zz", strings.Repeat("0", 16), strings.ToUpper(first)} {
+		if err := Promote(ks, bad); !errors.Is(err, pqs.ErrKeyset) {
+			t.Errorf("promote %q: want ErrKeyset, got %v", bad, err)
 		}
+	}
+	if _, err := Load(mustMarshal(t, ks)); err != nil {
+		t.Fatalf("reload after ops: %v", err)
+	}
+	if _, err := Add(Public(ks)); !errors.Is(err, pqs.ErrKeyset) {
+		t.Fatalf("add to public keyset must fail, got %v", err)
+	}
+	if _, err := ParsePurpose("tls"); !errors.Is(err, pqs.ErrKeyset) {
+		t.Fatal("unknown purpose accepted")
+	}
+}
+
+// edit loads a marshalled keyset as generic JSON, applies f and re-encodes it.
+func edit(t *testing.T, b []byte, f func(m map[string]any)) []byte {
+	t.Helper()
+	var m map[string]any
+	if err := json.Unmarshal(b, &m); err != nil {
+		t.Fatal(err)
+	}
+	f(m)
+	out, err := json.Marshal(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func key0(m map[string]any) map[string]any { return m["keys"].([]any)[0].(map[string]any) }
+
+func TestLoadRejects(t *testing.T) {
+	seal := mustCreate(t, Seal)
+	if _, err := Add(seal); err != nil {
+		t.Fatal(err)
+	}
+	good := mustMarshal(t, seal)
+	other := mustMarshal(t, mustCreate(t, Seal))
+	signB := mustMarshal(t, mustCreate(t, Sign))
+	cases := map[string][]byte{
+		"empty":             nil,
+		"not json":          []byte("pqs"),
+		"trailing data":     append(append([]byte{}, good...), []byte("{}")...),
+		"missing version":   edit(t, good, func(m map[string]any) { delete(m, "pqs_keyset") }),
+		"version 1":         edit(t, good, func(m map[string]any) { m["pqs_keyset"] = 1 }),
+		"unknown top field": edit(t, good, func(m map[string]any) { m["extra"] = true }),
+		"unknown key field": edit(t, good, func(m map[string]any) { key0(m)["extra"] = true }),
+		"unknown purpose":   edit(t, good, func(m map[string]any) { m["purpose"] = "tls" }),
+		"purpose relabel":   edit(t, good, func(m map[string]any) { m["purpose"] = "token" }),
+		"no keys":           edit(t, good, func(m map[string]any) { m["keys"] = []any{} }),
+		"legacy suite":      edit(t, good, func(m map[string]any) { key0(m)["suite"] = "PQS-LEGACY" }),
+		"unknown suite":     edit(t, good, func(m map[string]any) { key0(m)["suite"] = "PQS-HIGH" }),
+		"unknown status":    edit(t, good, func(m map[string]any) { key0(m)["status"] = "destroyed" }),
+		"zero primaries":    edit(t, good, func(m map[string]any) { key0(m)["status"] = "active" }),
+		"two primaries": edit(t, good, func(m map[string]any) {
+			m["keys"].([]any)[1].(map[string]any)["status"] = "primary"
+		}),
+		"duplicate kid": edit(t, good, func(m map[string]any) {
+			ks := m["keys"].([]any)
+			c := map[string]any{}
+			for k, v := range ks[0].(map[string]any) {
+				c[k] = v
+			}
+			c["status"] = "active"
+			m["keys"] = append(ks, c)
+		}),
+		"kid mismatch":   edit(t, good, func(m map[string]any) { key0(m)["kid"] = "0000000000000000" }),
+		"kid uppercase":  edit(t, good, func(m map[string]any) { key0(m)["kid"] = strings.ToUpper(key0(m)["kid"].(string)) }),
+		"bad created":    edit(t, good, func(m map[string]any) { key0(m)["created"] = "yesterday" }),
+		"padded public":  edit(t, good, func(m map[string]any) { key0(m)["public"] = key0(m)["public"].(string) + "=" }),
+		"bad secret b64": edit(t, good, func(m map[string]any) { key0(m)["secret"] = "!!" }),
+		"short secret":   edit(t, good, func(m map[string]any) { key0(m)["secret"] = "AAAA" }),
+		"public from another key": edit(t, good, func(m map[string]any) {
+			var o map[string]any
+			_ = json.Unmarshal(other, &o)
+			key0(m)["public"] = key0(o)["public"]
+		}),
+		"secret from another key": edit(t, good, func(m map[string]any) {
+			var o map[string]any
+			_ = json.Unmarshal(other, &o)
+			key0(m)["secret"] = key0(o)["secret"]
+		}),
+		"mixed public and private": edit(t, good, func(m map[string]any) { delete(key0(m), "secret") }),
+		"sign key labelled seal":   edit(t, signB, func(m map[string]any) { m["purpose"] = "seal" }),
+	}
+	for name, b := range cases {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Load(b); !errors.Is(err, pqs.ErrKeyset) {
+				t.Fatalf("want ErrKeyset, got %v", err)
+			}
+		})
 	}
 }
