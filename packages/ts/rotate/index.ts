@@ -12,9 +12,15 @@
 //   5       1     kind: 0x01 batch, 0x02 stream
 //   6       16    id (random; stable across rotation)
 //   22      1249  PQS1 envelope (spec/envelope.md) of: record[0:22] || data key (32)
+//
+// The record length is fixed for a PQS-DEFAULT envelope, so v0 records are wrapped only to a
+// PQS-DEFAULT primary key; a PQS-HIGH / PQS-CNSA primary is refused (PQSError) instead of writing
+// a record that no SDK would read back. Records under PQS-DEFAULT keys still open from a keyset
+// that also holds keys of other suites.
 import crypto from 'node:crypto';
 import { PQSError, PQSOpenError } from '../errors.ts';
 import { asBytes } from '../internal/bytes.ts';
+import { requirePurpose } from '../keyset/index.ts';
 import type { Keyset } from '../keyset/index.ts';
 import * as seal from '../seal/index.ts';
 
@@ -37,9 +43,14 @@ export interface DataKey {
   id: Buffer;
 }
 
+function requireDefaultPrimary(keyset: Keyset): void {
+  if (requirePurpose(keyset, 'seal').primary.suite !== 'PQS-DEFAULT') throw new PQSError('pqs: rotate: data-key records v0 need a PQS-DEFAULT primary key');
+}
+
 /** A fresh data key wrapped to the keyset's primary key (a public seal keyset is enough). */
 export function newDataKey(keyset: Keyset, kind: Kind): DataKey {
   if (kind !== KIND_BATCH && kind !== KIND_STREAM) throw new PQSError('pqs: rotate: unknown data-key kind');
+  requireDefaultPrimary(keyset);
   const id = crypto.randomBytes(ID_LEN);
   const dataKey = crypto.randomBytes(DATA_KEY_LEN);
   const prefix = Buffer.concat([MAGIC, Buffer.from([VERSION, kind]), id]);
@@ -109,6 +120,7 @@ export function rewrap(keyset: Keyset, record: Uint8Array): { record: Buffer; ch
   try {
     const rec = Buffer.from(record);
     if (rec.subarray(KID_OFF, KID_OFF + KID_LEN).toString('hex') === keyset.primary.kid) return { record: rec, changed: false };
+    requireDefaultPrimary(keyset);
     return { record: Buffer.concat([rec.subarray(0, PREFIX_LEN), seal.seal(keyset, pt)]), changed: true };
   } finally {
     pt.fill(0);

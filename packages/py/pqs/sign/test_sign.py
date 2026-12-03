@@ -7,6 +7,55 @@ from pqs import keyset, sign
 from pqs.errors import KeysetError, VerifyError
 
 
+class SignSuites(unittest.TestCase):
+    def test_roundtrip_each_suite(self) -> None:
+        for suite, length in (("PQS-DEFAULT", 3388), ("PQS-HIGH", 4738), ("PQS-CNSA", 4642)):
+            with self.subTest(suite):
+                ks = keyset.create("sign", suite=suite)
+                sid = ks.primary.suite_id
+                self.assertEqual(sign.sig_len(sid), length)
+                sig = sign.sign(b"msg", ks)
+                self.assertEqual(len(sig), length)
+                self.assertEqual(int.from_bytes(sig[5:7], "big"), sid)
+                sign.verify(b"msg", sig, keyset.public(ks))
+                sign.verify(b"msg", sign.to_text(sig), ks)
+                with self.assertRaises(VerifyError):
+                    sign.verify(b"msh", sig, ks)
+
+    def test_rotation_default_to_high_verifies_old(self) -> None:
+        ks = keyset.create("sign")
+        old = sign.sign(b"m", ks)
+        ks = keyset.add(ks, suite="PQS-HIGH")
+        ks = keyset.promote(ks, ks.keys[-1].kid)
+        new = sign.sign(b"m", ks)
+        self.assertEqual(len(new), 4738)
+        pub = keyset.public(ks)
+        sign.verify(b"m", old, pub)
+        sign.verify(b"m", new, pub)
+
+    def test_suite_rewrite_fails(self) -> None:
+        ks = keyset.add(keyset.add(keyset.create("sign", suite="PQS-HIGH"), suite="PQS-CNSA"), suite="PQS-DEFAULT")
+        for k in ks.keys:
+            sig = sign.sign(b"m", keyset.promote(ks, k.kid))
+            sign.verify(b"m", sig, ks)
+            for other in (0x0001, 0x0002, 0x0003, 0x00FF):
+                if other != k.suite_id:
+                    with self.subTest((k.suite, other)), self.assertRaises(VerifyError):
+                        sign.verify(b"m", sig[:5] + other.to_bytes(2, "big") + sig[7:], ks)
+
+    def test_high_ecdsa_half(self) -> None:
+        ks = keyset.create("sign", suite="PQS-HIGH")
+        sig = sign.sign(b"m", ks)
+        n = S.P384_N.to_bytes(48, "big")
+        r, s = sig[-96:-48], sig[-48:]
+        for rr, ss in ((bytes(48), s), (r, bytes(48)), (n, s), (r, n), (b"\xff" * 48, s), (r, b"\xff" * 48)):
+            with self.assertRaises(VerifyError):
+                sign.verify(b"m", sig[:-96] + rr + ss, ks)
+        # s and n - s both verify (ECDSA malleability, spec/suites.md section 6.3).
+        s2 = (S.P384_N - int.from_bytes(s, "big")).to_bytes(48, "big")
+        sign.verify(b"m", sig[:-48] + s2, ks)
+
+
 class SignVerify(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

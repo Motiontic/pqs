@@ -13,6 +13,10 @@ Data-key record v0 ("PQSK"), integers big-endian (same bytes in the Go and TS SD
     6       16    id (random; stable across rotation)
     22      1249  PQS1 envelope (spec/envelope.md) of: record[0:22] || data key (32)
 
+The record length is fixed for a PQS-DEFAULT envelope, so v0 records are wrapped only to
+PQS-DEFAULT primary keys; a PQS-HIGH / PQS-CNSA primary is refused with KeysetError instead of
+writing a record that no SDK would read back.
+
     ks = keyset.add(ks); ks = keyset.promote(ks, ks.keys[-1].kid)
     new_record, changed = rotate.rewrap(record, ks)    # same id, same data key, new primary
 """
@@ -25,6 +29,7 @@ import os
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
+from .. import _suite as _S
 from .. import seal as _seal
 from ..errors import KeysetError, OpenError
 from ..keyset import Keyset
@@ -57,11 +62,17 @@ _KID_OFF = PREFIX_LEN + 7
 _KID_LEN = 8
 
 
+def _require_default_primary(keyset: Keyset) -> None:
+    if isinstance(keyset, Keyset) and keyset.purpose == "seal" and keyset.primary.suite_id != _S.SUITE_DEFAULT:
+        raise KeysetError("pqs: rotate: data-key records v0 need a PQS-DEFAULT primary key")
+
+
 def new_data_key(keyset: Keyset, kind: int) -> tuple[bytes, bytes, bytes]:
     """A fresh data key wrapped to the keyset's primary key (a public seal keyset is enough).
     Returns ``(record, data_key, id)``."""
     if kind not in (KIND_BATCH, KIND_STREAM):
         raise KeysetError("pqs: rotate: unknown data-key kind")
+    _require_default_primary(keyset)
     rid = os.urandom(ID_LEN)
     dk = os.urandom(DATA_KEY_LEN)
     prefix = MAGIC + bytes([VERSION, kind]) + rid
@@ -122,6 +133,7 @@ def rewrap(record: bytes, keyset: Keyset) -> tuple[bytes, bool]:
     record = bytes(record)
     if record[_KID_OFF : _KID_OFF + _KID_LEN] == keyset.primary.kid:
         return record, False
+    _require_default_primary(keyset)
     return record[:PREFIX_LEN] + _seal.seal(pt, keyset), True
 
 

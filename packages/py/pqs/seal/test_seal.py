@@ -7,6 +7,45 @@ from pqs import keyset, seal
 from pqs.errors import KeysetError, OpenError
 
 
+class SealSuites(unittest.TestCase):
+    def test_roundtrip_each_suite(self) -> None:
+        for suite, minimum in (("PQS-DEFAULT", 1195), ("PQS-HIGH", 1740), ("PQS-CNSA", 1643)):
+            with self.subTest(suite):
+                ks = keyset.create("seal", suite=suite)
+                sid = ks.primary.suite_id
+                self.assertEqual(seal.min_len(sid), minimum)
+                for n in (0, 33):
+                    env = seal.seal(bytes(n), keyset.public(ks))
+                    self.assertEqual(len(env), minimum + n)
+                    self.assertEqual(int.from_bytes(env[5:7], "big"), sid)
+                    self.assertEqual(seal.open(env, ks), bytes(n))
+                    self.assertEqual(seal.open(seal.to_text(env), ks), bytes(n))
+
+    def test_rotation_default_to_high_opens_old_data(self) -> None:
+        ks = keyset.create("seal")
+        old = seal.seal(b"old", ks)
+        ks = keyset.add(ks, suite="PQS-HIGH")
+        ks = keyset.promote(ks, ks.keys[-1].kid)
+        new = seal.seal(b"new", keyset.public(ks))
+        self.assertEqual(int.from_bytes(new[5:7], "big"), 0x0002)
+        self.assertEqual(seal.open(old, ks), b"old")
+        self.assertEqual(seal.open(new, ks), b"new")
+        ks = keyset.retire(ks, ks.keys[0].kid)  # retired keys still open
+        self.assertEqual(seal.open(old, keyset.load(keyset.dump(ks))), b"old")
+
+    def test_suite_rewrite_fails(self) -> None:
+        ks = keyset.add(keyset.add(keyset.create("seal", suite="PQS-HIGH"), suite="PQS-CNSA"), suite="PQS-DEFAULT")
+        for k in ks.keys:
+            env = seal.seal(b"m", keyset.promote(ks, k.kid))
+            self.assertEqual(seal.open(env, ks), b"m")
+            for other in (0x0001, 0x0002, 0x0003, 0x00FF, 0x0000, 0x0004):
+                if other == k.suite_id:
+                    continue
+                bad = env[:5] + other.to_bytes(2, "big") + env[7:]
+                with self.subTest((k.suite, other)), self.assertRaises(OpenError):
+                    seal.open(bad, ks)
+
+
 class SealOpen(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:

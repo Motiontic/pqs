@@ -61,3 +61,13 @@ test('rewrapAll counts and stores', async () => {
   assert.deepEqual(st, { seen: 5, rewrapped: 4, failed: 1 });
   for (const r of stored) assert.equal(rotate.recordKid(r), ks.primary.kid);
 });
+
+test('v0 data-key records need a PQS-DEFAULT primary; old records still open from a mixed keyset', () => {
+  let ks = keyset.create('seal');
+  const { record, dataKey } = rotate.newDataKey(ks, rotate.KIND_BATCH);
+  ks = keyset.add(ks, { suite: 'PQS-HIGH' });
+  ks = keyset.promote(ks, ks.keys[1].kid);
+  assert.throws(() => rotate.newDataKey(ks, rotate.KIND_BATCH), PQSError);
+  assert.throws(() => rotate.rewrap(ks, record), /PQS-DEFAULT primary/);
+  assert.ok(rotate.openDataKey(ks, record, rotate.KIND_BATCH).dataKey.equals(dataKey));
+});

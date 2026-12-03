@@ -13,7 +13,9 @@
 ## 2. Cross-language matrix (`conformance/matrix.mjs`, L04)
 
 Every SDK seals and signs; every SDK opens and verifies what the others produced:
-3 producers × 3 consumers = **9 seal/open pairs + 9 sign/verify pairs = 18**.
+3 producers × 3 consumers = **9 seal/open pairs + 9 sign/verify pairs = 18** per suite, run once for
+each of PQS-DEFAULT, PQS-HIGH and PQS-CNSA (v0.1): **54 pairs**. The produce job carries
+`"suite"`; tamper cases that target a classical half are skipped for PQS-CNSA, which has none.
 
     node conformance/matrix.mjs [--report FILE] [--keep]
 

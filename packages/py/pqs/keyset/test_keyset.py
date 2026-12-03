@@ -24,10 +24,41 @@ class KeysetLifecycle(unittest.TestCase):
                 self.assertEqual(len(k.public), S.PUBLIC_LEN[purpose])
                 self.assertEqual(k.kid, S.kid(S.SUITE_DEFAULT, purpose, k.public))
 
+    def test_create_high_and_cnsa(self) -> None:
+        sizes = {  # spec/suites.md section 8: (secret, public)
+            ("PQS-HIGH", "seal"): (112, 1665),
+            ("PQS-HIGH", "sign"): (80, 2689),
+            ("PQS-CNSA", "seal"): (64, 1568),
+            ("PQS-CNSA", "sign"): (32, 2592),
+        }
+        for (suite, purpose), (sec, pub) in sizes.items():
+            with self.subTest((suite, purpose)):
+                ks = keyset.create(purpose, suite=suite)
+                k = ks.primary
+                self.assertEqual(k.suite, suite)
+                self.assertEqual((len(k.secret), len(k.public)), (sec, pub))
+                self.assertEqual(k.kid, S.kid(S.SUITE_NAMES[suite], purpose, k.public))
+                self.assertEqual(keyset.load(keyset.dump(ks)), ks)
+                self.assertEqual(keyset.load(keyset.dump(keyset.public(ks))), keyset.public(ks))
+
     def test_bad_purpose_or_suite(self) -> None:
-        for purpose, suite in (("nope", "PQS-DEFAULT"), ("seal", "PQS-LEGACY"), ("seal", "PQS-HIGH"), ("sign", "PQS-CNSA")):
+        for purpose, suite in (
+            ("nope", "PQS-DEFAULT"),
+            ("seal", "PQS-LEGACY"),
+            ("seal", "pqs-high"),
+            ("seal", None),
+            ("token", "PQS-HIGH"),  # token keysets are PQS-DEFAULT only in v0.1
+            ("token", "PQS-CNSA"),
+        ):
             with self.subTest((purpose, suite)), self.assertRaises(KeysetError):
                 keyset.create(purpose, suite)
+        with self.assertRaises(KeysetError):
+            keyset.add(keyset.create("token"), suite="PQS-HIGH")
+
+    def test_mixed_suites(self) -> None:
+        ks = keyset.add(keyset.add(keyset.create("seal"), suite="PQS-HIGH"), suite="PQS-CNSA")
+        self.assertEqual([k.suite for k in ks.keys], ["PQS-DEFAULT", "PQS-HIGH", "PQS-CNSA"])
+        self.assertEqual(keyset.load(keyset.dump(ks)), ks)
 
     def test_add_promote_retire(self) -> None:
         ks = keyset.create("seal")
@@ -137,7 +168,38 @@ class KeysetLoadRejects(unittest.TestCase):
 
     def test_suite(self) -> None:
         self.bad(lambda o: o["keys"][0].update(suite="PQS-LEGACY"))
-        self.bad(lambda o: o["keys"][0].update(suite="PQS-HIGH"))
+        self.bad(lambda o: o["keys"][0].update(suite="PQS-HIGH"))  # PQS-DEFAULT-sized key
+        self.bad(lambda o: o["keys"][0].update(suite="PQS-CNSA"))
+        self.bad(lambda o: o["keys"][0].update(suite=2))
+
+    def test_high_key_checks(self) -> None:
+        ks = keyset.create("seal", suite="PQS-HIGH")
+        o = json.loads(keyset.dump(ks))
+        keyset.load(o)
+        k = o["keys"][0]
+        sec, pub = S.from_b64u(k["secret"]), S.from_b64u(k["public"])
+        n = S.P384_N.to_bytes(48, "big")
+        for scalar in (bytes(48), n, b"\xff" * 48):  # out of [1, n)
+            bad = copy.deepcopy(o)
+            bad["keys"][0]["secret"] = S.b64u(sec[:64] + scalar)
+            with self.subTest(scalar.hex()[:8]), self.assertRaises(KeysetError):
+                keyset.load(bad)
+        # Public-only key: the P-384 point must be uncompressed (0x04) and on the curve.
+        for prefix in (0x02, 0x03, 0x06, 0x07, 0x05):
+            bad = copy.deepcopy(o)
+            del bad["keys"][0]["secret"]
+            p2 = pub[:1568] + bytes([prefix]) + pub[1569:]
+            bad["keys"][0]["public"] = S.b64u(p2)
+            bad["keys"][0]["kid"] = S.kid(S.SUITE_HIGH, "seal", p2).hex()
+            with self.subTest(prefix), self.assertRaises(KeysetError):
+                keyset.load(bad)
+        bad = copy.deepcopy(o)
+        del bad["keys"][0]["secret"]
+        p2 = pub[:-1] + bytes([pub[-1] ^ 1])  # off the curve
+        bad["keys"][0]["public"] = S.b64u(p2)
+        bad["keys"][0]["kid"] = S.kid(S.SUITE_HIGH, "seal", p2).hex()
+        with self.assertRaises(KeysetError):
+            keyset.load(bad)
 
     def test_not_json(self) -> None:
         for junk in ("", "[]", "{", "NaN", '{"pqs_keyset": NaN}', b"\xff"):

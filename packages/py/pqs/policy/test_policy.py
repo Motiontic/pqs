@@ -40,14 +40,20 @@ class Policy(unittest.TestCase):
         self.assertEqual(p.legacy, "deny")
         self.assertEqual(policy.load("cbom: a#b\n").cbom, "a#b")
 
+    def test_suites(self) -> None:
+        for name in ("PQS-DEFAULT", "PQS-HIGH", "PQS-CNSA"):
+            with self.subTest(name):
+                self.assertEqual(policy.load(f"suite: {name}\n").suite, name)
+
     def test_durations(self) -> None:
         for text, secs in (("45s", 45), ("30m", 1800), ("12h", 43200), ("1d", 86400)):
             self.assertEqual(policy.load(f"rotate_every: {text}").rotate_every, secs)
 
     def test_rejects(self) -> None:
         bad = [
-            "suite: PQS-HIGH",
             "suite: PQS-LEGACY",
+            "suite: pqs-high",
+            "suite: PQS-HIGHER",
             "suite: pqs-default",
             "fips: yes",
             "legacy: allow",

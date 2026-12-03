@@ -6,7 +6,8 @@
 // seals every fixture plaintext with the PUBLIC seal keyset and signs every fixture message with the
 // PRIVATE sign keyset, in binary and text form. For each consumer C in {ts, py, go}: C loads P's
 // keyset files, opens every envelope with the private seal keyset and verifies every signature with
-// the public sign keyset. That is 9 seal/open pairs and 9 sign/verify pairs.
+// the public sign keyset. That is 9 seal/open pairs and 9 sign/verify pairs per suite; the whole
+// matrix runs once for each of PQS-DEFAULT, PQS-HIGH and PQS-CNSA (v0.1), 54 pairs in total.
 //
 // A pair passes only if:
 //   - every envelope and signature has the exact length and header bytes of spec/envelope.md;
@@ -40,11 +41,24 @@ try {
 const keep = opts.keep === true;
 const reportPath = opts.report !== undefined ? path.resolve(opts.report) : null;
 
-// spec/envelope.md §1 and §5.
-const SEAL = { magic: Buffer.from('PQS1'), headerLen: 1147, overhead: 1195, kid: 7, kem: 15, nonce: 1135, aead: 1147 };
-const SIG = { magic: Buffer.from('PQSG'), len: 3388, kid: 7, mldsa: 15, ed25519: 3324 };
+// spec/envelope.md §1 and §5, spec/suites.md §8. `classicKem`/`classicSig` are the offsets of the
+// classical half (X25519 / P-384 point, Ed25519 / ECDSA), null for PQS-CNSA (PQ only).
+const SUITES = {
+  'PQS-DEFAULT': { id: 0x0001, kemCt: 1120, pqKemCt: 1088, sigLen: 3388, pqSig: 3309 },
+  'PQS-HIGH': { id: 0x0002, kemCt: 1665, pqKemCt: 1568, sigLen: 4738, pqSig: 4627 },
+  'PQS-CNSA': { id: 0x0003, kemCt: 1568, pqKemCt: null, sigLen: 4642, pqSig: 4627 },
+};
+function layout(name) {
+  const s = SUITES[name];
+  const headerLen = 15 + s.kemCt + 12;
+  return {
+    suite: s.id,
+    SEAL: { magic: Buffer.from('PQS1'), headerLen, overhead: headerLen + 48, kid: 7, kem: 15, classicKem: s.pqKemCt === null ? null : 15 + s.pqKemCt, nonce: 15 + s.kemCt, aead: headerLen },
+    SIG: { magic: Buffer.from('PQSG'), len: s.sigLen, kid: 7, mldsa: 15, classic: s.sigLen === 15 + s.pqSig ? null : 15 + s.pqSig },
+  };
+}
 const VERSION = 0x00;
-const SUITE_DEFAULT = 0x0001;
+let SEAL, SIG, SUITE_ID; // set per suite in main()
 
 // Fixture inputs: boundary sizes (empty, one byte, around the AES block size), UTF-8 text, and a
 // large random buffer. Fresh random bytes on every run.
@@ -118,7 +132,7 @@ function checkEnvelope(env, n, kid) {
   if (env.length !== SEAL.overhead + n) p.push(`length ${env.length} != ${SEAL.overhead + n}`);
   if (!env.subarray(0, 4).equals(SEAL.magic)) p.push('magic');
   if (env[4] !== VERSION) p.push('version');
-  if (env.readUInt16BE(5) !== SUITE_DEFAULT) p.push('suite');
+  if (env.readUInt16BE(5) !== SUITE_ID) p.push('suite');
   if (env.subarray(SEAL.kid, SEAL.kid + 8).toString('hex') !== kid) p.push('kid != primary seal kid');
   return p;
 }
@@ -128,7 +142,7 @@ function checkSignature(sig, kid) {
   if (sig.length !== SIG.len) p.push(`length ${sig.length} != ${SIG.len}`);
   if (!sig.subarray(0, 4).equals(SIG.magic)) p.push('magic');
   if (sig[4] !== VERSION) p.push('version');
-  if (sig.readUInt16BE(5) !== SUITE_DEFAULT) p.push('suite');
+  if (sig.readUInt16BE(5) !== SUITE_ID) p.push('suite');
   if (sig.subarray(SIG.kid, SIG.kid + 8).toString('hex') !== kid) p.push('kid != primary sign kid');
   return p;
 }
@@ -150,8 +164,10 @@ async function main() {
   fs.writeFileSync(wrongMsg, Buffer.concat([FIXTURES.find(([n]) => n === TAMPER_FIXTURE)[1], Buffer.from([0x00])]));
 
   const pairs = [];
+  for (const suiteName of Object.keys(SUITES)) {
+  ({ SEAL, SIG, suite: SUITE_ID } = layout(suiteName));
   for (const P of LANGS) {
-    const dir = path.join(work, P);
+    const dir = path.join(work, suiteName, P);
     fs.mkdirSync(path.join(dir, 'seal'), { recursive: true });
     fs.mkdirSync(path.join(dir, 'sign'), { recursive: true });
     const keysets = {
@@ -163,11 +179,12 @@ async function main() {
     const out = (kind, name, ext) => path.join(dir, kind, `${name}.${ext}`);
     const produceJob = path.join(dir, 'produce.json');
     writeJSON(produceJob, {
+      suite: suiteName,
       keysets,
       seal: FIXTURES.map(([n]) => ({ input: path.join(inDir, n), out_bin: out('seal', n, 'bin'), out_text: out('seal', n, 'txt') })),
       sign: FIXTURES.map(([n]) => ({ input: path.join(inDir, n), out_bin: out('sign', n, 'bin'), out_text: out('sign', n, 'txt') })),
     });
-    console.log(`==> produce: ${P}`);
+    console.log(`==> produce: ${P} (${suiteName})`);
     await run(P, 'produce', produceJob);
 
     // Producer-side structural checks (the bytes P wrote, against the spec).
@@ -192,7 +209,7 @@ async function main() {
       'suite': flip(env, 6),
       'kid': flip(env, SEAL.kid),
       'kem-mlkem': flip(env, SEAL.kem + 100),
-      'kem-x25519': flip(env, SEAL.kem + 1088 + 5),
+      ...(SEAL.classicKem === null ? {} : { 'kem-classical': flip(env, SEAL.classicKem + 5) }),
       'nonce': flip(env, SEAL.nonce),
       'aead-body': flip(env, SEAL.aead + 3),
       'aead-tag': flip(env, SEAL.aead + n + 2),
@@ -207,11 +224,13 @@ async function main() {
       'suite': flip(sig, 6),
       'kid': flip(sig, SIG.kid),
       'mldsa': flip(sig, SIG.mldsa + 1000),
-      'ed25519': flip(sig, SIG.ed25519 + 10),
       'truncated': sig.subarray(0, sig.length - 1),
       'trailing': Buffer.concat([sig, Buffer.from([0x00])]),
-      'mldsa-stripped': Buffer.concat([sig.subarray(0, SIG.mldsa), sig.subarray(SIG.ed25519)]),
-      'ed25519-stripped': sig.subarray(0, SIG.ed25519),
+      ...(SIG.classic === null ? {} : {
+        'classical': flip(sig, SIG.classic + 10),
+        'mldsa-stripped': Buffer.concat([sig.subarray(0, SIG.mldsa), sig.subarray(SIG.classic)]),
+        'classical-stripped': sig.subarray(0, SIG.classic),
+      }),
     };
     fs.mkdirSync(path.join(dir, 'tamper'));
     const tp = (kind, name) => path.join(dir, 'tamper', `${kind}.${name}.bin`);
@@ -237,7 +256,7 @@ async function main() {
       const resultsPath = path.join(dir, `results.${C}.json`);
       const consumeJob = path.join(dir, `consume.${C}.json`);
       writeJSON(consumeJob, { keysets, open: openTasks.map((t) => t.task), verify: verifyTasks.map((t) => t.task), results: resultsPath });
-      console.log(`==> consume: ${P} -> ${C}`);
+      console.log(`==> consume: ${P} -> ${C} (${suiteName})`);
       await run(C, 'consume', consumeJob);
       const res = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));
 
@@ -257,28 +276,31 @@ async function main() {
         if (t.expect && r.ok !== true) signFail.push(`${t.id}: verify failed (${r.error})`);
         if (!t.expect && r.ok !== false) signFail.push(`${t.id}: bad signature verified`);
       });
-      pairs.push({ op: 'seal/open', producer: P, consumer: C, checks: openTasks.length, pass: sealFail.length === 0, failures: sealFail });
-      pairs.push({ op: 'sign/verify', producer: P, consumer: C, checks: verifyTasks.length, pass: signFail.length === 0, failures: signFail });
+      pairs.push({ suite: suiteName, op: 'seal/open', producer: P, consumer: C, checks: openTasks.length, pass: sealFail.length === 0, failures: sealFail });
+      pairs.push({ suite: suiteName, op: 'sign/verify', producer: P, consumer: C, checks: verifyTasks.length, pass: signFail.length === 0, failures: signFail });
     }
+  }
   }
 
   // Report.
-  console.log('');
-  for (const op of ['seal/open', 'sign/verify']) {
-    console.log(`${op.padEnd(12)} ${LANGS.map((c) => `-> ${c}`.padEnd(8)).join('')}`);
-    for (const P of LANGS) {
-      const row = LANGS.map((C) => (pairs.find((p) => p.op === op && p.producer === P && p.consumer === C).pass ? 'PASS' : 'FAIL').padEnd(8));
-      console.log(`  ${P.padEnd(10)} ${row.join('')}`);
+  for (const suiteName of Object.keys(SUITES)) {
+    console.log(`\n${suiteName}`);
+    for (const op of ['seal/open', 'sign/verify']) {
+      console.log(`${op.padEnd(12)} ${LANGS.map((c) => `-> ${c}`.padEnd(8)).join('')}`);
+      for (const P of LANGS) {
+        const row = LANGS.map((C) => (pairs.find((p) => p.suite === suiteName && p.op === op && p.producer === P && p.consumer === C).pass ? 'PASS' : 'FAIL').padEnd(8));
+        console.log(`  ${P.padEnd(10)} ${row.join('')}`);
+      }
     }
   }
   for (const p of pairs.filter((x) => !x.pass)) {
-    console.log(`FAIL ${p.op} ${p.producer} -> ${p.consumer}`);
+    console.log(`FAIL ${p.suite} ${p.op} ${p.producer} -> ${p.consumer}`);
     for (const f of p.failures) console.log(`  ${f}`);
   }
   const passed = pairs.filter((p) => p.pass).length;
   console.log(`matrix: ${passed}/${pairs.length} pairs pass`);
   if (reportPath) writeJSON(reportPath, { passed, total: pairs.length, pairs });
-  return passed === pairs.length && pairs.length === 18 ? 0 : 1;
+  return passed === pairs.length && pairs.length === 18 * Object.keys(SUITES).length ? 0 : 1;
 }
 
 let code = 1;
