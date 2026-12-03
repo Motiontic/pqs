@@ -21,4 +21,16 @@ How it differs from the first draft, and why:
   none: test keys are generated inside the sandbox, so `PQS_TEST_MASTER_KEY` was dropped.
 - **Wiring** gives every process `PORT` and an internal URL for each service (`PQS_<SVC>_URL`), so the
   harness can reach the use cases without hard-coded ports.
-- The draft listed 13 processes; the L00 spec says 17. Add the missing ones here when L00 decides them.
+- **Process count (decided in L00).** 13 app processes: the harness plus 12 use-case services
+  (uc1-login, uc1-api, uc2-customers, uc3-backup, uc4-installer, uc5-sender, uc5-receiver,
+  uc6-tls-server, uc6-tls-client, uc7-agent, uc7-tools, uc8-legacy). The "17 + Postgres + MinIO" line in
+  the first L00 draft is superseded: every process L00 creates is listed, and the stored config
+  (version 1) is identical to this file, so L00 did not re-apply it. A loop that adds a process edits
+  this file and runs `witness config set --file witness/pqs.config.json --base-version <current>`.
+- **Postgres (uc2).** From the project's database setting: a Neon branch per feature when a PR touches
+  `usecases/uc2-db-fields/migrations/**` (`migrationPaths`), exposed as `DATABASE_URL`; otherwise a repo
+  `DATABASE_URL` secret. L06 wires it; the L00 placeholder needs no database.
+- **MinIO (uc3).** No Witness equivalent. L06 either reads an S3-compatible bucket from secrets or uses a
+  local-disk store under the service's working directory. The L00 placeholder needs neither.
+- **Build.** Only the harness has `build: "make ci"`. `make build` (part of `make ci`) compiles every
+  `usecases/<uc>/cmd/<name>` Go command to `usecases/<uc>/bin/<name>`, which is what the Go services start.
