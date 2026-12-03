@@ -1,12 +1,38 @@
-// Command uc2-customers is a placeholder for uc2. Implemented by L06-seal-data.
-// It serves /health so the Witness deployment is healthy before the use case exists.
+// Command customers is the uc2 service: customer PII fields sealed with PQS seal_batch in Postgres.
+//
+// Every customer row's name, email and ssn are seal_batch fields bound to ("customers", column,
+// row id); a whole import is one batch with one data-key record in uc2_data_keys. Rotation adds a
+// keyset key, promotes it and re-wraps the data-key records in the background while reads and
+// writes keep going.
+//
+// Postgres: DATABASE_URL when set, otherwise a throwaway embedded Postgres (binaries fetched on
+// first start, data in a temp dir). /health answers 200 only once the database is migrated.
+//
+// The seal keyset is generated in memory at start-up (test keys never leave the sandbox).
+//
+// Routes (JSON):
+//
+//	GET  /health
+//	POST /customers               {"customers":[{"id","name","email","ssn"}]} -> one batch
+//	GET  /customers/{id}          decrypted row (422 when it does not open)
+//	GET  /customers/{id}/raw      stored bytes (hex), batch id, wrapping kid
+//	GET  /batches/{id}            every row of a batch, opened with one record unwrap
+//	POST /rotate                  {"drop_old":true} start the rotation job (202)
+//	GET  /rotate                  job status
+//	GET  /keys                    keyset kids and data-key counts per kid
+//	POST /tamper                  test-only attacker: copy ciphertext between rows/columns or
+//	                              point a row at another batch (the service is internal-only)
 package main
 
 import (
-	"encoding/json"
+	"context"
+	"errors"
 	"log"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
 )
 
 const service = "uc2-customers"
@@ -16,15 +42,30 @@ func main() {
 	if port == "" {
 		port = "8201"
 	}
-	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("content-type", "application/json")
-		if r.URL.Path == "/health" {
-			_ = json.NewEncoder(w).Encode(map[string]any{"ok": true, "service": service, "placeholder": true})
-			return
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	app, err := newApp()
+	if err != nil {
+		log.Fatalf("%s: %v", service, err)
+	}
+	go func() {
+		if err := app.startDB(ctx); err != nil {
+			log.Printf("%s: database failed: %v", service, err)
+			app.setDBError(err)
 		}
-		w.WriteHeader(http.StatusNotImplemented)
-		_ = json.NewEncoder(w).Encode(map[string]any{"error": "not implemented", "service": service})
-	})
-	log.Printf("%s placeholder listening on :%s", service, port)
-	log.Fatal(http.ListenAndServe("0.0.0.0:"+port, nil))
+	}()
+
+	srv := &http.Server{Addr: "0.0.0.0:" + port, Handler: app.routes(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(shut)
+	}()
+	log.Printf("%s listening on :%s", service, port)
+	if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		log.Printf("%s: %v", service, err)
+	}
+	app.close()
 }
