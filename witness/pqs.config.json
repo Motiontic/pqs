@@ -1,5 +1,5 @@
 {
-  "repo": "csakash/pqs",
+  "repo": "Motiontic/pqs",
   "targetBranch": "main",
   "deployable": true,
   "migrationPaths": ["usecases/uc2-db-fields/migrations/**"],
