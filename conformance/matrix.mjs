@@ -16,20 +16,29 @@
 //   - every tampered signature (a bit flip in each field, truncation, wrong message) fails verify.
 // The drivers only call the SDK; this file is the only judge. Keys are generated fresh in a temp
 // directory on every run and deleted afterwards (unless --keep).
-import { execFileSync } from 'node:child_process';
+import { spawn } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const LANGS = ['ts', 'py', 'go'];
 
-const args = process.argv.slice(2);
-const keep = args.includes('--keep');
-const reportIdx = args.indexOf('--report');
-const reportPath = reportIdx >= 0 ? path.resolve(args[reportIdx + 1]) : null;
+// Strict parsing: an unknown option, a stray argument or `--report` without a file name is a usage
+// error (exit 2) before any key is generated. `--report --keep` must not write a file named --keep.
+let opts;
+try {
+  ({ values: opts } = parseArgs({ options: { report: { type: 'string' }, keep: { type: 'boolean' } }, strict: true, allowPositionals: false }));
+  if (opts.report !== undefined && (opts.report === '' || opts.report.startsWith('-'))) throw new Error(`--report needs a file name, got '${opts.report}'`);
+} catch (e) {
+  console.error(`matrix: usage: node conformance/matrix.mjs [--report FILE] [--keep]\nmatrix: ${e.message}`);
+  process.exit(2);
+}
+const keep = opts.keep === true;
+const reportPath = opts.report !== undefined ? path.resolve(opts.report) : null;
 
 // spec/envelope.md §1 and §5.
 const SEAL = { magic: Buffer.from('PQS1'), headerLen: 1147, overhead: 1195, kid: 7, kem: 15, nonce: 1135, aead: 1147 };
@@ -52,6 +61,38 @@ const FIXTURES = [
 const TAMPER_FIXTURE = 'k1';
 
 const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pqs-conformance-'));
+let cleaned = false;
+function cleanup() {
+  if (cleaned) return;
+  cleaned = true;
+  if (keep) console.log(`matrix: kept work dir ${work} (contains private test keysets; delete it)`);
+  else fs.rmSync(work, { recursive: true, force: true });
+}
+// An interrupt must not leave private test keysets behind: stop the running driver, delete the work
+// dir, exit 128+signo. Children run asynchronously so the handler fires at once, not after the run.
+const children = new Set();
+for (const [sig, code] of [['SIGINT', 130], ['SIGTERM', 143], ['SIGHUP', 129]]) {
+  process.on(sig, () => {
+    console.error(`matrix: interrupted (${sig})`);
+    for (const c of children) c.kill('SIGKILL');
+    cleanup();
+    process.exit(code);
+  });
+}
+
+/** Run a command to completion with inherited stdout/stderr; rejects on a non-zero exit. */
+function exec(cmd, argv, opts) {
+  return new Promise((resolve, reject) => {
+    const c = spawn(cmd, argv, { ...opts, stdio: ['ignore', 'inherit', 'inherit'] });
+    children.add(c);
+    c.on('error', (e) => { children.delete(c); reject(e); });
+    c.on('exit', (status, signal) => {
+      children.delete(c);
+      if (status === 0) resolve();
+      else reject(new Error(`Command failed (${signal ?? `exit ${status}`}): ${[cmd, ...argv].join(' ')}`));
+    });
+  });
+}
 const writeJSON = (p, o) => fs.writeFileSync(p, JSON.stringify(o, null, 2));
 
 function driver(lang) {
@@ -62,7 +103,7 @@ function driver(lang) {
 
 function run(lang, verb, jobPath) {
   const d = driver(lang);
-  execFileSync(d.cmd, [...d.pre, verb, jobPath], { cwd: ROOT, env: { ...process.env, ...d.env }, stdio: ['ignore', 'inherit', 'inherit'] });
+  return exec(d.cmd, [...d.pre, verb, jobPath], { cwd: ROOT, env: { ...process.env, ...d.env } });
 }
 
 const flip = (buf, i) => {
@@ -95,12 +136,11 @@ function checkSignature(sig, kid) {
 const b64u = (b) => b.toString('base64url');
 const primaryKid = (file) => JSON.parse(fs.readFileSync(file, 'utf8')).keys.find((k) => k.status === 'primary').kid;
 
-function main() {
+async function main() {
   // Build the Go driver once.
-  execFileSync('go', ['build', '-trimpath', '-o', path.join(work, 'go-driver'), '.'], {
+  await exec('go', ['build', '-trimpath', '-o', path.join(work, 'go-driver'), '.'], {
     cwd: path.join(ROOT, 'conformance/drivers/go'),
     env: { ...process.env, CGO_ENABLED: '0' },
-    stdio: ['ignore', 'inherit', 'inherit'],
   });
 
   const inDir = path.join(work, 'in');
@@ -128,7 +168,7 @@ function main() {
       sign: FIXTURES.map(([n]) => ({ input: path.join(inDir, n), out_bin: out('sign', n, 'bin'), out_text: out('sign', n, 'txt') })),
     });
     console.log(`==> produce: ${P}`);
-    run(P, 'produce', produceJob);
+    await run(P, 'produce', produceJob);
 
     // Producer-side structural checks (the bytes P wrote, against the spec).
     const sealKid = primaryKid(keysets.seal_public);
@@ -198,7 +238,7 @@ function main() {
       const consumeJob = path.join(dir, `consume.${C}.json`);
       writeJSON(consumeJob, { keysets, open: openTasks.map((t) => t.task), verify: verifyTasks.map((t) => t.task), results: resultsPath });
       console.log(`==> consume: ${P} -> ${C}`);
-      run(C, 'consume', consumeJob);
+      await run(C, 'consume', consumeJob);
       const res = JSON.parse(fs.readFileSync(resultsPath, 'utf8'));
 
       const sealFail = [...structural.seal];
@@ -243,11 +283,10 @@ function main() {
 
 let code = 1;
 try {
-  code = main();
+  code = await main();
 } catch (e) {
   console.error(`matrix: error: ${e.message}`);
 } finally {
-  if (keep) console.log(`matrix: kept work dir ${work} (contains private test keysets; delete it)`);
-  else fs.rmSync(work, { recursive: true, force: true });
+  cleanup();
 }
 process.exit(code);

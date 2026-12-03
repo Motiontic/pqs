@@ -17,6 +17,11 @@ Every SDK seals and signs; every SDK opens and verifies what the others produced
 
     node conformance/matrix.mjs [--report FILE] [--keep]
 
+An unknown option, a stray argument or `--report` without a file name exits 2 with a usage line,
+before any key is generated. SIGINT/SIGTERM/SIGHUP stop the running driver, delete the work dir
+(with its private test keysets) and exit 128+signal. `conformance/matrix.regression-1.test.mjs`
+covers both; `run.sh` runs it after the matrix.
+
 For each producer P, P creates a fresh seal keyset and sign keyset, writes them as keyset files
 (private and public, `spec/keyset.md`), seals every fixture with the **public** seal keyset and signs
 every fixture with the private sign keyset, in binary and text form. Each consumer C then loads P's

@@ -32,6 +32,9 @@ if have node && have python3 && have go; then
   else
     echo "FAIL    matrix"; fail=$((fail+1))
   fi
+  # The matrix runner's own tests (option parsing, cleanup of private keysets on interrupt).
+  echo "==> matrix tests: node --test conformance/*.test.mjs"
+  if node --test conformance/*.test.mjs; then echo "PASS    matrix tests"; else echo "FAIL    matrix tests"; fail=$((fail+1)); fi
 else
   echo "SKIP    matrix: needs node, python3 and go"; pending=$((pending+1))
 fi
