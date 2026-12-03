@@ -395,6 +395,10 @@ func Build(rep *scan.Report, opt Options) (*BOM, error) {
 	certs := map[string]bool{}
 
 	for _, f := range rep.Findings {
+		if f.Line < 0 {
+			// CycloneDX 1.7 occurrences.line has minimum 0; a --from report could carry anything.
+			return nil, fmt.Errorf("pqs cbom: %s: negative line %d in scan report", f.File, f.Line)
+		}
 		switch {
 		case f.Kind == "manifest" && f.Library != nil:
 			ref := "lib/" + f.Library.Ecosystem + "/" + f.Library.Name

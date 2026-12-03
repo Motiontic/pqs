@@ -228,6 +228,12 @@ func TestBuildRejectsForeignInput(t *testing.T) {
 	if _, err := Build(short, Options{}); err == nil {
 		t.Error("certificate without a full sha256 accepted")
 	}
+	// Regression: ISSUE-001 — a --from report with a negative line produced a CBOM that fails the
+	// CycloneDX 1.7 schema (occurrences.line minimum 0). Found by /qa on 2026-12-04.
+	neg := &scan.Report{Format: scan.ReportFormat, Findings: []scan.Finding{{File: "a.js", Line: -5, Kind: "source", Algorithm: "RSA", Use: scan.UseKeyGen}}}
+	if _, err := Build(neg, Options{}); err == nil {
+		t.Error("finding with a negative line accepted")
+	}
 }
 
 // python returns an interpreter that has jsonschema, or "".
