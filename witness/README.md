@@ -18,6 +18,9 @@ How it differs from the first draft, and why:
   through `scripts/run.sh`, which puts `.toolchain/bin` first on PATH. Every use-case service
   `dependsOn: ["harness"]` and runs from the harness build, so `make ci` also produces the Go
   use-case binaries under `usecases/*/bin/`.
+- **Dependencies are installed by `make ci` too** (the sandbox runs nothing else): every tracked
+  `packages/py/requirements*.txt` and `usecases/*/requirements*.txt` goes into `.toolchain/venv`
+  (`.toolchain/bin/python3` runs it), and `npm ci` runs wherever a `package-lock.json` is tracked.
 - **No `backing` containers.** Witness has no Postgres/MinIO service type. Redis is built in
   (`{{redis}}`). Postgres comes from the project's database setting (a Neon branch per feature when a
   PR touches `migrationPaths`, giving `DATABASE_URL`) or a repo `DATABASE_URL` secret. MinIO has no
