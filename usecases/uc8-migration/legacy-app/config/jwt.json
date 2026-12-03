@@ -1,0 +1,6 @@
+{
+  "issuer": "legacy-shop",
+  "algorithm": "RS256",
+  "jwksPath": "/.well-known/jwks.json",
+  "ttlSeconds": 900
+}

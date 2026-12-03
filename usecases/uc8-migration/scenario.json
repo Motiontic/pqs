@@ -2,15 +2,28 @@
   "id": "uc8",
   "title": "Migration: scan a legacy Node app and swap to PQS",
   "owner": "L10-scanner-cbom",
-  "status": "pending",
+  "status": "active",
   "services": [
     "uc8-legacy"
   ],
   "runner": "scenario.mjs",
   "checks": [
     "scan recall 100% on seeded list",
+    "scan output carries no key material",
+    "scan classifies the migrated code as quantum-safe",
+    "cbom validates against the official CycloneDX 1.7 schema",
+    "cbom marks RS256, RSA-OAEP and ECDH-P256 quantum-vulnerable",
+    "legacy app works before the swap (RS256 login, RSA-OAEP record, ECDH session)",
+    "swap to PQS",
     "old tokens still work after swap",
+    "old records still readable after swap",
     "new tokens work",
-    "new data is PQ-only"
+    "new data is PQ-only",
+    "attack: alg=none token rejected",
+    "attack: HS256 key confusion with the RSA public key rejected",
+    "attack: RS256 token with edited claims rejected",
+    "attack: RS256 token signed by another key rejected",
+    "attack: ML-DSA-65 token with a flipped signature bit rejected",
+    "attack: ML-DSA-65 token relabelled RS256 rejected"
   ]
 }

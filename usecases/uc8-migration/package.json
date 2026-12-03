@@ -1,0 +1,6 @@
+{
+  "name": "uc8-migration",
+  "private": true,
+  "type": "module",
+  "description": "uc8 service and scenario (ESM). The seeded legacy app in legacy-app/ is CommonJS."
+}
