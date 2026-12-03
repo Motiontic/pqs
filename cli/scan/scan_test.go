@@ -340,10 +340,12 @@ func TestSSH(t *testing.T) {
 	priv = append(priv, sshBlob(edBlob, []byte("private-section-not-parsed"))...)
 	privPEM := pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: priv})
 	write(t, dir, map[string]string{
-		"etc/ssh/sshd_config":       "# comment KexAlgorithms ssh-rsa\nKexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,curve25519-sha256,-diffie-hellman-group1-sha1\nHostKeyAlgorithms +ssh-ed25519,rsa-sha2-512-cert-v01@openssh.com\nHostKey /etc/ssh/ssh_host_ecdsa_key\n",
-		"home/.ssh/config":          "Host *\n  PubkeyAcceptedAlgorithms ecdsa-sha2-nistp384\n",
-		"home/.ssh/authorized_keys": "ssh-rsa " + base64.StdEncoding.EncodeToString(rsaBlob) + " alice@host\nssh-ed25519 " + base64.StdEncoding.EncodeToString(edBlob) + " bob\n",
-		"home/.ssh/id_ed25519":      string(privPEM),
+		"etc/ssh/sshd_config":                   "# comment KexAlgorithms ssh-rsa\nKexAlgorithms mlkem768x25519-sha256,sntrup761x25519-sha512@openssh.com,curve25519-sha256,-diffie-hellman-group1-sha1\nHostKeyAlgorithms +ssh-ed25519,rsa-sha2-512-cert-v01@openssh.com\nHostKey /etc/ssh/ssh_host_ecdsa_key\n",
+		"home/.ssh/config":                      "Host *\n  PubkeyAcceptedAlgorithms ecdsa-sha2-nistp384\n  Ciphers aes128-ctr,chacha20-poly1305@openssh.com\n",
+		"etc/ssh/sshd_config.d/10-ciphers.conf": "Ciphers aes256-gcm@openssh.com,chacha20-poly1305@openssh.com,aes128-ctr\n",
+		"etc/stunnel/bare":                      "ciphers = aes256-gcm@openssh.com:aes128-ctr\n",
+		"home/.ssh/authorized_keys":             "ssh-rsa " + base64.StdEncoding.EncodeToString(rsaBlob) + " alice@host\nssh-ed25519 " + base64.StdEncoding.EncodeToString(edBlob) + " bob\n",
+		"home/.ssh/id_ed25519":                  string(privPEM),
 	})
 	rep := scanDir(t, dir)
 	want(t, rep, "etc/ssh/sshd_config", 2, "MLKEM768-X25519", UseKeyExch, false)
@@ -358,6 +360,16 @@ func TestSSH(t *testing.T) {
 		}
 	}
 	want(t, rep, "home/.ssh/config", 2, "ECDSA-P384", UseSignature, true)
+	// SSH Ciphers lines are symmetric only: never static RSA, never a TLS finding, never vulnerable.
+	for _, f := range rep.Findings {
+		ssh := f.File == "home/.ssh/config" || strings.HasPrefix(f.File, "etc/ssh/") || f.File == "etc/stunnel/bare"
+		if ssh && (f.Kind == "tls-config" || f.Algorithm == "RSA-PKCS1v1.5" || (f.Line == 3 && f.File == "home/.ssh/config" && f.QuantumVulnerable)) {
+			t.Errorf("SSH cipher misclassified: %+v", f)
+		}
+		if (f.File == "etc/ssh/sshd_config.d/10-ciphers.conf" || f.File == "etc/stunnel/bare") && f.QuantumVulnerable {
+			t.Errorf("PQ-safe cipher list reported vulnerable: %+v", f)
+		}
+	}
 	f := want(t, rep, "home/.ssh/authorized_keys", 1, "RSA", UsePublicKey, true)
 	if f.Param != "2048" || f.Kind != "ssh-key" {
 		t.Errorf("ssh rsa key: %+v", f)

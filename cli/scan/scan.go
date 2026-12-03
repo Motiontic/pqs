@@ -271,13 +271,16 @@ func scanFile(path, rel string, size, max int64) ([]Finding, bool) {
 		js, jwks = scanJWKS(tf)
 		out = append(out, js...)
 	}
-	if !jwks && lang == "" && isConfig(base, ext) {
+	// An OpenSSH config gets only the SSH detector: its Ciphers/KexAlgorithms lines use
+	// OpenSSH names, which the TLS and JWT-config detectors would misclassify.
+	sshConf := isSSHConfig(path, base)
+	if !jwks && !sshConf && lang == "" && isConfig(base, ext) {
 		out = append(out, scanAlgConfig(tf)...)
 	}
-	if lang == "" && isTLSConfigCandidate(base, ext) {
+	if !sshConf && lang == "" && isTLSConfigCandidate(base, ext) {
 		out = append(out, scanTLSConfig(tf)...)
 	}
-	if isSSHConfig(path, base) {
+	if sshConf {
 		out = append(out, scanSSHConfig(tf)...)
 	}
 	if bytes.Contains(data, []byte("-----BEGIN ")) {

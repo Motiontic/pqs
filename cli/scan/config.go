@@ -111,10 +111,15 @@ func opensslCipherHits(c string) []hit {
 		return nil
 	}
 	c = strings.TrimLeft(c, "+@")
+	if strings.Contains(c, "@") {
+		return nil // OpenSSH-style name (aes256-gcm@openssh.com), not an OpenSSL suite
+	}
 	if strings.HasPrefix(strings.ToUpper(c), "TLS_") {
 		return cipherSuiteHits(c)
 	}
-	if symStart.MatchString(strings.ToUpper(c)) && !strings.Contains(c, "+") {
+	// OpenSSL suite names are upper case; lower-case names (aes128-ctr, chacha20-poly1305)
+	// are OpenSSH or other bare ciphers and carry no key exchange.
+	if symStart.MatchString(c) && c == strings.ToUpper(c) && !strings.Contains(c, "+") {
 		// OpenSSL names without a key-exchange prefix (AES128-GCM-SHA256) are static RSA.
 		return []hit{{alg: "RSA-PKCS1v1.5", use: UseKeyExch, detail: "suite " + c + " (static RSA key transport)"}}
 	}
