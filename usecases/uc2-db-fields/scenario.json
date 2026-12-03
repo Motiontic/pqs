@@ -2,7 +2,7 @@
   "id": "uc2",
   "title": "Sealed database fields: Go service + Postgres",
   "owner": "L06-seal-data",
-  "status": "pending",
+  "status": "active",
   "services": [
     "uc2-customers"
   ],

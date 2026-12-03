@@ -1,10 +1,125 @@
-// pqs.sealBatch — stub. Implemented by the loop that owns packages/*/seal_batch (see loops/).
-import { NotImplementedError } from '../errors.ts';
+// pqs.sealBatch: many small values (database fields) under one wrapped data key.
+//
+// One X-Wing encapsulation per batch: the data key is wrapped once in a data-key record
+// (pqs.rotate) and every field is AES-256-GCM under it, bound to its context (table, column,
+// row id) through the associated data. Same bytes as the Go and Python SDKs.
+//
+// Field v0 (29 bytes of overhead):  0x00 || nonce (12) || AES-256-GCM(dk, nonce, aad, pt) || tag
+//   aad = "PQSF v0" || batch id (16) || u16 len || table || u16 len || column || u16 len || row
+import crypto from 'node:crypto';
+import { PQSError, PQSOpenError } from '../errors.ts';
+import { asBytes, u16 } from '../internal/bytes.ts';
+import type { Keyset } from '../keyset/index.ts';
+import { KIND_BATCH, newDataKey, openDataKey } from '../rotate/index.ts';
 
-export function sealBatch(..._args: unknown[]): never {
-  throw new NotImplementedError('sealBatch.sealBatch');
+export interface Context {
+  table: string;
+  column: string;
+  row: string;
 }
 
-export function openBatch(..._args: unknown[]): never {
-  throw new NotImplementedError('sealBatch.openBatch');
+const VERSION = 0x00;
+const NONCE_LEN = 12;
+const TAG_LEN = 16;
+export const FIELD_OVERHEAD = 1 + NONCE_LEN + TAG_LEN; // 29
+export const MAX_FIELDS = 1 << 24;
+const LABEL = Buffer.from('PQSF v0', 'ascii');
+
+/** Associated data binding a field to its batch and (table, column, row). */
+export function aad(batchId: Uint8Array, ctx: Context): Buffer {
+  if (!ctx || typeof ctx.table !== 'string' || typeof ctx.column !== 'string' || typeof ctx.row !== 'string') {
+    throw new PQSError('pqs: context must be { table, column, row } strings');
+  }
+  const parts: Buffer[] = [LABEL, Buffer.from(batchId)];
+  for (const p of [ctx.table, ctx.column, ctx.row]) {
+    const b = Buffer.from(p, 'utf8');
+    if (b.length > 0xffff) throw new PQSError('pqs: sealBatch: context part longer than 65535 bytes');
+    parts.push(u16(b.length), b);
+  }
+  return Buffer.concat(parts);
+}
+
+/** Seals the fields of one batch. */
+export class Sealer {
+  readonly id: Buffer;
+  readonly record: Buffer;
+  #key: Buffer;
+  #n = 0;
+
+  constructor(keyset: Keyset) {
+    const dk = newDataKey(keyset, KIND_BATCH);
+    this.id = dk.id;
+    this.record = dk.record;
+    this.#key = dk.dataKey;
+  }
+
+  seal(ctx: Context, plaintext: Uint8Array): Buffer {
+    const pt = asBytes(plaintext, 'plaintext');
+    const a = aad(this.id, ctx);
+    if (this.#n >= MAX_FIELDS) throw new PQSError('pqs: sealBatch: batch is full; start a new batch');
+    this.#n++;
+    const nonce = crypto.randomBytes(NONCE_LEN);
+    const c = crypto.createCipheriv('aes-256-gcm', this.#key, nonce);
+    c.setAAD(a);
+    return Buffer.concat([Buffer.from([VERSION]), nonce, c.update(pt), c.final(), c.getAuthTag()]);
+  }
+}
+
+/** Opens the fields of one batch. The constructor throws PQSOpenError if the record does not open. */
+export class Opener {
+  readonly id: Buffer;
+  #key: Buffer;
+
+  constructor(keyset: Keyset, record: Uint8Array) {
+    const { dataKey, id } = openDataKey(keyset, record, KIND_BATCH);
+    this.id = id;
+    this.#key = dataKey;
+  }
+
+  /** Throws the single PQSOpenError on any failure; never returns partial plaintext. */
+  open(ctx: Context, field: Uint8Array): Buffer {
+    try {
+      const f = asBytes(field, 'field');
+      if (f.length < FIELD_OVERHEAD || f[0] !== VERSION) throw new PQSError('framing');
+      const d = crypto.createDecipheriv('aes-256-gcm', this.#key, f.subarray(1, 1 + NONCE_LEN));
+      d.setAAD(aad(this.id, ctx));
+      d.setAuthTag(f.subarray(f.length - TAG_LEN));
+      const head = d.update(f.subarray(1 + NONCE_LEN, f.length - TAG_LEN));
+      try {
+        d.final();
+      } catch (e) {
+        head.fill(0);
+        throw e;
+      }
+      return head;
+    } catch {
+      throw new PQSOpenError('pqs: open failed');
+    }
+  }
+}
+
+export interface Item {
+  context: Context;
+  plaintext: Uint8Array;
+}
+
+/** Seal every item under one new data key. */
+export function sealBatch(keyset: Keyset, items: readonly Item[]): { record: Buffer; fields: Buffer[] } {
+  if (items.length > MAX_FIELDS) throw new PQSError('pqs: sealBatch: too many items');
+  const s = new Sealer(keyset);
+  return { record: s.record, fields: items.map((it) => s.seal(it.context, it.plaintext)) };
+}
+
+/** Open fields sealed by sealBatch. All or nothing: any failure throws PQSOpenError. */
+export function openBatch(keyset: Keyset, record: Uint8Array, contexts: readonly Context[], fields: readonly Uint8Array[]): Buffer[] {
+  if (contexts.length !== fields.length) throw new PQSOpenError('pqs: open failed');
+  const o = new Opener(keyset, record);
+  const out: Buffer[] = [];
+  try {
+    for (let i = 0; i < fields.length; i++) out.push(o.open(contexts[i], fields[i]));
+  } catch (e) {
+    for (const p of out) p.fill(0);
+    throw e;
+  }
+  return out;
 }
