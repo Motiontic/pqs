@@ -1,5 +1,9 @@
 # PQL · Post Quantum Lock
 
+> **Unaudited preview.** PQL 0.1.x has not been independently audited. Do not use it to protect
+> production data until an external audit is published. Report vulnerabilities privately; see
+> [SECURITY.md](SECURITY.md). Licensed under [Apache-2.0](LICENSE).
+
 Developer-first post-quantum cryptography: `seal`/`open`, `sign`/`verify`, keysets, hybrid by default,
 plus `pql scan` and a CBOM. Wraps validated engines only (Node crypto, pyca/cryptography, Go stdlib).
 
