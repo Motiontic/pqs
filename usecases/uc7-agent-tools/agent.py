@@ -22,8 +22,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "py"))
 
-from pql import audit, keyset  # noqa: E402
-from pql.errors import PQLError  # noqa: E402
+from pqlock import audit, keyset  # noqa: E402
+from pqlock.errors import PQLError  # noqa: E402
 
 SERVICE = "uc7-agent"
 AGENT_ID = os.environ.get("PQL_UC7_AGENT_ID") or "uc7-agent"

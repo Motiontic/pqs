@@ -7,7 +7,7 @@ Services: `uc7-agent` (python, port 8701), `uc7-tools` (node, port 8702). Format
 
 - **uc7-agent** (`agent.py`) holds an ML-DSA-65 + Ed25519 `sign` keyset generated at start. `POST /act
   {"tool", "args"}` signs a `pql-call/v0` envelope (agent id, tool, SHA-256 of the args, nonce,
-  timestamp, PQLG signature) with `pql.audit.sign_call` and sends it to uc7-tools over JSON-RPC.
+  timestamp, PQLG signature) with `pqlock.audit.sign_call` and sends it to uc7-tools over JSON-RPC.
 - **uc7-tools** (`tools.js`) serves JSON-RPC 2.0 `tools/call` at `POST /rpc`. It pins the agent's public
   keyset (fetched once from `PQL_UC7_AGENT_URL/keys/public`), verifies each call with
   `audit.verifyCall` (args hash, signature, 120 s freshness, nonce replay cache) and runs only the ones

@@ -18,7 +18,7 @@ import (
 	"strings"
 	"time"
 
-	pql "github.com/Motiontic/pql/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 )
 
 // FileName is the conventional policy file name.

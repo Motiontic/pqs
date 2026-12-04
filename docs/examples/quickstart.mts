@@ -1,5 +1,5 @@
 // docs/quickstart/typescript.md, runnable: node docs/examples/quickstart.mts
-import { keyset, seal, sign, tokens, PQLOpenError } from '../../packages/ts/index.ts'; // in an app: from '@motiontic/pql'
+import { keyset, seal, sign, tokens, PQLOpenError } from '../../packages/ts/index.ts'; // in an app: from 'pqlock'
 
 // 1. Keys. One keyset per purpose. A private keyset is a secret: store it like a password.
 const sealKeys = keyset.create('seal'); // PQL-DEFAULT: X-Wing (ML-KEM-768 + X25519) + AES-256-GCM

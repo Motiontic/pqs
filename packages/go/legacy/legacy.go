@@ -22,8 +22,8 @@ import (
 	"time"
 	"unicode/utf8"
 
-	pql "github.com/Motiontic/pql/packages/go"
-	"github.com/Motiontic/pql/packages/go/internal/core"
+	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/internal/core"
 )
 
 const (

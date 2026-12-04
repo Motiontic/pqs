@@ -13,8 +13,9 @@ vectors and use cases in one PR. Nothing is published yet, so wire-format identi
       The JS reference checker passes (148/148), and so does the Go checker.
 - [ ] CLI renamed to `pql`. Error types renamed (`PQLError`, `PQLOpenError`, `PQLVerifyError`, ...).
       Use-case binaries renamed (`cmd/pql`, `cmd/pql-scan`).
-- [ ] Package names: npm `@motiontic/pql`, PyPI `pql` (folder `packages/py/pql`), Go module
-      `github.com/Motiontic/pql/...`.
+- [ ] Package names: npm `pqlock`, PyPI `pqlock` (import `pqlock`, folder `packages/py/pqlock`).
+      The Go module stays `github.com/Motiontic/pqs/packages/go`, because a Go module path must
+      match the repo URL. The product name stays PQL.
 - [ ] Witness wiring variables renamed to `PQL_*`, and the config moved to `witness/pql.config.json`.
 - [ ] "Post Quantum Lock" wording throughout. README Status describes the shipped v0.1.0 state.
 - [ ] `make ci` passes, and all 8 use cases pass on the PR's Witness deployment.

@@ -4,9 +4,9 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Motiontic/pql/packages/go/keyset"
-	"github.com/Motiontic/pql/packages/go/rotate"
-	sealbatch "github.com/Motiontic/pql/packages/go/seal_batch"
+	"github.com/Motiontic/pqs/packages/go/keyset"
+	"github.com/Motiontic/pqs/packages/go/rotate"
+	sealbatch "github.com/Motiontic/pqs/packages/go/seal_batch"
 )
 
 // rotated returns a clone of ks with a new promoted primary (what startRotation stores).

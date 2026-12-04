@@ -19,8 +19,8 @@ import sys
 import tempfile
 import time
 
-from pql import keyset, seal, sign, tokens
-from pql.errors import OpenError, PQLError, VerifyError
+from pqlock import keyset, seal, sign, tokens
+from pqlock.errors import OpenError, PQLError, VerifyError
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 ap = argparse.ArgumentParser()

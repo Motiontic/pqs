@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Motiontic/pql/cli/scan"
+	"github.com/Motiontic/pqs/cli/scan"
 )
 
 // fixture writes a small project with every kind of finding the scanner produces.

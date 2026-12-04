@@ -13,10 +13,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pql import _suite as S
-from pql import keyset, seal, sign, tokens
-from pql.errors import KeysetError, OpenError, VerifyError
-from pql.seal import _testing
+from pqlock import _suite as S
+from pqlock import keyset, seal, sign, tokens
+from pqlock.errors import KeysetError, OpenError, VerifyError
+from pqlock.seal import _testing
 
 VECTORS = Path(__file__).resolve().parents[3] / "spec" / "vectors"
 

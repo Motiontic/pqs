@@ -8,9 +8,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Motiontic/pql/packages/go/audit"
-	"github.com/Motiontic/pql/packages/go/cli"
-	"github.com/Motiontic/pql/packages/go/keyset"
+	"github.com/Motiontic/pqs/packages/go/audit"
+	"github.com/Motiontic/pqs/packages/go/cli"
+	"github.com/Motiontic/pqs/packages/go/keyset"
 )
 
 // `pql audit verify` is reachable through the pql command table.

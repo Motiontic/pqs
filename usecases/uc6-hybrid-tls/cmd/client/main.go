@@ -34,7 +34,7 @@ import (
 	"strconv"
 	"time"
 
-	pqltls "github.com/Motiontic/pql/packages/go/tls"
+	pqltls "github.com/Motiontic/pqs/packages/go/tls"
 )
 
 const service = "uc6-tls-client"

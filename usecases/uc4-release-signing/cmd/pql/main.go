@@ -6,7 +6,7 @@ package main
 import (
 	"os"
 
-	"github.com/Motiontic/pql/cli/release"
+	"github.com/Motiontic/pqs/cli/release"
 )
 
 func main() {

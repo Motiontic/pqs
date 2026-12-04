@@ -11,8 +11,8 @@ PQ login tokens and UC1.
 - `usecases/uc1-login/`
 
 ## Acceptance criteria
-- [ ] `pql.tokens.issue/check`: JWS with alg ML-DSA-65 (RFC 9964); `reference` mode stores the signed token server-side and puts a 32-byte random id in the cookie
-- [ ] `pql.legacy.verifyJwt` accepts RS256/ES256 read-only, never issues
+- [ ] `pqlock.tokens.issue/check`: JWS with alg ML-DSA-65 (RFC 9964); `reference` mode stores the signed token server-side and puts a 32-byte random id in the cookie
+- [ ] `pqlock.legacy.verifyJwt` accepts RS256/ES256 read-only, never issues
 - [ ] UC1: Node login service issues; Python API verifies Node tokens; harness checks login ok, forged/edited/expired fail, cookie < 4 KB, legacy ES256 accepted read-only
 
 ## Rules for every PQL loop

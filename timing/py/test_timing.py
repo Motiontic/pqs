@@ -14,8 +14,8 @@ import os
 import time
 import unittest
 
-from pql import keyset, seal
-from pql.errors import OpenError
+from pqlock import keyset, seal
+from pqlock.errors import OpenError
 
 THRESHOLD = 10.0
 

@@ -4,13 +4,13 @@ Owner: L05-tokens-login. Status: active.
 
 Services: `uc1-login` (node, `login.js`, port 8101), `uc1-api` (python, `api.py`, port 8102).
 
-- `uc1-login` issues ML-DSA-65 JWS tokens with `pql.tokens` (spec/tokens.md): bearer mode
+- `uc1-login` issues ML-DSA-65 JWS tokens with `pqlock.tokens` (spec/tokens.md): bearer mode
   (token in the body) or reference mode (a `pqlr.<32-byte id>` cookie, `HttpOnly; Secure;
   SameSite=Lax`; the signed token stays in the login service's store under SHA-256(id)). It also
   plays the pre-migration identity provider (ES256 via plain `node:crypto`, not PQL).
-- `uc1-api` verifies with `pql.tokens.check` / `check_reference` (fetching the public token keyset
+- `uc1-api` verifies with `pqlock.tokens.check` / `check_reference` (fetching the public token keyset
   and, for cookies, the stored token from `uc1-login`; the full check always runs in the API), and
-  accepts old ES256 tokens through `pql.legacy.verify_jwt` as **read-only** sessions
+  accepts old ES256 tokens through `pqlock.legacy.verify_jwt` as **read-only** sessions
   (`POST /notes` returns 403 for them).
 
 All keys are generated at startup and kept in memory. The demo account (`alice`) is test-only;

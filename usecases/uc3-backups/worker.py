@@ -1,8 +1,8 @@
 """uc3-backup: streamed, sealed backups in S3-compatible object storage (PQL stream format).
 
-A backup is generated, sealed chunk by chunk with ``pql.stream`` (64 KiB chunks, index + final
+A backup is generated, sealed chunk by chunk with ``pqlock.stream`` (64 KiB chunks, index + final
 flag in the nonce) and uploaded as a multipart upload: memory stays bounded whatever the size.
-A restore streams the object back through ``pql.stream.open_iter`` into a temporary file that is
+A restore streams the object back through ``pqlock.stream.open_iter`` into a temporary file that is
 kept only if the whole stream verifies.
 
 Object storage: ``S3_ENDPOINT`` (+ ``AWS_ACCESS_KEY_ID`` / ``AWS_SECRET_ACCESS_KEY``,
@@ -42,9 +42,9 @@ sys.path.insert(0, str(ROOT / "packages" / "py"))
 import boto3  # noqa: E402
 from botocore.config import Config  # noqa: E402
 
-from pql import keyset, stream  # noqa: E402
+from pqlock import keyset, stream  # noqa: E402
 from botocore.exceptions import ClientError  # noqa: E402
-from pql.errors import OpenError, PQLError  # noqa: E402
+from pqlock.errors import OpenError, PQLError  # noqa: E402
 
 SERVICE = "uc3-backup"
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")

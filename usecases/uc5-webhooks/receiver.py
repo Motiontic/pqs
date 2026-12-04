@@ -1,4 +1,4 @@
-"""uc5-receiver: verifies signed webhooks with the Python SDK (pql.webhooks, ML-DSA-44).
+"""uc5-receiver: verifies signed webhooks with the Python SDK (pqlock.webhooks, ML-DSA-44).
 
     GET  /health    ok
     POST /webhook   PQL-Webhook-Signature header + raw body
@@ -24,8 +24,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "packages", "py"))
 
-from pql import _suite as S  # noqa: E402
-from pql import webhooks  # noqa: E402
+from pqlock import _suite as S  # noqa: E402
+from pqlock import webhooks  # noqa: E402
 
 SERVICE = "uc5-receiver"
 MAX_BODY = 1 << 20

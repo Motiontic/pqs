@@ -3,7 +3,7 @@
 PQL for Go uses only the standard library (`crypto/mlkem`, `crypto/mldsa`, `crypto/ecdh`,
 `crypto/ecdsa`, `crypto/ed25519`, `crypto/hkdf`, `crypto/sha3`, AES-GCM). No dependencies.
 
-    go get github.com/Motiontic/pql/packages/go@v0.1.0      # tag packages/go/v0.1.0
+    go get github.com/Motiontic/pqs/packages/go@v0.1.0      # tag packages/go/v0.1.0
 
 The full program is [`docs/examples/go/main.go`](../examples/go/main.go).
 

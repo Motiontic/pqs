@@ -20,7 +20,7 @@ contains key material. Triage by **what an attacker records today and decrypts l
 | Finding | Harvest-now-decrypt-later risk | Move to |
 |---|---|---|
 | RSA-OAEP / ECDH / ECIES protecting stored or transmitted data | high: recorded ciphertext breaks once a CRQC exists | `seal` |
-| TLS key exchange (X25519, P-256 ECDHE) | high for long-lived secrets in transit | hybrid TLS (`pql.tls`, X25519MLKEM768) |
+| TLS key exchange (X25519, P-256 ECDHE) | high for long-lived secrets in transit | hybrid TLS (`pqlock.tls`, X25519MLKEM768) |
 | RS256 / ES256 login tokens, short-lived | low today (forgery needs a CRQC at signing time) | `tokens` (ML-DSA-65) |
 | Code / release / webhook signatures | medium: long-lived trust anchors | `sign`, `webhooks` |
 | SSH host keys, X.509 certs | depends on your PKI | outside PQL v0.1 (track in the CBOM) |
@@ -55,7 +55,7 @@ which accepts **only** RS256 (>= 2048-bit) and ES256, refuses `none`/HS256 confu
 issues. `tokens.check` never accepts a classical `alg`, so the two paths cannot be confused.
 After the longest old token expires, delete the legacy path and set `legacy: deny`.
 
-**Transport.** Put hybrid TLS in front (`pql.tls.serverOptions()` / `clientConfig()`, groups
+**Transport.** Put hybrid TLS in front (`pqlock.tls.serverOptions()` / `clientConfig()`, groups
 X25519MLKEM768 first) and watch `negotiatedGroup()` to see how many clients still fall back.
 
 ### 5. Verify you are done

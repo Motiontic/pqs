@@ -13,11 +13,11 @@ import (
 	"path/filepath"
 	"time"
 
-	pql "github.com/Motiontic/pql/packages/go"
-	"github.com/Motiontic/pql/packages/go/audit"
-	"github.com/Motiontic/pql/packages/go/keyset"
-	"github.com/Motiontic/pql/packages/go/seal"
-	"github.com/Motiontic/pql/packages/go/sign"
+	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/audit"
+	"github.com/Motiontic/pqs/packages/go/keyset"
+	"github.com/Motiontic/pqs/packages/go/seal"
+	"github.com/Motiontic/pqs/packages/go/sign"
 )
 
 // Exit codes.

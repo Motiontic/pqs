@@ -10,8 +10,8 @@ order: the data comes first, the keyset last (`seal.seal(plaintext, keyset)`).
 ## 1. Keys
 
 ```python
-from pql import keyset, seal, sign, tokens
-from pql.errors import OpenError, VerifyError
+from pqlock import keyset, seal, sign, tokens
+from pqlock.errors import OpenError, VerifyError
 
 seal_keys = keyset.create("seal")                  # PQL-DEFAULT
 private_json = keyset.dump(seal_keys)              # a secret: secret store only

@@ -29,9 +29,9 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 
-	pql "github.com/Motiontic/pql/packages/go"
-	"github.com/Motiontic/pql/packages/go/keyset"
-	"github.com/Motiontic/pql/packages/go/seal"
+	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/keyset"
+	"github.com/Motiontic/pqs/packages/go/seal"
 )
 
 // Kind is the kind of data a record's key encrypts.

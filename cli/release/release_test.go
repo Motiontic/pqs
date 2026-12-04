@@ -7,8 +7,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Motiontic/pql/packages/go/cli"
-	"github.com/Motiontic/pql/packages/go/sign"
+	"github.com/Motiontic/pqs/packages/go/cli"
+	"github.com/Motiontic/pqs/packages/go/sign"
 )
 
 func run(t *testing.T, args ...string) (int, string, string) {

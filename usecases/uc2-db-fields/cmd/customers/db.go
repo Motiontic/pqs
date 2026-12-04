@@ -14,7 +14,7 @@ import (
 	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Motiontic/pql/usecases/uc2-db-fields/migrations"
+	"github.com/Motiontic/pqs/usecases/uc2-db-fields/migrations"
 )
 
 // startDB connects to DATABASE_URL, or starts an embedded Postgres, then migrates. It sets

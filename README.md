@@ -31,8 +31,8 @@ v0.1.0 is built, but nothing is published yet. All 12 loops (L00 to L11) are mer
 ## Layout
     spec/            v0 wire format (envelope, suites, keyset, tokens) + vectors and reference checker
     packages/ts      TypeScript SDK (Node >= 26, runs .ts directly)     packages/<lang>/<module>/
-    packages/py      Python SDK (package pql)                           packages/py/pql/<module>/
-    packages/go      Go SDK (module github.com/Motiontic/pql/packages/go)
+    packages/py      Python SDK (package pqlock)                        packages/py/pqlock/<module>/
+    packages/go      Go SDK (module github.com/Motiontic/pqs/packages/go)
     conformance/     per-SDK vector runs; L04 adds the cross-language matrix
     usecases/        harness (port 8000) + uc1..uc8, each with scenario.json
     witness/         Witness RepoConfig
@@ -40,7 +40,7 @@ v0.1.0 is built, but nothing is published yet. All 12 loops (L00 to L11) are mer
 
 Modules (same name in every language): seal, sign, keyset, policy, tokens, tls, audit, legacy, stream,
 rotate, webhooks, seal_batch. A loop that owns `packages/*/<module>` edits only that module folder
-(`packages/ts/<module>/`, `packages/py/pql/<module>/`, `packages/go/<module>/`); the entry points
+(`packages/ts/<module>/`, `packages/py/pqlock/<module>/`, `packages/go/<module>/`); the entry points
 already export every module.
 
 ## Build and test

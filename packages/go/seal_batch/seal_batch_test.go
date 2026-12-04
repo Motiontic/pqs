@@ -6,9 +6,9 @@ import (
 	"strings"
 	"testing"
 
-	pql "github.com/Motiontic/pql/packages/go"
-	"github.com/Motiontic/pql/packages/go/keyset"
-	"github.com/Motiontic/pql/packages/go/rotate"
+	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/keyset"
+	"github.com/Motiontic/pqs/packages/go/rotate"
 )
 
 func newKS(t *testing.T) *keyset.Keyset {

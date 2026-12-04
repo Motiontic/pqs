@@ -10,8 +10,8 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Motiontic/pql/cli/cbom"
-	"github.com/Motiontic/pql/cli/scan"
+	"github.com/Motiontic/pqs/cli/cbom"
+	"github.com/Motiontic/pqs/cli/scan"
 )
 
 func main() {

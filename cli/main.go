@@ -8,9 +8,9 @@ package main
 import (
 	"os"
 
-	"github.com/Motiontic/pql/cli/cbom"
-	"github.com/Motiontic/pql/cli/release"
-	"github.com/Motiontic/pql/cli/scan"
+	"github.com/Motiontic/pqs/cli/cbom"
+	"github.com/Motiontic/pqs/cli/release"
+	"github.com/Motiontic/pqs/cli/scan"
 )
 
 func main() {

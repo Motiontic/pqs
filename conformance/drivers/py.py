@@ -13,7 +13,7 @@ import os
 import sys
 from pathlib import Path
 
-from pql import keyset, seal, sign
+from pqlock import keyset, seal, sign
 
 
 def write_secret(path: str, text: str) -> None:

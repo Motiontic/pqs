@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	pql "github.com/Motiontic/pql/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 )
 
 func TestLoadExample(t *testing.T) {

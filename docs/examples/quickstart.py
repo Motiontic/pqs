@@ -1,6 +1,6 @@
 # docs/quickstart/python.md, runnable: PYTHONPATH=packages/py python3 docs/examples/quickstart.py
-from pql import keyset, seal, sign, tokens
-from pql.errors import OpenError
+from pqlock import keyset, seal, sign, tokens
+from pqlock.errors import OpenError
 
 # 1. Keys. One keyset per purpose. A private keyset is a secret: store it like a password.
 seal_keys = keyset.create("seal")  # PQL-DEFAULT: X-Wing (ML-KEM-768 + X25519) + AES-256-GCM

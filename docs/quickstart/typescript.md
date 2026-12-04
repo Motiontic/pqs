@@ -3,14 +3,14 @@
 PQL for Node is plain TypeScript that Node runs directly (type stripping), on `node:crypto` with
 OpenSSL >= 3.5. No native addons, no dependencies.
 
-    npm install @motiontic/pql        # v0.1.0; in this repo: import from packages/ts/index.ts
+    npm install pqlock        # v0.1.0; in this repo: import from packages/ts/index.ts
 
 The full program is [`docs/examples/quickstart.mts`](../examples/quickstart.mts).
 
 ## 1. Keys
 
 ```ts
-import { keyset, seal, sign, tokens, PQLOpenError } from '@motiontic/pql';
+import { keyset, seal, sign, tokens, PQLOpenError } from 'pqlock';
 
 const sealKeys = keyset.create('seal');                              // PQL-DEFAULT
 const privateJson = keyset.serialize(sealKeys, { secret: true });   // a secret: secret store only

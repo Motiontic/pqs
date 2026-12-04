@@ -5,7 +5,7 @@ Owner: L08-tls-hybrid. Status: active.
 Services: `uc6-tls-server` (node, port 8601), `uc6-tls-client` (go, port 8602)
 
 ## What it shows
-A Node server built with `pql.tls.serverOptions()` and a Go client built with pql
+A Node server built with `pqlock.tls.serverOptions()` and a Go client built with pql
 `tls.ClientConfig()` negotiate the hybrid post-quantum group **X25519MLKEM768** over TLS 1.3. The
 server reports the group it negotiated on `GET /whoami` (over TLS).
 
@@ -14,7 +14,7 @@ Both SDKs take one flag. It is **off by default**, so a peer without X25519MLKEM
 
 | SDK  | strict (default)                          | fallback                                              |
 |------|-------------------------------------------|-------------------------------------------------------|
-| Node | `pql.tls.serverOptions({ key, cert })`    | `pql.tls.serverOptions({ key, cert, fallback: true })` |
+| Node | `pqlock.tls.serverOptions({ key, cert })`    | `pqlock.tls.serverOptions({ key, cert, fallback: true })` |
 | Go   | `pqltls.ClientConfig(base, pqltls.Options{})` | `pqltls.ClientConfig(base, pqltls.Options{Fallback: true})` |
 
 With fallback on, X25519 is also allowed, but X25519MLKEM768 still wins whenever both sides have it.
@@ -44,6 +44,6 @@ client fetches it from `/cert` over the internal network and pins it as its only
 trust-on-first-use, which is fine for this sandbox demo. Real clients pass a CA pool in `RootCAs` / `ca`.
 
 ## How the Node server knows the group
-Node only exposes the negotiated group on client sockets. `pql.tls.accept()` wraps the accepted
+Node only exposes the negotiated group on client sockets. `pqlock.tls.accept()` wraps the accepted
 connection and reads the `key_share` group out of the plaintext ServerHello that OpenSSL writes.
-`pql.tls.negotiatedGroup(socket)` then returns it. Nothing is decrypted or computed.
+`pqlock.tls.negotiatedGroup(socket)` then returns it. Nothing is decrypted or computed.

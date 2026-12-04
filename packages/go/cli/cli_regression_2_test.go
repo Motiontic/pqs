@@ -7,7 +7,7 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Motiontic/pql/packages/go/keyset"
+	"github.com/Motiontic/pqs/packages/go/keyset"
 )
 
 // Regression: ISSUE-002 — concurrent `pql keys add` on one keyset each printed a kid and exited 0,

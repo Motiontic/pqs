@@ -2,10 +2,10 @@
 
 Auth, in order:
   1. Cookie ``pql_session=pqlr.<id>`` (reference mode): the stored token is fetched from the login
-     service by SHA-256(id) and fully checked here with pql.tokens.check (storage is never trusted).
-  2. ``Authorization: Bearer <ML-DSA-65 JWS>``: pql.tokens.check.
-  3. ``Authorization: Bearer <RS256/ES256 JWT>`` from the old IdP: pql.legacy.verify_jwt, and the
-     session is read-only (migration window). Classical tokens never reach pql.tokens.check's
+     service by SHA-256(id) and fully checked here with pqlock.tokens.check (storage is never trusted).
+  2. ``Authorization: Bearer <ML-DSA-65 JWS>``: pqlock.tokens.check.
+  3. ``Authorization: Bearer <RS256/ES256 JWT>`` from the old IdP: pqlock.legacy.verify_jwt, and the
+     session is read-only (migration window). Classical tokens never reach pqlock.tokens.check's
      success path, and PQ tokens never reach legacy.
 
 Routes:
@@ -28,8 +28,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "py"))
 
-from pql import keyset, legacy, tokens  # noqa: E402
-from pql.errors import PQLError, VerifyError  # noqa: E402
+from pqlock import keyset, legacy, tokens  # noqa: E402
+from pqlock.errors import PQLError, VerifyError  # noqa: E402
 
 SERVICE = "uc1-api"
 ISS = "pql-uc1-login"

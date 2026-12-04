@@ -6,7 +6,7 @@ package main
 import (
 	"os"
 
-	"github.com/Motiontic/pql/packages/go/cli"
+	"github.com/Motiontic/pqs/packages/go/cli"
 )
 
 func main() {

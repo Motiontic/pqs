@@ -7,8 +7,8 @@ import (
 	"testing"
 	"time"
 
-	pql "github.com/Motiontic/pql/packages/go"
-	"github.com/Motiontic/pql/packages/go/internal/core"
+	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/internal/core"
 )
 
 var t0 = time.Unix(1_800_000_000, 0)

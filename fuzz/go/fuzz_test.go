@@ -23,11 +23,11 @@ import (
 	"testing"
 	"time"
 
-	pql "github.com/Motiontic/pql/packages/go"
-	"github.com/Motiontic/pql/packages/go/keyset"
-	"github.com/Motiontic/pql/packages/go/seal"
-	"github.com/Motiontic/pql/packages/go/sign"
-	"github.com/Motiontic/pql/packages/go/tokens"
+	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/keyset"
+	"github.com/Motiontic/pqs/packages/go/seal"
+	"github.com/Motiontic/pqs/packages/go/sign"
+	"github.com/Motiontic/pqs/packages/go/tokens"
 )
 
 const root = "../.."

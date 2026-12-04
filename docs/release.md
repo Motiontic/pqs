@@ -4,9 +4,9 @@ v0.1.0 ships three packages from one commit on `main`:
 
 | Package | Registry | Version source | Name |
 |---|---|---|---|
-| TypeScript | npm | `packages/ts/package.json` | `@motiontic/pql` |
-| Python | PyPI | `packages/py/pyproject.toml` | `pql` |
-| Go | module proxy via tag | git tag `packages/go/v0.1.0` | `github.com/Motiontic/pql/packages/go` |
+| TypeScript | npm | `packages/ts/package.json` | `pqlock` |
+| Python | PyPI | `packages/py/pyproject.toml` | `pqlock` |
+| Go | module proxy via tag | git tag `packages/go/v0.1.0` | `github.com/Motiontic/pqs/packages/go` |
 
 ## Dry run (no credentials, nothing published)
 

@@ -32,8 +32,8 @@ import (
 	"sync"
 	"time"
 
-	pql "github.com/Motiontic/pql/packages/go"
-	"github.com/Motiontic/pql/packages/go/internal/core"
+	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/internal/core"
 )
 
 // Header is the HTTP header that carries the signature.

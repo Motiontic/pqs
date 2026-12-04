@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	pql "github.com/Motiontic/pql/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 )
 
 func mustCreate(t *testing.T, p Purpose) *Keyset {

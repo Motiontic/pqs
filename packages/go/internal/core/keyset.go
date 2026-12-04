@@ -11,7 +11,7 @@ import (
 	"io"
 	"time"
 
-	pql "github.com/Motiontic/pql/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 )
 
 // Keyset constants (spec/keyset.md).

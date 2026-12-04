@@ -31,7 +31,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Motiontic/pql/cli/scan"
+	"github.com/Motiontic/pqs/cli/scan"
 )
 
 // SpecVersion is the CycloneDX version written.

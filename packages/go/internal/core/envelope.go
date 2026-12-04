@@ -11,7 +11,7 @@ import (
 	"encoding/binary"
 	"strings"
 
-	pql "github.com/Motiontic/pql/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 )
 
 // PQL1 envelope and PQLG signature layout (spec/envelope.md). SealHeaderLen, SealMinLen and SigLen

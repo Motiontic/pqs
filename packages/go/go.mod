@@ -1,3 +1,3 @@
-module github.com/Motiontic/pql/packages/go
+module github.com/Motiontic/pqs/packages/go
 
 go 1.27

@@ -26,7 +26,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Motiontic/pql/packages/go/webhooks"
+	"github.com/Motiontic/pqs/packages/go/webhooks"
 )
 
 const (

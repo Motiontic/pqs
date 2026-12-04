@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	pql "github.com/Motiontic/pql/packages/go"
-	"github.com/Motiontic/pql/packages/go/internal/core"
-	"github.com/Motiontic/pql/packages/go/keyset"
+	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/internal/core"
+	"github.com/Motiontic/pqs/packages/go/keyset"
 )
 
 const iss, aud = "https://login.test", "api.test"

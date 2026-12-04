@@ -4,8 +4,8 @@ import (
 	"errors"
 	"testing"
 
-	pql "github.com/Motiontic/pql/packages/go"
-	"github.com/Motiontic/pql/packages/go/keyset"
+	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/keyset"
 )
 
 func newSignKS(t *testing.T) *keyset.Keyset {

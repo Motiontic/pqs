@@ -10,7 +10,7 @@ Hybrid TLS helpers and UC6.
 - `usecases/uc6-hybrid-tls/`
 
 ## Acceptance criteria
-- [ ] `pql.tls.serverOptions/clientConfig` turn on X25519MLKEM768 (RFC 10024) in Node and Go, with a documented fallback flag
+- [ ] `pqlock.tls.serverOptions/clientConfig` turn on X25519MLKEM768 (RFC 10024) in Node and Go, with a documented fallback flag
 - [ ] Server reports the negotiated group on `/whoami`
 - [ ] UC6: Node server and Go client negotiate X25519MLKEM768; fallback flag works; handshake latency recorded in the report
 

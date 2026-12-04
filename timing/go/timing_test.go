@@ -14,8 +14,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Motiontic/pql/packages/go/keyset"
-	"github.com/Motiontic/pql/packages/go/seal"
+	"github.com/Motiontic/pqs/packages/go/keyset"
+	"github.com/Motiontic/pqs/packages/go/seal"
 )
 
 const threshold = 10.0

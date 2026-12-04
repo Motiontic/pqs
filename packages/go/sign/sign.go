@@ -4,9 +4,9 @@
 package sign
 
 import (
-	pql "github.com/Motiontic/pql/packages/go"
-	"github.com/Motiontic/pql/packages/go/internal/core"
-	"github.com/Motiontic/pql/packages/go/keyset"
+	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/internal/core"
+	"github.com/Motiontic/pqs/packages/go/keyset"
 )
 
 // TextPrefix is the prefix of the text form of a signature.

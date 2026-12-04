@@ -11,7 +11,7 @@ How it works:
 
       PQL-Webhook-Signature: t=<unix seconds>,kid=<16 hex>,sig=<base64url ML-DSA-44 signature>
 
-- The receiver (`packages/py` `pql.webhooks`) accepts a delivery only if the kid is trusted, the
+- The receiver (`packages/py` `pqlock.webhooks`) accepts a delivery only if the kid is trusted, the
   timestamp is within 5 minutes of its clock (both directions), the signature verifies over
   `kid "." t "." body` (FIPS 204 context `PQL webhook v1`), and the same signed delivery was not
   accepted before (in-process replay cache, entries kept until they leave the window; a full cache

@@ -14,9 +14,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Motiontic/pql/packages/go/keyset"
-	"github.com/Motiontic/pql/packages/go/seal"
-	"github.com/Motiontic/pql/packages/go/sign"
+	"github.com/Motiontic/pqs/packages/go/keyset"
+	"github.com/Motiontic/pqs/packages/go/seal"
+	"github.com/Motiontic/pqs/packages/go/sign"
 )
 
 type keysets struct {

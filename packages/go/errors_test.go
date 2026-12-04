@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	pql "github.com/Motiontic/pql/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 )
 
 func TestErrorsDistinct(t *testing.T) {

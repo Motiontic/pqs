@@ -20,9 +20,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/Motiontic/pql/packages/go/keyset"
-	"github.com/Motiontic/pql/packages/go/rotate"
-	sealbatch "github.com/Motiontic/pql/packages/go/seal_batch"
+	"github.com/Motiontic/pqs/packages/go/keyset"
+	"github.com/Motiontic/pqs/packages/go/rotate"
+	sealbatch "github.com/Motiontic/pqs/packages/go/seal_batch"
 )
 
 const (
