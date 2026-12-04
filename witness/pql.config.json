@@ -20,7 +20,11 @@
     "PQL_UC6_TLS_CLIENT_URL": "{{internal:uc6-tls-client}}",
     "PQL_UC7_AGENT_URL": "{{internal:uc7-agent}}",
     "PQL_UC7_TOOLS_URL": "{{internal:uc7-tools}}",
-    "PQL_UC8_LEGACY_URL": "{{internal:uc8-legacy}}"
+    "PQL_UC8_LEGACY_URL": "{{internal:uc8-legacy}}",
+    "PQL_UC2_POSTGRES_URL": "{{internal:uc2-postgres}}",
+    "PQL_UC3_MINIO_URL": "{{internal:uc3-minio}}",
+    "DATABASE_URL": "postgres://pql@127.0.0.1:5433/postgres?sslmode=disable",
+    "S3_ENDPOINT": "{{internal:uc3-minio}}"
   },
   "services": [
     {
@@ -70,6 +74,21 @@
       "public": false
     },
     {
+      "name": "uc2-postgres",
+      "cwd": ".",
+      "runtime": {},
+      "start": "scripts/run.sh node usecases/infra/postgres.mjs",
+      "port": 8203,
+      "health": "/health",
+      "routes": [
+        "/health"
+      ],
+      "dependsOn": [
+        "harness"
+      ],
+      "public": false
+    },
+    {
       "name": "uc2-customers",
       "cwd": ".",
       "runtime": {},
@@ -78,6 +97,22 @@
       "health": "/health",
       "routes": [
         "/health"
+      ],
+      "dependsOn": [
+        "harness",
+        "uc2-postgres"
+      ],
+      "public": false
+    },
+    {
+      "name": "uc3-minio",
+      "cwd": ".",
+      "runtime": {},
+      "start": "scripts/run.sh node usecases/infra/minio.mjs",
+      "port": 8303,
+      "health": "/minio/health/live",
+      "routes": [
+        "/minio/health/live"
       ],
       "dependsOn": [
         "harness"
@@ -95,7 +130,8 @@
         "/health"
       ],
       "dependsOn": [
-        "harness"
+        "harness",
+        "uc3-minio"
       ],
       "public": false
     },

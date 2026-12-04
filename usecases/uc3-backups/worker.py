@@ -5,9 +5,9 @@ flag in the nonce) and uploaded as a multipart upload: memory stays bounded what
 A restore streams the object back through ``pqlock.stream.open_iter`` into a temporary file that is
 kept only if the whole stream verifies.
 
-Object storage: ``S3_ENDPOINT`` (+ ``AWS_ACCESS_KEY_ID`` / ``AWS_SECRET_ACCESS_KEY``,
-``S3_BUCKET``) when set, otherwise an in-process S3-compatible server (moto) on 127.0.0.1:8399
-(``UC3_S3_PORT``). /health answers 200 only once the bucket exists.
+Object storage: the S3-compatible server in ``S3_ENDPOINT`` (in Witness, the uc3-minio service runs
+a real MinIO server), with ``AWS_ACCESS_KEY_ID`` / ``AWS_SECRET_ACCESS_KEY`` and ``S3_BUCKET``.
+There is no in-process fallback. /health answers 200 only once the bucket exists.
 
 The worker's seal keyset is generated in memory at start-up. A backup can instead be sealed to a
 caller's *public* seal keyset (``recipient``): that is how the scenario has Node open a
@@ -59,38 +59,36 @@ KEYSET = keyset.create("seal")
 
 
 def start_storage() -> None:
+    """Connect to the S3-compatible server in S3_ENDPOINT (in Witness: the uc3-minio service, a
+    real MinIO server). Credentials come from AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY (Witness
+    secrets). There is no in-process fallback: without S3_ENDPOINT /health stays red."""
     try:
         endpoint = os.environ.get("S3_ENDPOINT")
+        if not endpoint:
+            raise RuntimeError("S3_ENDPOINT is not set: uc3 needs an S3-compatible server")
         bucket = os.environ.get("S3_BUCKET", "pql-uc3-backups")
-        if endpoint:
-            mode = "external"
-            creds = {}
-        else:
-            from moto.server import ThreadedMotoServer
-
-            port = int(os.environ.get("UC3_S3_PORT") or 8399)
-            ThreadedMotoServer(ip_address="127.0.0.1", port=port, verbose=False).start()
-            endpoint = f"http://127.0.0.1:{port}"
-            mode = "embedded"
-            creds = {"aws_access_key_id": "uc3-local", "aws_secret_access_key": "uc3-local"}
         s3 = boto3.client(
             "s3",
             endpoint_url=endpoint,
             region_name=os.environ.get("AWS_REGION", "us-east-1"),
             config=Config(s3={"addressing_style": "path"}, retries={"max_attempts": 3}),
-            **creds,
         )
-        for attempt in range(30):
+        server = ""
+        for attempt in range(60):
             try:
                 try:
-                    s3.head_bucket(Bucket=bucket)
-                except Exception:
-                    s3.create_bucket(Bucket=bucket)
+                    r = s3.head_bucket(Bucket=bucket)
+                except ClientError as e:
+                    if e.response.get("Error", {}).get("Code") not in ("404", "NoSuchBucket", "NotFound"):
+                        raise
+                    r = s3.create_bucket(Bucket=bucket)
+                server = r["ResponseMetadata"]["HTTPHeaders"].get("server", "")
                 break
             except Exception:
-                if attempt == 29:
+                if attempt == 59:
                     raise
                 time.sleep(1)
+        mode = f"{server or 'unknown server'} at {endpoint}"
         STATE.update(s3=s3, bucket=bucket, mode=mode, ready=True)
         print(f"{SERVICE}: storage ready ({mode})", flush=True)
     except Exception as e:  # health stays red

@@ -5,8 +5,9 @@
 // keyset key, promotes it and re-wraps the data-key records in the background while reads and
 // writes keep going.
 //
-// Postgres: DATABASE_URL when set, otherwise a throwaway embedded Postgres (binaries fetched on
-// first start, data in a temp dir). /health answers 200 only once the database is migrated.
+// Postgres: the server in DATABASE_URL (in Witness, the uc2-postgres service runs a real
+// PostgreSQL server; PGPASSWORD is a Witness secret). There is no embedded fallback. /health
+// answers 200 only once the database is migrated, and reports the server version.
 //
 // The seal keyset is generated in memory at start-up (test keys never leave the sandbox).
 //

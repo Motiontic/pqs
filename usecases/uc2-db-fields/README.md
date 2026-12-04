@@ -8,10 +8,12 @@ Service: `uc2-customers` (Go, port 8201, `cmd/customers`). Every customer's `nam
 one batch: one data key, wrapped once with X-Wing in a 1271-byte data-key record
 (`packages/go/rotate`) stored in `uc2_data_keys`; each field costs 29 bytes on top of its plaintext.
 
-Postgres comes from `DATABASE_URL` (Witness gives a Neon branch because this folder has
-`migrations/`); without it the service starts a throwaway embedded Postgres
-(`fergusstrange/embedded-postgres`, port `UC2_PG_PORT` or 54329, data in a temp dir). `/health`
-is 200 only after the schema in `migrations/` is applied. The seal keyset is generated in memory
+Postgres is a real server. In Witness it is the `uc2-postgres` service
+(`usecases/infra/postgres.mjs`): PostgreSQL 19 from pinned, sha256-checked binaries
+(`scripts/infra.py`), on 127.0.0.1:5433, with scram-sha-256 auth. The superuser password is the
+Witness secret `PGPASSWORD`. The service connects to `DATABASE_URL`, and there is no embedded or
+in-process fallback: without a server it stays unhealthy. `/health` is 200 only after the schema
+in `migrations/` is applied, and it reports the server version (`"db": "PostgreSQL 19.0 at ..."`). The seal keyset is generated in memory
 at start-up.
 
 Rotation (`POST /rotate {"drop_old": true}`): add a key, promote it (new writes use it at once),

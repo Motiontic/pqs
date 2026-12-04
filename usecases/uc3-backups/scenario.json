@@ -8,6 +8,7 @@
   ],
   "runner": "scenario.mjs",
   "checks": [
+    "runs on a real MinIO server",
     "100 MB file streams",
     "truncation detected",
     "chunk reorder detected",

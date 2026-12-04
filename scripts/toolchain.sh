@@ -123,3 +123,7 @@ for lock in $(git ls-files -- 'package-lock.json' '*/package-lock.json' 2>/dev/n
     echo "toolchain: npm ci in $d"
   fi
 done
+
+# --- Real servers for the use cases (uc2 Postgres, uc3 MinIO) ----------------------------------
+# Pinned and verified; cached under .toolchain/infra. PQL_SKIP_INFRA=1 skips. See scripts/infra.py.
+PATH="$TC/bin:$PATH" "$TC/bin/python3" -I scripts/infra.py
