@@ -1,5 +1,7 @@
-// Package seal implements PQS seal/open (spec/envelope.md): X-Wing (ML-KEM-768 + X25519) wraps a
-// per-envelope AES-256-GCM key, and every envelope carries a 32-byte key commitment.
+// Package seal implements PQS seal/open (spec/envelope.md): a KEM wraps a per-envelope AES-256-GCM
+// key, and every envelope carries a 32-byte key commitment. The KEM is the suite's (spec/suites.md):
+// X-Wing for PQS-DEFAULT, ML-KEM-1024 + P-384 for PQS-HIGH, ML-KEM-1024 for PQS-CNSA. Seal uses the
+// primary key's suite; Open reads the suite from the envelope and requires the kid's key to carry it.
 package seal
 
 import (

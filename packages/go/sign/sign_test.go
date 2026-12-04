@@ -104,3 +104,55 @@ func TestRotationAndPurpose(t *testing.T) {
 		}
 	}
 }
+
+// PQS-HIGH (4738 bytes) and PQS-CNSA (4642 bytes) signatures, and a DEFAULT -> HIGH rotation
+// where old signatures keep verifying and a rewritten suite id never does.
+func TestSuitesSignVerify(t *testing.T) {
+	lens := map[keyset.Suite]int{keyset.SuiteHigh: 4738, keyset.SuiteCNSA: 4642}
+	for s, n := range lens {
+		t.Run(s.String(), func(t *testing.T) {
+			ks := newSignKS(t)
+			msg := []byte("release v0.1.0")
+			old, err := Sign(ks, msg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kid, err := keyset.Add(ks, keyset.WithSuite(s))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := keyset.Promote(ks, kid); err != nil {
+				t.Fatal(err)
+			}
+			sig, err := Sign(ks, msg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(sig) != n || sig[6] != byte(s) {
+				t.Fatalf("length %d suite 0x%02x", len(sig), sig[6])
+			}
+			pub := keyset.Public(ks)
+			for _, g := range [][]byte{old, sig} {
+				if err := Verify(pub, msg, g); err != nil {
+					t.Fatalf("verify: %v", err)
+				}
+				if err := Verify(pub, []byte("other"), g); err != pqs.ErrVerify {
+					t.Fatal("wrong message verified")
+				}
+				for _, sid := range []byte{0x00, 0x01, 0x02, 0x03, 0xFF} {
+					if sid == g[6] {
+						continue
+					}
+					bad := append([]byte(nil), g...)
+					bad[6] = sid
+					if err := Verify(pub, msg, bad); err != pqs.ErrVerify {
+						t.Fatalf("suite rewrite 0x%02x -> 0x%02x verified", g[6], sid)
+					}
+				}
+			}
+			if err := Verify(pub, msg, sig[:len(sig)-1]); err != pqs.ErrVerify {
+				t.Fatal("truncated verified")
+			}
+		})
+	}
+}

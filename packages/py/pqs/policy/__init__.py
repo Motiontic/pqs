@@ -2,7 +2,7 @@
 
 The file format is not in ``spec/`` yet; this follows the example in the PRD (section 8):
 
-    suite: PQS-DEFAULT       # the only suite v0 implements
+    suite: PQS-DEFAULT       # PQS-DEFAULT | PQS-HIGH | PQS-CNSA (spec/suites.md)
     fips: false              # true = refuse to run unless the engine is in FIPS mode
     legacy: verify-only      # verify-only | deny
     rotate_every: 90d        # <n>s | <n>m | <n>h | <n>d
@@ -119,7 +119,7 @@ def _unquote(v: str, n: int) -> str:
 def _convert(key: str, v: str) -> object:
     if key == "suite":
         if v not in S.SUITE_NAMES:
-            raise PolicyError(f"pqs: policy suite {v!r} is not supported in v0")
+            raise PolicyError(f"pqs: unknown policy suite {v!r}")
         return v
     if key == "fips":
         if v not in ("true", "false"):

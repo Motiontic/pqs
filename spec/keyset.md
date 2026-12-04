@@ -11,6 +11,8 @@ primary. Algorithms per suite are in [suites.md](suites.md).
 | `sign` | `0x02` | `sign`, `verify` | ML-DSA-65 seed (32) `||` Ed25519 key (32) → public key 1984 |
 | `token` | `0x03` | `tokens.issue`, `tokens.check` | ML-DSA-65 seed (32) → public key 1952 |
 
+PQS-HIGH and PQS-CNSA key material is in suites.md §6–§8 (`seal` and `sign` only; no `token`).
+
 A keyset has exactly one purpose and every key in it has that purpose. Every operation checks the
 purpose before touching key material: a `token` or `sign` keyset passed to `seal`/`open` is an error,
 and so on for every pair (vector `wrong-purpose`). The purpose code is also mixed into the key id, so
@@ -54,6 +56,11 @@ from the file is the only way to stop it opening/verifying; there is no `destroy
     }
 
 - `pqs_keyset` is the format version; loaders reject other values.
+- `suite` is per key: `PQS-DEFAULT`, `PQS-HIGH` or `PQS-CNSA`. One keyset may mix suites (that is
+  how an application migrates: `add` a PQS-HIGH key, `promote` it, keep the old key to open old
+  data). `seal`/`sign` use the primary key's suite; `open`/`verify` use the suite in the bytes and
+  require the key with that `kid` to carry it. `create`/`add` take the suite as an option
+  (default PQS-DEFAULT). The kid includes the suite id (§2).
 - `secret` is present in a **private** keyset and absent in a **public** keyset (what a verifier or
   encryptor-only service loads). A public seal keyset can seal but not open.
 - Loaders recompute `public` from `secret` and `kid` from `public`, and reject the file on mismatch,

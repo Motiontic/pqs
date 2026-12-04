@@ -8,15 +8,24 @@
 import crypto from 'node:crypto';
 import { hkdfSha256, sha256, u16 } from '../internal/bytes.ts';
 import type { Encapsulation } from '../internal/xwing.ts';
-import { MAGIC_SEAL, NONCE_LEN, SUITE_DEFAULT, VERSION, XWING_CT_LEN, KID_LEN } from '../internal/suite.ts';
+import { MAGIC_SEAL, NONCE_LEN, SIZES, SUITE_IDS, VERSION, KID_LEN } from '../internal/suite.ts';
+import type { SuiteName } from '../internal/suite.ts';
 import { PQSError } from '../errors.ts';
 
 const SALT = Buffer.from('PQS1 v0 seal', 'ascii');
 const INFO_DEK = Buffer.from('PQS1 dek', 'ascii');
 const INFO_COMMIT = Buffer.from('PQS1 commit', 'ascii');
 
-/** dek and commitment from the X-Wing shared secret and the whole header. */
-export function sealKeys(sharedSecret: Uint8Array, header: Uint8Array): { dek: Buffer; commitment: Buffer } {
+/**
+ * dek and commitment from the KEM shared secret and the whole header. PQS-DEFAULT uses SHA-256;
+ * PQS-HIGH and PQS-CNSA use SHA-384 for the header hash and both HKDFs (spec/envelope.md §2).
+ */
+export function sealKeys(sharedSecret: Uint8Array, header: Uint8Array, suite: SuiteName = 'PQS-DEFAULT'): { dek: Buffer; commitment: Buffer } {
+  if (suite !== 'PQS-DEFAULT') {
+    const th = crypto.createHash('sha384').update(header).digest();
+    const h = (info: Buffer) => Buffer.from(crypto.hkdfSync('sha384', sharedSecret, SALT, Buffer.concat([info, th]), 32));
+    return { dek: h(INFO_DEK), commitment: h(INFO_COMMIT) };
+  }
   const th = sha256(header);
   return {
     dek: hkdfSha256(sharedSecret, SALT, Buffer.concat([INFO_DEK, th]), 32),
@@ -24,12 +33,12 @@ export function sealKeys(sharedSecret: Uint8Array, header: Uint8Array): { dek: B
   };
 }
 
-export function sealWith(kid: Uint8Array, plaintext: Uint8Array, enc: Encapsulation, nonce: Uint8Array): Buffer {
-  if (kid.length !== KID_LEN || enc.ciphertext.length !== XWING_CT_LEN || enc.sharedSecret.length !== 32 || nonce.length !== NONCE_LEN) {
+export function sealWith(kid: Uint8Array, plaintext: Uint8Array, enc: Encapsulation, nonce: Uint8Array, suite: SuiteName = 'PQS-DEFAULT'): Buffer {
+  if (kid.length !== KID_LEN || enc.ciphertext.length !== SIZES[suite].kemCt || enc.sharedSecret.length !== 32 || nonce.length !== NONCE_LEN) {
     throw new PQSError('pqs: bad seal inputs');
   }
-  const header = Buffer.concat([MAGIC_SEAL, Buffer.from([VERSION]), u16(SUITE_DEFAULT), kid, enc.ciphertext, nonce]);
-  const { dek, commitment } = sealKeys(enc.sharedSecret, header);
+  const header = Buffer.concat([MAGIC_SEAL, Buffer.from([VERSION]), u16(SUITE_IDS[suite]), kid, enc.ciphertext, nonce]);
+  const { dek, commitment } = sealKeys(enc.sharedSecret, header, suite);
   const c = crypto.createCipheriv('aes-256-gcm', dek, nonce);
   c.setAAD(header);
   const body = Buffer.concat([c.update(plaintext), c.final(), c.getAuthTag()]);

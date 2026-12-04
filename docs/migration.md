@@ -1,0 +1,95 @@
+# Migration guide
+
+Two migrations: getting an existing app off classical public-key crypto (RSA, ECDH, RS256/ES256
+JWTs) onto PQS, and later moving between PQS suites. Both follow the same rule: **old data stays
+readable, new data is post-quantum, and nothing is switched off before it is unused.** The worked
+example is `usecases/uc8-migration` (a seeded legacy Node app, scanned and swapped while old tokens
+and records keep working).
+
+## Part 1: classical to PQS
+
+### 1. Inventory: `pqs scan` and `pqs cbom`
+
+    pqs scan --format json -o scan.json .        # Node/Python/Go source, manifests, JWT/JWKS, TLS/SSH configs, PEM certs
+    pqs cbom --from scan.json -o cbom.json       # CycloneDX 1.7 CBOM, validates against the official schema
+    pqs scan --fail-on-vulnerable .              # exit 3 while anything quantum-vulnerable remains (CI gate)
+
+Every finding says the algorithm, its use and whether it is quantum-vulnerable. Scan output never
+contains key material. Triage by **what an attacker records today and decrypts later**:
+
+| Finding | Harvest-now-decrypt-later risk | Move to |
+|---|---|---|
+| RSA-OAEP / ECDH / ECIES protecting stored or transmitted data | high: recorded ciphertext breaks once a CRQC exists | `seal` |
+| TLS key exchange (X25519, P-256 ECDHE) | high for long-lived secrets in transit | hybrid TLS (`pqs.tls`, X25519MLKEM768) |
+| RS256 / ES256 login tokens, short-lived | low today (forgery needs a CRQC at signing time) | `tokens` (ML-DSA-65) |
+| Code / release / webhook signatures | medium: long-lived trust anchors | `sign`, `webhooks` |
+| SSH host keys, X.509 certs | depends on your PKI | outside PQS v0.1 (track in the CBOM) |
+
+### 2. Policy
+
+Commit `pqs.policy.yaml` at the app root:
+
+    suite: PQS-DEFAULT
+    legacy: verify-only      # old classical tokens/data readable, never created
+    rotate_every: 90d
+    cbom: ./cbom.json
+
+`legacy: deny` once nothing classical is left.
+
+### 3. Keys
+
+Create one keyset per purpose (`seal`, `sign`, `token`). Private keysets go to your secret
+manager; services that only encrypt or verify load the public keyset. Never commit a private
+keyset (`.gitignore` already excludes `*.key`, `*.pem`, `.env`).
+
+### 4. Dual-read, PQ-write
+
+**Data.** New writes: `seal(keyset, plaintext)`. Reads: try the PQS envelope first (`pqs1.` text or
+`PQS1` magic), fall back to your old RSA/ECDH decryption for records that predate the switch. Then
+re-encrypt old records in the background (open with the legacy code, `seal` with PQS) and remove
+the legacy path when the backfill reaches zero.
+
+**Tokens.** Issue only ML-DSA-65 tokens. During the token lifetime, check new tokens with
+`tokens.check` and old ones with `legacy.verifyJwt(token, legacy.loadJwks(jwks), {iss, aud})`,
+which accepts **only** RS256 (>= 2048-bit) and ES256, refuses `none`/HS256 confusion, and never
+issues. `tokens.check` never accepts a classical `alg`, so the two paths cannot be confused.
+After the longest old token expires, delete the legacy path and set `legacy: deny`.
+
+**Transport.** Put hybrid TLS in front (`pqs.tls.serverOptions()` / `clientConfig()`, groups
+X25519MLKEM768 first) and watch `negotiatedGroup()` to see how many clients still fall back.
+
+### 5. Verify you are done
+
+`pqs scan --fail-on-vulnerable` exits 0 (or only lists findings you have accepted in the CBOM), the
+CBOM shows no quantum-vulnerable algorithms in use, and `legacy: deny` is set.
+
+## Part 2: rotating keys and changing suites
+
+A keyset can hold keys of several suites. The bytes carry the suite and the key id, and `open` /
+`verify` use the key with that id only if it has the same suite, so a rewritten suite id is
+rejected rather than reinterpreted.
+
+    ks = add(ks, suite: PQS-HIGH)     # new key, status active
+    ks = promote(ks, newKid)          # new data uses it; the old key stays to open old data
+    ... re-encrypt / re-sign what matters ...
+    ks = retire(ks, oldKid)           # still opens and verifies, never seals or signs
+    remove the old key from the file  # the only way to stop it opening
+
+Equivalent calls: TS `keyset.add(ks, { suite: 'PQS-HIGH' })`, Python `keyset.add(ks,
+suite="PQS-HIGH")`, Go `keyset.Add(ks, keyset.WithSuite(keyset.SuiteHigh))`.
+
+Always name the suite when you add a key. `add` without a suite creates a **PQS-DEFAULT** key in
+every SDK, even on a PQS-HIGH or PQS-CNSA keyset, and promoting that key moves new data down to
+PQS-DEFAULT. Check `suite` on each key in the keyset file before you promote.
+
+Limits in v0.1:
+
+- **Data-key records** (`rotate`, `seal_batch`, `stream`) have a fixed size for a PQS-DEFAULT
+  envelope. With a PQS-HIGH or PQS-CNSA primary, creating or re-wrapping a record is refused with a
+  keyset error. Existing records under PQS-DEFAULT keys keep opening from a mixed keyset. Keep the
+  `seal` keyset that backs batches/streams on PQS-DEFAULT until a later record format.
+- **Token keysets** are PQS-DEFAULT only (ML-DSA-65 JWS).
+- `pqs keys new` and `pqs keys add` on the command line create PQS-DEFAULT keys only, whatever the
+  suite of the keys already in the keyset. `pqs keys add` + `pqs keys promote` on a PQS-HIGH or
+  PQS-CNSA keyset therefore downgrades the primary to PQS-DEFAULT. Rotate HIGH/CNSA keysets with an
+  SDK (`add` with the suite named).

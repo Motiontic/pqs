@@ -1,4 +1,8 @@
-"""pqs.seal: seal / open with PQS-DEFAULT (X-Wing + HKDF-SHA256 + AES-256-GCM + key commitment).
+"""pqs.seal: seal / open PQS1 envelopes (KEM + HKDF + AES-256-GCM + key commitment).
+
+Suites: PQS-DEFAULT (X-Wing, HKDF-SHA256), PQS-HIGH (ML-KEM-1024 + P-384, HKDF-SHA384) and
+PQS-CNSA (ML-KEM-1024, HKDF-SHA384). seal uses the primary key's suite; open reads the suite from
+the envelope and requires the key with that kid to carry the same suite.
 
     env  = seal.seal(b"secret", seal_keyset)          # PQS1 envelope bytes (public keyset is enough)
     text = seal.to_text(env)                           # "pqs1.<base64url>"
@@ -28,27 +32,41 @@ TEXT_PREFIX = "pqs1."
 NONCE_LEN = 12
 TAG_LEN = 16
 COMMIT_LEN = 32
-HEADER_LEN = 4 + 1 + 2 + S.KID_LEN + S.XWING_CT_LEN + NONCE_LEN  # 1147
-MIN_LEN = HEADER_LEN + TAG_LEN + COMMIT_LEN  # 1195
+HEADER_LEN = 4 + 1 + 2 + S.KID_LEN + S.XWING_CT_LEN + NONCE_LEN  # 1147 (PQS-DEFAULT)
+MIN_LEN = HEADER_LEN + TAG_LEN + COMMIT_LEN  # 1195 (PQS-DEFAULT)
 _SALT = b"PQS1 v0 seal"
 _INFO_DEK = b"PQS1 dek"
 _INFO_COMMIT = b"PQS1 commit"
 
 
-def _keys(shared_secret: bytes, header: bytes) -> tuple[bytes, bytes]:
-    th = S.sha256(header)
-    dek = S.hkdf_sha256(shared_secret, _SALT, _INFO_DEK + th, 32)
-    commitment = S.hkdf_sha256(shared_secret, _SALT, _INFO_COMMIT + th, 32)
+def header_len(suite: int) -> int:
+    """Envelope header length (magic through nonce) for a suite id (spec/envelope.md section 1)."""
+    return 4 + 1 + 2 + S.KID_LEN + S.kem_ct_len(suite) + NONCE_LEN
+
+
+def min_len(suite: int) -> int:
+    """Length of an envelope of the empty plaintext: 1195, 1740 or 1643."""
+    return header_len(suite) + TAG_LEN + COMMIT_LEN
+
+
+def _keys(suite: int, shared_secret: bytes, header: bytes) -> tuple[bytes, bytes]:
+    th = S.header_hash(suite, header)
+    dek = S.seal_hkdf(suite, shared_secret, _SALT, _INFO_DEK + th, 32)
+    commitment = S.seal_hkdf(suite, shared_secret, _SALT, _INFO_COMMIT + th, 32)
     return dek, commitment
 
 
-def _seal_with(kid: bytes, plaintext: bytes, kem_ciphertext: bytes, shared_secret: bytes, nonce: bytes) -> bytes:
+def _seal_with(
+    suite: int, kid: bytes, plaintext: bytes, kem_ciphertext: bytes, shared_secret: bytes, nonce: bytes
+) -> bytes:
     """The deterministic core of seal. Production passes fresh engine randomness; only
     pqs.seal._testing passes fixed values (spec/envelope.md section 6)."""
-    if len(kem_ciphertext) != S.XWING_CT_LEN or len(nonce) != NONCE_LEN or len(shared_secret) != 32:
+    if suite not in S.SUITE_IDS:
+        raise ValueError("unsupported suite")
+    if len(kem_ciphertext) != S.kem_ct_len(suite) or len(nonce) != NONCE_LEN or len(shared_secret) != 32:
         raise ValueError("bad encapsulation or nonce length")
-    header = MAGIC + bytes([S.VERSION]) + S.u16(S.SUITE_DEFAULT) + kid + kem_ciphertext + nonce
-    dek, commitment = _keys(shared_secret, header)
+    header = MAGIC + bytes([S.VERSION]) + S.u16(suite) + kid + kem_ciphertext + nonce
+    dek, commitment = _keys(suite, shared_secret, header)
     return header + AESGCM(dek).encrypt(nonce, plaintext, header) + commitment
 
 
@@ -58,7 +76,7 @@ def _seal_key(keyset: Keyset):
     if keyset.purpose != "seal":
         raise KeysetError("pqs: seal needs a keyset with purpose 'seal'")
     key = keyset.primary
-    if key.suite_id != S.SUITE_DEFAULT:
+    if key.suite_id not in S.SUITE_IDS:
         raise KeysetError("pqs: the primary key's suite cannot seal")
     return key
 
@@ -73,8 +91,8 @@ def seal(plaintext: bytes, keyset: Keyset) -> bytes:
     """Seal ``plaintext`` to the keyset's primary key. Returns the binary PQS1 envelope."""
     key = _seal_key(keyset)
     pt = _as_bytes(plaintext, "plaintext")
-    kem_ct, ss = S.xwing_encaps(key.public)
-    return _seal_with(key.kid, pt, kem_ct, ss, os.urandom(NONCE_LEN))
+    kem_ct, ss = S.kem_encaps(key.suite_id, key.public)
+    return _seal_with(key.suite_id, key.kid, pt, kem_ct, ss, os.urandom(NONCE_LEN))
 
 
 def open(envelope: bytes | str, keyset: Keyset) -> bytes:  # noqa: A001 - spec verb
@@ -91,25 +109,31 @@ def open(envelope: bytes | str, keyset: Keyset) -> bytes:  # noqa: A001 - spec v
 
 def _open(envelope: bytes | str, keyset: Keyset) -> bytes:
     env = from_text(envelope) if isinstance(envelope, str) else _as_bytes(envelope, "envelope")
-    if len(env) < MIN_LEN:
+    if len(env) < 7:
         raise ValueError("truncated")
     if env[0:4] != MAGIC or env[4] != S.VERSION:
         raise ValueError("bad magic or version")
-    if int.from_bytes(env[5:7], "big") != S.SUITE_DEFAULT:
+    suite = int.from_bytes(env[5:7], "big")
+    if suite not in S.SUITE_IDS:  # PQS-LEGACY and unknown ids are never opened
         raise ValueError("unsupported suite")
+    if len(env) < min_len(suite):
+        raise ValueError("truncated")
     if keyset.purpose != "seal":
         raise ValueError("wrong keyset purpose")
     kid = env[7 : 7 + S.KID_LEN]
     key = keyset.find(kid)
-    if key is None or key.secret is None or key.suite_id != S.SUITE_DEFAULT:
+    if key is None or key.secret is None:
         raise ValueError("unknown key")
-    header = env[:HEADER_LEN]
-    kem_ct = env[7 + S.KID_LEN : 7 + S.KID_LEN + S.XWING_CT_LEN]
-    nonce = env[HEADER_LEN - NONCE_LEN : HEADER_LEN]
-    body = env[HEADER_LEN:-COMMIT_LEN]
+    if key.suite_id != suite:  # a rewritten suite id never re-interprets an envelope
+        raise ValueError("key suite mismatch")
+    hlen = header_len(suite)
+    header = env[:hlen]
+    kem_ct = env[7 + S.KID_LEN : hlen - NONCE_LEN]
+    nonce = env[hlen - NONCE_LEN : hlen]
+    body = env[hlen:-COMMIT_LEN]
     commitment = env[-COMMIT_LEN:]
-    ss = S.xwing_decaps(S.XWingSecret(key.secret), kem_ct)
-    dek, expected = _keys(ss, header)
+    ss = S.kem_decaps(suite, key.secret, kem_ct)
+    dek, expected = _keys(suite, ss, header)
     if not hmac.compare_digest(expected, commitment):
         raise ValueError("bad commitment")
     return AESGCM(dek).decrypt(nonce, body, header)  # raises InvalidTag before returning anything

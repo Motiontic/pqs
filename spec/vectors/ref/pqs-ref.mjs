@@ -264,3 +264,231 @@ export function tokenCheck(keyset, token, { now, iss, aud }) {
   if (claims.iat > now + MAX_SKEW) throw new PQSError('issued in the future');
   return claims;
 }
+
+// =============================================================================================
+// v0.1: PQS-HIGH (0x0002) and PQS-CNSA (0x0003), spec/suites.md §6-§8. Same rules as above:
+// every primitive is node:crypto, this file only composes.
+export const SUITE_HIGH = 0x0002;
+export const SUITE_CNSA = 0x0003;
+export const SUITE_NAMES = { 0x0001: 'PQS-DEFAULT', 0x0002: 'PQS-HIGH', 0x0003: 'PQS-CNSA' };
+export const P384_N = Buffer.from('ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973', 'hex');
+export const P384_SK_LEN = 48;
+export const P384_PK_LEN = 97;
+export const P384_SIG_LEN = 96;
+export const MLKEM1024_PK_LEN = 1568;
+export const MLKEM1024_CT_LEN = 1568;
+export const MLDSA87_PK_LEN = 2592;
+export const MLDSA87_SIG_LEN = 4627;
+export const HIGH_KEM_LABEL = Buffer.from('PQS-HIGH MLKEM1024-P384', 'ascii');
+export const COMPOSITE87_LABEL = Buffer.from('COMPSIG-MLDSA87-ECDSA-P384-SHA512', 'ascii');
+
+// Per-suite sizes (spec/suites.md §8).
+export const SIZES = {
+  [SUITE_DEFAULT]: { sealSecret: 32, sealPublic: XWING_PK_LEN, kemCt: XWING_CT_LEN, signSecret: 64, signPublic: MLDSA65_PK_LEN + ED25519_PK_LEN, sigBody: COMPOSITE_SIG_LEN },
+  [SUITE_HIGH]: { sealSecret: 64 + P384_SK_LEN, sealPublic: MLKEM1024_PK_LEN + P384_PK_LEN, kemCt: MLKEM1024_CT_LEN + P384_PK_LEN, signSecret: 32 + P384_SK_LEN, signPublic: MLDSA87_PK_LEN + P384_PK_LEN, sigBody: MLDSA87_SIG_LEN + P384_SIG_LEN },
+  [SUITE_CNSA]: { sealSecret: 64, sealPublic: MLKEM1024_PK_LEN, kemCt: MLKEM1024_CT_LEN, signSecret: 32, signPublic: MLDSA87_PK_LEN, sigBody: MLDSA87_SIG_LEN },
+};
+export const sealHeaderLen = (suite) => 4 + 1 + 2 + KID_LEN + SIZES[suite].kemCt + NONCE_LEN;
+export const sealMinLen = (suite) => sealHeaderLen(suite) + TAG_LEN + COMMIT_LEN;
+export const sigLen = (suite) => SIG_HEADER_LEN + SIZES[suite].sigBody;
+
+const sha384 = (b) => crypto.createHash('sha384').update(b).digest();
+const hkdf384 = (ikm, salt, info, n) => Buffer.from(crypto.hkdfSync('sha384', ikm, salt, info, n));
+
+// ---------- P-384 (spec/suites.md §6.1) ----------
+export function p384CheckScalar(sk) {
+  if (sk.length !== P384_SK_LEN || sk.every((x) => x === 0) || Buffer.compare(sk, P384_N) >= 0) throw new PQSError('bad p-384 scalar');
+}
+export function p384Private(sk) {
+  p384CheckScalar(sk);
+  return crypto.createPrivateKey({ key: sk, format: 'raw-private', asymmetricKeyType: 'ec', namedCurve: 'P-384' });
+}
+export function p384Public(pk) {
+  if (pk.length !== P384_PK_LEN || pk[0] !== 0x04) throw new PQSError('bad p-384 point');
+  return crypto.createPublicKey({ key: pk, format: 'raw-public', asymmetricKeyType: 'ec', namedCurve: 'P-384' });
+}
+const p384PubBytes = (k) => crypto.createPublicKey(k).export({ format: 'raw-public' });
+
+// ---------- PQS-HIGH KEM: ML-KEM-1024 + P-384 (§6.2) ----------
+export function highKemExpand(secret) {
+  if (secret.length !== SIZES[SUITE_HIGH].sealSecret) throw new PQSError('bad high seal secret');
+  const skM = crypto.createPrivateKey({ key: secret.subarray(0, 64), format: 'raw-seed', asymmetricKeyType: 'ml-kem-1024' });
+  const skE = p384Private(secret.subarray(64));
+  const pkM = crypto.createPublicKey(skM).export({ format: 'raw-public' });
+  const pkE = p384PubBytes(skE);
+  return { skM, skE, pkM, pkE, publicKey: Buffer.concat([pkM, pkE]) };
+}
+export const highCombiner = (ssM, ssE, ctE, pkE) => sha3_256(Buffer.concat([ssM, ssE, ctE, pkE, HIGH_KEM_LABEL]));
+export function highKemEncaps(publicKey, ephemeral = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' }).privateKey) {
+  if (publicKey.length !== SIZES[SUITE_HIGH].sealPublic) throw new PQSError('bad high public key');
+  const pkM = publicKey.subarray(0, MLKEM1024_PK_LEN);
+  const pkE = publicKey.subarray(MLKEM1024_PK_LEN);
+  const kemPub = crypto.createPublicKey({ key: pkM, format: 'raw-public', asymmetricKeyType: 'ml-kem-1024' });
+  const { sharedKey: ssM, ciphertext: ctM } = crypto.encapsulate(kemPub);
+  const ctE = p384PubBytes(ephemeral);
+  const ssE = crypto.diffieHellman({ privateKey: ephemeral, publicKey: p384Public(pkE) });
+  return { ciphertext: Buffer.concat([ctM, ctE]), sharedSecret: highCombiner(ssM, ssE, ctE, pkE), ssM, ssE };
+}
+export function highKemDecaps(secret, ciphertext) {
+  if (ciphertext.length !== SIZES[SUITE_HIGH].kemCt) throw new PQSError('bad high kem ciphertext');
+  const { skM, skE, pkE } = highKemExpand(secret);
+  const ctM = ciphertext.subarray(0, MLKEM1024_CT_LEN);
+  const ctE = ciphertext.subarray(MLKEM1024_CT_LEN);
+  const ssM = crypto.decapsulate(skM, ctM);
+  const ssE = crypto.diffieHellman({ privateKey: skE, publicKey: p384Public(ctE) });
+  return { sharedSecret: highCombiner(ssM, ssE, ctE, pkE), ssM, ssE };
+}
+
+// ---------- PQS-CNSA KEM: ML-KEM-1024 (§7.1) ----------
+export function cnsaKemExpand(secret) {
+  if (secret.length !== 64) throw new PQSError('bad cnsa seal secret');
+  const skM = crypto.createPrivateKey({ key: secret, format: 'raw-seed', asymmetricKeyType: 'ml-kem-1024' });
+  return { skM, publicKey: crypto.createPublicKey(skM).export({ format: 'raw-public' }) };
+}
+export function cnsaKemEncaps(publicKey) {
+  if (publicKey.length !== MLKEM1024_PK_LEN) throw new PQSError('bad cnsa public key');
+  const kemPub = crypto.createPublicKey({ key: publicKey, format: 'raw-public', asymmetricKeyType: 'ml-kem-1024' });
+  const { sharedKey, ciphertext } = crypto.encapsulate(kemPub);
+  return { ciphertext, sharedSecret: sharedKey };
+}
+export function cnsaKemDecaps(secret, ciphertext) {
+  if (ciphertext.length !== MLKEM1024_CT_LEN) throw new PQSError('bad cnsa kem ciphertext');
+  return { sharedSecret: crypto.decapsulate(cnsaKemExpand(secret).skM, ciphertext) };
+}
+
+// ---------- suite-generic seal / open ----------
+export function sealPublicOf(suite, secret) {
+  if (suite === SUITE_DEFAULT) return xwingExpand(secret).publicKey;
+  if (suite === SUITE_HIGH) return highKemExpand(secret).publicKey;
+  if (suite === SUITE_CNSA) return cnsaKemExpand(secret).publicKey;
+  throw new PQSError('unsupported suite');
+}
+export function sealKeysFor(suite, sharedSecret, header) {
+  if (suite === SUITE_DEFAULT) return sealKeys(sharedSecret, header);
+  const th = sha384(header);
+  return {
+    th,
+    dek: hkdf384(sharedSecret, HKDF_SALT_SEAL, Buffer.concat([INFO_DEK, th]), 32),
+    commitment: hkdf384(sharedSecret, HKDF_SALT_SEAL, Buffer.concat([INFO_COMMIT, th]), 32),
+  };
+}
+function kemEncaps(suite, publicKey) {
+  if (suite === SUITE_DEFAULT) return xwingEncaps(publicKey);
+  if (suite === SUITE_HIGH) return highKemEncaps(publicKey);
+  return cnsaKemEncaps(publicKey);
+}
+function kemDecaps(suite, secret, ct) {
+  if (suite === SUITE_DEFAULT) return xwingDecaps(secret, ct);
+  if (suite === SUITE_HIGH) return highKemDecaps(secret, ct);
+  return cnsaKemDecaps(secret, ct);
+}
+
+// key: { suite (id), kid, publicKey, seed (= secret) }; hooks as seal() above. TEST ONLY.
+export function sealSuite(key, plaintext, hooks = {}) {
+  const enc = hooks.encapsulation ?? kemEncaps(key.suite, key.publicKey);
+  const nonce = hooks.nonce ?? crypto.randomBytes(NONCE_LEN);
+  const header = Buffer.concat([MAGIC_SEAL, Buffer.from([VERSION]), u16(key.suite), key.kid, enc.ciphertext, nonce]);
+  const { dek, commitment } = sealKeysFor(key.suite, enc.sharedSecret, header);
+  const c = crypto.createCipheriv('aes-256-gcm', dek, nonce);
+  c.setAAD(header);
+  const body = Buffer.concat([c.update(plaintext), c.final(), c.getAuthTag()]);
+  return { envelope: Buffer.concat([header, body, commitment]), dek, commitment, header };
+}
+
+export function parseSealSuite(envelope) {
+  if (envelope.length < 7) throw new PQSError('truncated');
+  if (!envelope.subarray(0, 4).equals(MAGIC_SEAL)) throw new PQSError('bad magic');
+  if (envelope[4] !== VERSION) throw new PQSError('unsupported version');
+  const suite = envelope.readUInt16BE(5);
+  if (!SIZES[suite]) throw new PQSError('unsupported suite');
+  if (envelope.length < sealMinLen(suite)) throw new PQSError('truncated');
+  let o = 7;
+  const k = envelope.subarray(o, (o += KID_LEN));
+  const kemCt = envelope.subarray(o, (o += SIZES[suite].kemCt));
+  const nonce = envelope.subarray(o, (o += NONCE_LEN));
+  return { suite, kid: k, kemCt, nonce, header: envelope.subarray(0, o), body: envelope.subarray(o, envelope.length - COMMIT_LEN), commitment: envelope.subarray(envelope.length - COMMIT_LEN) };
+}
+
+// keyset: array of { kid, seed, purpose, suite }
+export function openSuite(keyset, envelope) {
+  const p = parseSealSuite(envelope);
+  const key = keyset.find((k) => k.purpose === 'seal' && k.kid.equals(p.kid));
+  if (!key) throw new PQSError('unknown key');
+  if (key.suite !== p.suite) throw new PQSError('key suite mismatch');
+  const { sharedSecret } = kemDecaps(p.suite, key.seed, p.kemCt);
+  const { dek, commitment } = sealKeysFor(p.suite, sharedSecret, p.header);
+  if (!crypto.timingSafeEqual(commitment, p.commitment)) throw new PQSError('bad commitment');
+  const d = crypto.createDecipheriv('aes-256-gcm', dek, p.nonce);
+  d.setAAD(p.header);
+  d.setAuthTag(p.body.subarray(p.body.length - TAG_LEN));
+  try {
+    return Buffer.concat([d.update(p.body.subarray(0, p.body.length - TAG_LEN)), d.final()]);
+  } catch {
+    throw new PQSError('aead failure');
+  }
+}
+
+// ---------- PQS-HIGH sign: composite ML-DSA-87 + ECDSA-P384-SHA512 (§6.3) ----------
+export function composite87Expand(secret) {
+  if (secret.length !== SIZES[SUITE_HIGH].signSecret) throw new PQSError('bad high sign secret');
+  const skD = crypto.createPrivateKey({ key: secret.subarray(0, 32), format: 'raw-seed', asymmetricKeyType: 'ml-dsa-87' });
+  const skE = p384Private(secret.subarray(32));
+  const pkD = crypto.createPublicKey(skD).export({ format: 'raw-public' });
+  return { skD, skE, publicKey: Buffer.concat([pkD, p384PubBytes(skE)]) };
+}
+export function composite87Message(ctx, message) {
+  if (ctx.length > 255) throw new PQSError('ctx too long');
+  return Buffer.concat([COMPOSITE_PREFIX, COMPOSITE87_LABEL, Buffer.from([ctx.length]), ctx, sha512(message)]);
+}
+export function cnsaSignExpand(secret) {
+  if (secret.length !== 32) throw new PQSError('bad cnsa sign secret');
+  const sk = crypto.createPrivateKey({ key: secret, format: 'raw-seed', asymmetricKeyType: 'ml-dsa-87' });
+  return { sk, publicKey: crypto.createPublicKey(sk).export({ format: 'raw-public' }) };
+}
+export function signPublicOf(suite, secret) {
+  if (suite === SUITE_DEFAULT) return compositeExpand(secret).publicKey;
+  if (suite === SUITE_HIGH) return composite87Expand(secret).publicKey;
+  if (suite === SUITE_CNSA) return cnsaSignExpand(secret).publicKey;
+  throw new PQSError('unsupported suite');
+}
+
+export function signSuite(key, message) {
+  if (key.suite === SUITE_DEFAULT) return sign(key, message);
+  const header = Buffer.concat([MAGIC_SIG, Buffer.from([VERSION]), u16(key.suite), key.kid]);
+  if (key.suite === SUITE_HIGH) {
+    const { skD, skE } = composite87Expand(key.seed);
+    const mp = composite87Message(header, message);
+    const sigD = crypto.sign(null, mp, { key: skD, context: COMPOSITE87_LABEL });
+    const sigE = crypto.sign('sha512', mp, { key: skE, dsaEncoding: 'ieee-p1363' });
+    return Buffer.concat([header, sigD, sigE]);
+  }
+  const { sk } = cnsaSignExpand(key.seed);
+  return Buffer.concat([header, crypto.sign(null, message, { key: sk, context: header })]);
+}
+
+export function verifySuite(keyset, message, signature) {
+  if (signature.length < SIG_HEADER_LEN) throw new PQSError('bad signature length');
+  if (!signature.subarray(0, 4).equals(MAGIC_SIG)) throw new PQSError('bad magic');
+  if (signature[4] !== VERSION) throw new PQSError('unsupported version');
+  const suite = signature.readUInt16BE(5);
+  if (!SIZES[suite]) throw new PQSError('unsupported suite');
+  if (signature.length !== sigLen(suite)) throw new PQSError('bad signature length');
+  const header = signature.subarray(0, SIG_HEADER_LEN);
+  const key = keyset.find((x) => x.purpose === 'sign' && x.kid.equals(header.subarray(7)));
+  if (!key) throw new PQSError('unknown key');
+  if (key.suite !== suite) throw new PQSError('key suite mismatch');
+  if (suite === SUITE_DEFAULT) return verify(keyset, message, signature);
+  const body = signature.subarray(SIG_HEADER_LEN);
+  if (suite === SUITE_HIGH) {
+    const pkD = crypto.createPublicKey({ key: key.publicKey.subarray(0, MLDSA87_PK_LEN), format: 'raw-public', asymmetricKeyType: 'ml-dsa-87' });
+    const pkE = p384Public(key.publicKey.subarray(MLDSA87_PK_LEN));
+    const mp = composite87Message(header, message);
+    const okD = crypto.verify(null, mp, { key: pkD, context: COMPOSITE87_LABEL }, body.subarray(0, MLDSA87_SIG_LEN));
+    const okE = crypto.verify('sha512', mp, { key: pkE, dsaEncoding: 'ieee-p1363' }, body.subarray(MLDSA87_SIG_LEN));
+    if (!(okD && okE)) throw new PQSError('bad signature');
+    return true;
+  }
+  const pk = crypto.createPublicKey({ key: key.publicKey, format: 'raw-public', asymmetricKeyType: 'ml-dsa-87' });
+  if (!crypto.verify(null, message, { key: pk, context: header }, body)) throw new PQSError('bad signature');
+  return true;
+}

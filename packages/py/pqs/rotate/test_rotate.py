@@ -28,6 +28,17 @@ class RotateTest(unittest.TestCase):
         with self.assertRaises(KeysetError):
             rotate.new_data_key(self.ks, 9)
 
+    def test_records_need_default_primary(self) -> None:
+        rec, _, _ = rotate.new_data_key(self.ks, rotate.KIND_BATCH)
+        ks = keyset.add(self.ks, suite="PQS-HIGH")
+        ks = keyset.promote(ks, ks.keys[-1].kid)
+        with self.assertRaises(KeysetError):
+            rotate.new_data_key(ks, rotate.KIND_BATCH)
+        with self.assertRaises(KeysetError):
+            rotate.rewrap(rec, ks)
+        # Records under the old PQS-DEFAULT key still open.
+        rotate.open_data_key(rec, ks, rotate.KIND_BATCH)
+
     def test_rewrap(self) -> None:
         old = self.ks.primary.kid
         rec, dk, rid = rotate.new_data_key(self.ks, rotate.KIND_STREAM)

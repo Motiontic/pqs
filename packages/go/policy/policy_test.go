@@ -51,10 +51,21 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
+// PQS-HIGH and PQS-CNSA are implemented since v0.1 (spec/suites.md sections 6-7).
+func TestSuites(t *testing.T) {
+	for _, name := range []string{"PQS-DEFAULT", "PQS-HIGH", "PQS-CNSA"} {
+		p, err := Load([]byte("suite: " + name + "\n"))
+		if err != nil || p.Suite != name {
+			t.Errorf("%s: %v %+v", name, err, p)
+		}
+	}
+}
+
 func TestRejects(t *testing.T) {
 	for _, src := range []string{
-		"suite: PQS-HIGH",
 		"suite: PQS-LEGACY",
+		"suite: pqs-high",
+		"suite: PQS-UNKNOWN",
 		"suite: pqs-default",
 		"fips: yes",
 		"fips: 1",

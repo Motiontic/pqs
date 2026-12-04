@@ -133,7 +133,10 @@ func TestLoadRejects(t *testing.T) {
 		"purpose relabel":   edit(t, good, func(m map[string]any) { m["purpose"] = "token" }),
 		"no keys":           edit(t, good, func(m map[string]any) { m["keys"] = []any{} }),
 		"legacy suite":      edit(t, good, func(m map[string]any) { key0(m)["suite"] = "PQS-LEGACY" }),
-		"unknown suite":     edit(t, good, func(m map[string]any) { key0(m)["suite"] = "PQS-HIGH" }),
+		"unknown suite":     edit(t, good, func(m map[string]any) { key0(m)["suite"] = "PQS-ULTRA" }),
+		"lowercase suite":   edit(t, good, func(m map[string]any) { key0(m)["suite"] = "pqs-default" }),
+		"default as high":   edit(t, good, func(m map[string]any) { key0(m)["suite"] = "PQS-HIGH" }),
+		"default as cnsa":   edit(t, good, func(m map[string]any) { key0(m)["suite"] = "PQS-CNSA" }),
 		"unknown status":    edit(t, good, func(m map[string]any) { key0(m)["status"] = "destroyed" }),
 		"zero primaries":    edit(t, good, func(m map[string]any) { key0(m)["status"] = "active" }),
 		"two primaries": edit(t, good, func(m map[string]any) {
@@ -173,5 +176,95 @@ func TestLoadRejects(t *testing.T) {
 				t.Fatalf("want ErrKeyset, got %v", err)
 			}
 		})
+	}
+}
+
+// Every (purpose, suite) pair this SDK implements: create, marshal, load, public load.
+func TestSuitesCreateLoad(t *testing.T) {
+	for _, p := range []Purpose{Seal, Sign} {
+		for _, s := range []Suite{SuiteDefault, SuiteHigh, SuiteCNSA} {
+			t.Run(string(p)+"/"+s.String(), func(t *testing.T) {
+				ks, err := Create(p, WithSuite(s))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if ks.Primary().Suite != s {
+					t.Fatalf("suite %s, want %s", ks.Primary().Suite, s)
+				}
+				b := mustMarshal(t, ks)
+				if !bytes.Contains(b, []byte(`"suite": "`+s.String()+`"`)) {
+					t.Fatal("suite not written")
+				}
+				ks2, err := Load(b)
+				if err != nil || !bytes.Equal(mustMarshal(t, ks2), b) {
+					t.Fatalf("load: %v", err)
+				}
+				pks, err := Load(mustMarshal(t, Public(ks)))
+				if err != nil || pks.Primary().Suite != s || pks.Primary().KidHex() != ks.Primary().KidHex() {
+					t.Fatalf("public load: %v", err)
+				}
+				// The kid includes the suite id: relabelling the key's suite is rejected.
+				for _, other := range []Suite{SuiteDefault, SuiteHigh, SuiteCNSA} {
+					if other == s {
+						continue
+					}
+					relabel := edit(t, b, func(m map[string]any) { key0(m)["suite"] = other.String() })
+					if _, err := Load(relabel); !errors.Is(err, pqs.ErrKeyset) {
+						t.Errorf("relabelled %s -> %s accepted: %v", s, other, err)
+					}
+				}
+			})
+		}
+	}
+}
+
+// Token keysets exist only for PQS-DEFAULT in v0.1.
+func TestTokenSuites(t *testing.T) {
+	for _, s := range []Suite{SuiteHigh, SuiteCNSA, Suite(0x00FF)} {
+		if _, err := Create(Token, WithSuite(s)); !errors.Is(err, pqs.ErrKeyset) {
+			t.Errorf("token %s: want ErrKeyset, got %v", s, err)
+		}
+	}
+	ks := mustCreate(t, Token)
+	if _, err := Add(ks, WithSuite(SuiteHigh)); !errors.Is(err, pqs.ErrKeyset) || len(ks.Keys) != 1 {
+		t.Fatalf("token add PQS-HIGH: want ErrKeyset, got %v", err)
+	}
+	for _, name := range []string{"PQS-HIGH", "PQS-CNSA", "PQS-DEFAULT"} {
+		if _, err := ParseSuite(name); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+	for _, name := range []string{"PQS-LEGACY", "", "pqs-high"} {
+		if _, err := ParseSuite(name); !errors.Is(err, pqs.ErrKeyset) {
+			t.Errorf("%q accepted", name)
+		}
+	}
+}
+
+// A keyset may mix suites: add a PQS-HIGH key to a PQS-DEFAULT keyset, promote it, keep the old
+// key. The file round-trips with a suite per key.
+func TestMixedSuites(t *testing.T) {
+	ks := mustCreate(t, Seal)
+	old := ks.Primary().KidHex()
+	kid, err := Add(ks, WithSuite(SuiteHigh))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cnsa, err := Add(ks, WithSuite(SuiteCNSA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Promote(ks, kid); err != nil {
+		t.Fatal(err)
+	}
+	ks2, err := Load(mustMarshal(t, ks))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ks2.Primary().Suite != SuiteHigh || ks2.FindHex(old).Suite != SuiteDefault || ks2.FindHex(cnsa).Suite != SuiteCNSA {
+		t.Fatal("per-key suites lost on reload")
+	}
+	if _, err := Add(ks, WithSuite(Suite(0x00FF))); !errors.Is(err, pqs.ErrKeyset) {
+		t.Fatalf("PQS-LEGACY add: want ErrKeyset, got %v", err)
 	}
 }

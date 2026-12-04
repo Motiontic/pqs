@@ -1,7 +1,7 @@
 // Package policy loads pqs.policy.yaml, the one file that picks a suite and the app-wide crypto
 // switches. v0 reads a strict, flat subset of YAML (no third-party parser):
 //
-//	suite: PQS-DEFAULT       # the only suite v0 implements (PQS-HIGH / PQS-CNSA are reserved)
+//	suite: PQS-DEFAULT       # PQS-DEFAULT | PQS-HIGH | PQS-CNSA (spec/suites.md)
 //	fips: false              # true = only a FIPS 140-3 validated engine may run
 //	legacy: verify-only      # verify-only | deny: may PQS-LEGACY keys read old data?
 //	rotate_every: 90d        # optional rotation reminder: <n>d, <n>h, <n>m or <n>s
@@ -32,7 +32,7 @@ const (
 
 // Policy is a loaded policy.
 type Policy struct {
-	Suite       string        // always "PQS-DEFAULT" in v0
+	Suite       string        // "PQS-DEFAULT", "PQS-HIGH" or "PQS-CNSA"
 	FIPS        bool          // only a FIPS 140-3 validated engine may run
 	Legacy      string        // LegacyVerifyOnly or LegacyDeny
 	RotateEvery time.Duration // 0 = not set
@@ -79,8 +79,8 @@ func Load(data []byte) (*Policy, error) {
 		seen[key] = true
 		switch key {
 		case "suite":
-			if val != "PQS-DEFAULT" {
-				return nil, errf(n, "suite %q is not supported in v0", val)
+			if val != "PQS-DEFAULT" && val != "PQS-HIGH" && val != "PQS-CNSA" {
+				return nil, errf(n, "suite %q is not supported (want PQS-DEFAULT, PQS-HIGH or PQS-CNSA)", val)
 			}
 			p.Suite = val
 		case "fips":

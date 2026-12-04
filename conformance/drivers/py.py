@@ -24,8 +24,9 @@ def write_secret(path: str, text: str) -> None:
 
 def produce(job: dict) -> None:
     ks = job["keysets"]
-    seal_ks = keyset.create("seal")
-    sign_ks = keyset.create("sign")
+    suite = job.get("suite", "PQS-DEFAULT")  # PQS-DEFAULT | PQS-HIGH | PQS-CNSA; absent = PQS-DEFAULT
+    seal_ks = keyset.create("seal", suite=suite)
+    sign_ks = keyset.create("sign", suite=suite)
     write_secret(ks["seal_private"], keyset.dump(seal_ks))
     Path(ks["seal_public"]).write_text(keyset.dump(keyset.public(seal_ks)), encoding="utf-8")
     write_secret(ks["sign_private"], keyset.dump(sign_ks))

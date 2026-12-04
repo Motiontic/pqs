@@ -14,13 +14,10 @@ import (
 	pqs "github.com/Motiontic/pqs/packages/go"
 )
 
-// Suite ids (spec/suites.md).
+// Keyset constants (spec/keyset.md).
 const (
-	SuiteDefault     uint16 = 0x0001
-	SuiteLegacy      uint16 = 0x00FF
-	SuiteDefaultName        = "PQS-DEFAULT"
-	KidLen                  = 8
-	KeysetFormat            = 0
+	KidLen       = 8
+	KeysetFormat = 0
 )
 
 // Purpose is a keyset purpose (spec/keyset.md section 1).
@@ -61,7 +58,7 @@ func (s Status) valid() bool {
 }
 
 // Kid computes SHA-256("PQS1 kid" || u16(suite) || u8(purpose code) || public key)[0:8].
-func Kid(suite uint16, purpose Purpose, public []byte) [KidLen]byte {
+func Kid(suite Suite, purpose Purpose, public []byte) [KidLen]byte {
 	h := sha256.New()
 	h.Write([]byte("PQS1 kid"))
 	h.Write([]byte{byte(suite >> 8), byte(suite), purpose.Code()})
@@ -71,19 +68,42 @@ func Kid(suite uint16, purpose Purpose, public []byte) [KidLen]byte {
 	return k
 }
 
+// KEMPublic is a seal public key of any suite.
+type KEMPublic interface {
+	Encaps() (ct, ss []byte, err error)
+	Bytes() []byte
+}
+
+// KEMPrivate is a seal secret key of any suite.
+type KEMPrivate interface {
+	Decaps(ct []byte) ([]byte, error)
+}
+
+// SignerPublic is a sign public key of any suite; ctx is the 15-byte PQSG header.
+type SignerPublic interface {
+	Verify(ctx, msg, sig []byte) bool
+	Bytes() []byte
+}
+
+// SignerPrivate is a sign secret key of any suite.
+type SignerPrivate interface {
+	Sign(ctx, msg []byte) ([]byte, error)
+}
+
 // Key is one key of a keyset. Material is parsed when the key is created or loaded, so a Key in a
-// Keyset is always valid.
+// Keyset is always valid. Suite is per key: one keyset may mix suites (spec/keyset.md section 4).
 type Key struct {
 	Kid     [KidLen]byte
+	Suite   Suite
 	Status  Status
 	Created time.Time
 	public  []byte
 	secret  []byte // nil in a public keyset
 
-	SealPub  *XWingPublic
-	SealPriv *XWingPrivate
-	SignPub  *CompositePublic
-	SignPriv *CompositePrivate
+	SealPub  KEMPublic
+	SealPriv KEMPrivate
+	SignPub  SignerPublic
+	SignPriv SignerPrivate
 	TokPub   *mldsa.PublicKey
 	TokPriv  *mldsa.PrivateKey
 }
@@ -108,82 +128,176 @@ func errf(format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{pqs.ErrKeyset}, a...)...)
 }
 
-func secretLen(p Purpose) int {
+// suiteFor checks that suite s is implemented for purpose p. Token keys exist only for
+// PQS-DEFAULT in v0.1 (spec/suites.md).
+func suiteFor(p Purpose, s Suite) error {
+	if p.Code() == 0 {
+		return errf("unknown purpose %q", p)
+	}
+	if !s.Known() {
+		return errf("unsupported suite %s", s)
+	}
+	if p == PurposeToken && !suites[s].token {
+		return errf("%s has no token keys in v0.1", s)
+	}
+	return nil
+}
+
+func secretLen(p Purpose, s Suite) int {
 	switch p {
 	case PurposeSeal:
-		return XWingSeedLen
+		return suites[s].sealSecret
 	case PurposeSign:
-		return CompositeSeedLen
+		return suites[s].signSecret
 	case PurposeToken:
 		return TokenSeedLen
 	}
 	return 0
 }
 
-// KeyFromSecret builds a key of the given purpose from its secret seed.
+// KeyFromSecret builds a PQS-DEFAULT key of the given purpose from its secret.
 func KeyFromSecret(p Purpose, secret []byte, status Status, created time.Time) (*Key, error) {
-	if len(secret) != secretLen(p) || secretLen(p) == 0 {
-		return nil, errf("bad secret for purpose %q", p)
+	return KeyFromSecretSuite(p, SuiteDefault, secret, status, created)
+}
+
+// KeyFromSecretSuite builds a key of the given purpose and suite from its secret
+// (spec/suites.md section 8 sizes).
+func KeyFromSecretSuite(p Purpose, s Suite, secret []byte, status Status, created time.Time) (*Key, error) {
+	if err := suiteFor(p, s); err != nil {
+		return nil, err
 	}
-	k := &Key{Status: status, Created: created, secret: append([]byte(nil), secret...)}
-	switch p {
-	case PurposeSeal:
+	if len(secret) != secretLen(p, s) {
+		return nil, errf("bad secret for purpose %q suite %s", p, s)
+	}
+	k := &Key{Suite: s, Status: status, Created: created, secret: append([]byte(nil), secret...)}
+	switch {
+	case p == PurposeSeal && s == SuiteDefault:
 		x, err := XWingFromSeed(secret)
 		if err != nil {
 			return nil, errf("bad seal secret")
 		}
 		k.SealPriv, k.SealPub, k.public = x, x.Public(), x.Public().Bytes()
-	case PurposeSign:
+	case p == PurposeSeal && s == SuiteHigh:
+		x, err := HighKEMFromSecret(secret)
+		if err != nil {
+			return nil, errf("bad seal secret")
+		}
+		k.SealPriv, k.SealPub, k.public = x, x.pub, x.pub.Bytes()
+	case p == PurposeSeal && s == SuiteCNSA:
+		x, err := CNSAKEMFromSecret(secret)
+		if err != nil {
+			return nil, errf("bad seal secret")
+		}
+		k.SealPriv, k.SealPub, k.public = x, x.pub, x.pub.Bytes()
+	case p == PurposeSign && s == SuiteDefault:
 		c, err := CompositeFromSeed(secret)
 		if err != nil {
 			return nil, errf("bad sign secret")
 		}
 		k.SignPriv, k.SignPub, k.public = c, c.Public(), c.Public().Bytes()
-	case PurposeToken:
+	case p == PurposeSign && s == SuiteHigh:
+		c, err := Composite87FromSecret(secret)
+		if err != nil {
+			return nil, errf("bad sign secret")
+		}
+		k.SignPriv, k.SignPub, k.public = c, c.Public(), c.Public().Bytes()
+	case p == PurposeSign && s == SuiteCNSA:
+		c, err := MLDSA87FromSeed(secret)
+		if err != nil {
+			return nil, errf("bad sign secret")
+		}
+		k.SignPriv, k.SignPub, k.public = c, c.Public(), c.Public().Bytes()
+	case p == PurposeToken:
 		sk, pub, err := TokenFromSeed(secret)
 		if err != nil {
 			return nil, errf("bad token secret")
 		}
 		k.TokPriv, k.TokPub, k.public = sk, sk.PublicKey(), pub
+	default:
+		return nil, errf("unsupported suite %s for purpose %q", s, p)
 	}
-	k.Kid = Kid(SuiteDefault, p, k.public)
+	k.Kid = Kid(s, p, k.public)
 	return k, nil
 }
 
-// KeyFromPublic builds a public-only key of the given purpose.
+// KeyFromPublic builds a public-only PQS-DEFAULT key of the given purpose.
 func KeyFromPublic(p Purpose, public []byte, status Status, created time.Time) (*Key, error) {
-	k := &Key{Status: status, Created: created, public: append([]byte(nil), public...)}
+	return KeyFromPublicSuite(p, SuiteDefault, public, status, created)
+}
+
+// KeyFromPublicSuite builds a public-only key of the given purpose and suite.
+func KeyFromPublicSuite(p Purpose, s Suite, public []byte, status Status, created time.Time) (*Key, error) {
+	if err := suiteFor(p, s); err != nil {
+		return nil, err
+	}
+	k := &Key{Suite: s, Status: status, Created: created, public: append([]byte(nil), public...)}
 	var err error
-	switch p {
-	case PurposeSeal:
-		k.SealPub, err = ParseXWingPublic(public)
-	case PurposeSign:
-		k.SignPub, err = ParseCompositePublic(public)
-	case PurposeToken:
+	switch {
+	case p == PurposeSeal && s == SuiteDefault:
+		var x *XWingPublic
+		if x, err = ParseXWingPublic(public); err == nil {
+			k.SealPub = x
+		}
+	case p == PurposeSeal && s == SuiteHigh:
+		var x *HighKEMPublic
+		if x, err = ParseHighKEMPublic(public); err == nil {
+			k.SealPub = x
+		}
+	case p == PurposeSeal && s == SuiteCNSA:
+		var x *CNSAKEMPublic
+		if x, err = ParseCNSAKEMPublic(public); err == nil {
+			k.SealPub = x
+		}
+	case p == PurposeSign && s == SuiteDefault:
+		var c *CompositePublic
+		if c, err = ParseCompositePublic(public); err == nil {
+			k.SignPub = c
+		}
+	case p == PurposeSign && s == SuiteHigh:
+		var c *Composite87Public
+		if c, err = ParseComposite87Public(public); err == nil {
+			k.SignPub = c
+		}
+	case p == PurposeSign && s == SuiteCNSA:
+		var c *MLDSA87Public
+		if c, err = ParseMLDSA87Public(public); err == nil {
+			k.SignPub = c
+		}
+	case p == PurposeToken:
 		k.TokPub, err = ParseTokenPublic(public)
 	default:
-		return nil, errf("unknown purpose %q", p)
+		return nil, errf("unsupported suite %s for purpose %q", s, p)
 	}
 	if err != nil {
 		return nil, errf("bad public key")
 	}
-	k.Kid = Kid(SuiteDefault, p, k.public)
+	k.Kid = Kid(s, p, k.public)
 	return k, nil
 }
 
-func newKey(p Purpose, status Status) (*Key, error) {
-	n := secretLen(p)
-	if n == 0 {
-		return nil, errf("unknown purpose %q", p)
+func newKey(p Purpose, s Suite, status Status) (*Key, error) {
+	if err := suiteFor(p, s); err != nil {
+		return nil, err
 	}
-	secret := make([]byte, n)
-	rand.Read(secret)
-	return KeyFromSecret(p, secret, status, time.Now().UTC().Truncate(time.Second))
+	for range 8 {
+		secret := make([]byte, secretLen(p, s))
+		rand.Read(secret)
+		k, err := KeyFromSecretSuite(p, s, secret, status, time.Now().UTC().Truncate(time.Second))
+		clear(secret)
+		// A random 48-byte P-384 scalar is >= n with probability about 2^-190; draw again.
+		if err == nil || s != SuiteHigh {
+			return k, err
+		}
+	}
+	return nil, errf("could not draw a key")
 }
 
 // Create returns a new private keyset of the given purpose with one primary PQS-DEFAULT key.
-func Create(p Purpose) (*Keyset, error) {
-	k, err := newKey(p, StatusPrimary)
+func Create(p Purpose) (*Keyset, error) { return CreateSuite(p, SuiteDefault) }
+
+// CreateSuite returns a new private keyset of the given purpose with one primary key of suite s.
+func CreateSuite(p Purpose, s Suite) (*Keyset, error) {
+	k, err := newKey(p, s, StatusPrimary)
 	if err != nil {
 		return nil, err
 	}
@@ -238,12 +352,15 @@ func (ks *Keyset) IsPrivate() bool {
 	return true
 }
 
-// Add appends a new active key and returns it. Only private keysets can grow.
-func (ks *Keyset) Add() (*Key, error) {
+// Add appends a new active PQS-DEFAULT key and returns it. Only private keysets can grow.
+func (ks *Keyset) Add() (*Key, error) { return ks.AddSuite(SuiteDefault) }
+
+// AddSuite appends a new active key of suite s and returns it. Only private keysets can grow.
+func (ks *Keyset) AddSuite(s Suite) (*Key, error) {
 	if !ks.IsPrivate() {
 		return nil, errf("add needs a private keyset")
 	}
-	k, err := newKey(ks.Purpose, StatusActive)
+	k, err := newKey(ks.Purpose, s, StatusActive)
 	if err != nil {
 		return nil, err
 	}
@@ -321,7 +438,7 @@ func (ks *Keyset) Marshal() ([]byte, error) {
 	f := fileKeyset{Format: new(int), Purpose: string(ks.Purpose)}
 	for _, k := range ks.Keys {
 		fk := fileKey{
-			Kid: k.KidHex(), Suite: SuiteDefaultName, Status: string(k.Status),
+			Kid: k.KidHex(), Suite: k.Suite.String(), Status: string(k.Status),
 			Created: k.Created.UTC().Format(time.RFC3339), Public: B64(k.public),
 		}
 		if k.secret != nil {
@@ -373,7 +490,7 @@ func (ks *Keyset) validate() error {
 
 // Load parses and fully validates a keyset file: it recomputes public from secret and kid from
 // public, and rejects any mismatch, unknown fields, duplicate kids, zero or several primaries,
-// and any suite other than PQS-DEFAULT.
+// and any suite other than PQS-DEFAULT, PQS-HIGH or PQS-CNSA (token keys: PQS-DEFAULT only).
 func Load(data []byte) (*Keyset, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -393,8 +510,12 @@ func Load(data []byte) (*Keyset, error) {
 	}
 	ks := &Keyset{Purpose: p}
 	for i, fk := range f.Keys {
-		if fk.Suite != SuiteDefaultName {
+		suite, ok := ParseSuite(fk.Suite)
+		if !ok {
 			return nil, errf("key %d: unsupported suite %q", i, fk.Suite)
+		}
+		if err := suiteFor(p, suite); err != nil {
+			return nil, errf("key %d: %v", i, err)
 		}
 		st := Status(fk.Status)
 		if !st.valid() {
@@ -414,13 +535,13 @@ func Load(data []byte) (*Keyset, error) {
 			if err != nil {
 				return nil, errf("key %d: bad secret encoding", i)
 			}
-			if k, err = KeyFromSecret(p, sec, st, created); err != nil {
+			if k, err = KeyFromSecretSuite(p, suite, sec, st, created); err != nil {
 				return nil, errf("key %d: bad secret", i)
 			}
 			if !bytes.Equal(k.public, pub) {
 				return nil, errf("key %d: public does not match secret", i)
 			}
-		} else if k, err = KeyFromPublic(p, pub, st, created); err != nil {
+		} else if k, err = KeyFromPublicSuite(p, suite, pub, st, created); err != nil {
 			return nil, errf("key %d: bad public key", i)
 		}
 		if k.KidHex() != fk.Kid {

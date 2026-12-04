@@ -57,3 +57,46 @@ export const MAGIC_SIG = Buffer.from('PQSG', 'ascii');
 export const SIG_HEADER_LEN = 4 + 1 + 2 + KID_LEN; // 15
 export const SIG_LEN = SIG_HEADER_LEN + MLDSA65_SIG_LEN + ED25519_SIG_LEN; // 3388
 export const SIG_TEXT_PREFIX = 'pqsg.';
+
+// ---------------------------------------------------------------------------------------------
+// v0.1: PQS-HIGH and PQS-CNSA (spec/suites.md §6-§8)
+export const SUITE_HIGH = 0x0002;
+export const SUITE_CNSA = 0x0003;
+export type SuiteName = 'PQS-DEFAULT' | 'PQS-HIGH' | 'PQS-CNSA';
+export const SUITE_IDS: Readonly<Record<SuiteName, number>> = Object.freeze({ 'PQS-DEFAULT': SUITE_DEFAULT, 'PQS-HIGH': SUITE_HIGH, 'PQS-CNSA': SUITE_CNSA });
+export const SUITE_BY_ID: ReadonlyMap<number, SuiteName> = new Map([[SUITE_DEFAULT, 'PQS-DEFAULT'], [SUITE_HIGH, 'PQS-HIGH'], [SUITE_CNSA, 'PQS-CNSA']]);
+export const isSuiteName = (s: unknown): s is SuiteName => s === 'PQS-DEFAULT' || s === 'PQS-HIGH' || s === 'PQS-CNSA';
+
+export const P384_SK_LEN = 48;
+export const P384_PK_LEN = 97;
+export const P384_SIG_LEN = 96;
+export const MLKEM1024_PK_LEN = 1568;
+export const MLKEM1024_CT_LEN = 1568;
+export const MLKEM_SEED_LEN = 64;
+export const MLDSA87_PK_LEN = 2592;
+export const MLDSA87_SIG_LEN = 4627;
+
+export interface SuiteSizes {
+  secret: Readonly<Partial<Record<Purpose, number>>>;
+  public: Readonly<Partial<Record<Purpose, number>>>;
+  kemCt: number;
+  sigBody: number;
+}
+export const SIZES: Readonly<Record<SuiteName, SuiteSizes>> = Object.freeze({
+  'PQS-DEFAULT': { secret: SECRET_LEN, public: PUBLIC_LEN, kemCt: XWING_CT_LEN, sigBody: MLDSA65_SIG_LEN + ED25519_SIG_LEN },
+  'PQS-HIGH': {
+    secret: { seal: MLKEM_SEED_LEN + P384_SK_LEN, sign: 32 + P384_SK_LEN },
+    public: { seal: MLKEM1024_PK_LEN + P384_PK_LEN, sign: MLDSA87_PK_LEN + P384_PK_LEN },
+    kemCt: MLKEM1024_CT_LEN + P384_PK_LEN,
+    sigBody: MLDSA87_SIG_LEN + P384_SIG_LEN,
+  },
+  'PQS-CNSA': {
+    secret: { seal: MLKEM_SEED_LEN, sign: 32 },
+    public: { seal: MLKEM1024_PK_LEN, sign: MLDSA87_PK_LEN },
+    kemCt: MLKEM1024_CT_LEN,
+    sigBody: MLDSA87_SIG_LEN,
+  },
+});
+export const sealHeaderLen = (s: SuiteName): number => 4 + 1 + 2 + KID_LEN + SIZES[s].kemCt + NONCE_LEN;
+export const sealMinLen = (s: SuiteName): number => sealHeaderLen(s) + TAG_LEN + COMMIT_LEN;
+export const sigLen = (s: SuiteName): number => SIG_HEADER_LEN + SIZES[s].sigBody;

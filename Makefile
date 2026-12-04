@@ -1,8 +1,8 @@
 # PQS. `make ci` is the Witness build step for the harness service (witness/pqs.config.json).
 # Each step skips languages whose toolchain is missing; see scripts/ci/.
-.PHONY: ci toolchain lint unit vectors conformance build clean
+.PHONY: ci toolchain lint unit vectors conformance timing fuzz build clean release-dry-run
 
-ci: toolchain lint unit vectors conformance build
+ci: toolchain lint unit vectors conformance timing fuzz build
 	@echo "make ci: ok"
 
 toolchain:
@@ -20,8 +20,18 @@ vectors:
 conformance:
 	@bash conformance/run.sh
 
+timing:
+	@bash scripts/ci/timing.sh
+
+fuzz:
+	@bash scripts/ci/fuzz.sh
+
 build:
 	@bash scripts/ci/build.sh
+
+# Not part of ci: npm pack --dry-run, PyPI sdist + wheel, local Go tag (deleted again). Never publishes.
+release-dry-run:
+	@bash scripts/ci/release.sh
 
 clean:
 	rm -rf usecases/*/bin

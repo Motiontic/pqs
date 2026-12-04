@@ -1,9 +1,13 @@
-"""pqs.sign: detached PQSG signatures with composite ML-DSA-65 + Ed25519 (RFC 10073).
+"""pqs.sign: detached PQSG signatures.
 
-    sig = sign.sign(message, private_sign_keyset)     # 3388-byte PQSG signature
+Suites: PQS-DEFAULT composite ML-DSA-65 + Ed25519 (RFC 10073, 3388 bytes), PQS-HIGH composite
+ML-DSA-87 + ECDSA-P384 (4738 bytes), PQS-CNSA ML-DSA-87 (4642 bytes). sign uses the primary key's
+suite; verify reads the suite from the signature and requires the kid's key to carry it.
+
+    sig = sign.sign(message, private_sign_keyset)     # PQSG signature
     sign.verify(message, sig_or_text, sign_keyset)    # returns None, raises VerifyError if invalid
 
-Wire format: spec/envelope.md section 5; algorithm: spec/suites.md section 3.
+Wire format: spec/envelope.md section 5; algorithms: spec/suites.md sections 3, 6.3, 7.2.
 """
 
 from __future__ import annotations
@@ -21,7 +25,12 @@ _log = logging.getLogger("pqs")
 MAGIC = b"PQSG"
 TEXT_PREFIX = "pqsg."
 HEADER_LEN = 4 + 1 + 2 + S.KID_LEN  # 15
-SIG_LEN = HEADER_LEN + S.COMPOSITE_SIG_LEN  # 3388
+SIG_LEN = HEADER_LEN + S.COMPOSITE_SIG_LEN  # 3388 (PQS-DEFAULT)
+
+
+def sig_len(suite: int) -> int:
+    """Exact PQSG length for a suite id: 3388, 4738 or 4642."""
+    return HEADER_LEN + S.sig_body_len(suite)
 
 
 def _as_bytes(data: object, what: str) -> bytes:
@@ -39,9 +48,11 @@ def sign(message: bytes, keyset: Keyset) -> bytes:
     key = keyset.primary
     if key.secret is None:
         raise KeysetError("pqs: the primary key has no secret (public keyset)")
+    if key.suite_id not in S.SUITE_IDS:
+        raise KeysetError("pqs: the primary key's suite cannot sign")
     msg = _as_bytes(message, "message")
     header = MAGIC + bytes([S.VERSION]) + S.u16(key.suite_id) + key.kid
-    return header + S.composite_sign(S.CompositeSecret(key.secret), header, msg)
+    return header + S.sign_body(key.suite_id, key.secret, header, msg)
 
 
 def verify(message: bytes, signature: bytes | str, keyset: Keyset) -> None:
@@ -61,15 +72,16 @@ def verify(message: bytes, signature: bytes | str, keyset: Keyset) -> None:
 
 def _verify(msg: bytes, signature: bytes | str, keyset: Keyset) -> bool:
     sig = from_text(signature) if isinstance(signature, str) else _as_bytes(signature, "signature")
-    if len(sig) != SIG_LEN or sig[0:4] != MAGIC or sig[4] != S.VERSION:
+    if len(sig) < HEADER_LEN or sig[0:4] != MAGIC or sig[4] != S.VERSION:
         return False
-    if int.from_bytes(sig[5:7], "big") != S.SUITE_DEFAULT or keyset.purpose != "sign":
+    suite = int.from_bytes(sig[5:7], "big")
+    if suite not in S.SUITE_IDS or len(sig) != sig_len(suite) or keyset.purpose != "sign":
         return False
     header = sig[:HEADER_LEN]
     key = keyset.find(header[7:])
-    if key is None or key.suite_id != S.SUITE_DEFAULT:
+    if key is None or key.suite_id != suite:  # a rewritten suite id never re-interprets a signature
         return False
-    return S.composite_verify(key.public, header, msg, sig[HEADER_LEN:])
+    return S.verify_body(suite, key.public, header, msg, sig[HEADER_LEN:])
 
 
 def to_text(signature: bytes) -> str:

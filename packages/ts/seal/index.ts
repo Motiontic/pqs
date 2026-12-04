@@ -3,12 +3,26 @@ import crypto from 'node:crypto';
 import { PQSError, PQSOpenError } from '../errors.ts';
 import { asBytes, b64u, fromB64uOrNull } from '../internal/bytes.ts';
 import { xwingDecaps, xwingEncaps } from '../internal/xwing.ts';
-import type { XWingPrivate } from '../internal/xwing.ts';
+import type { Encapsulation, XWingPrivate } from '../internal/xwing.ts';
+import { cnsaKemDecaps, cnsaKemEncaps, highKemDecaps, highKemEncaps } from '../internal/suites_v01.ts';
+import type { CnsaKemPrivate, HighKemPrivate } from '../internal/suites_v01.ts';
 import {
-  COMMIT_LEN, KID_LEN, MAGIC_SEAL, NONCE_LEN, SEAL_HEADER_LEN, SEAL_MIN_LEN, SEAL_TEXT_PREFIX, SUITE_DEFAULT, TAG_LEN, VERSION, XWING_CT_LEN,
+  COMMIT_LEN, KID_LEN, MAGIC_SEAL, NONCE_LEN, SEAL_TEXT_PREFIX, SIZES, SUITE_BY_ID, TAG_LEN, VERSION, sealHeaderLen, sealMinLen,
 } from '../internal/suite.ts';
+import type { SuiteName } from '../internal/suite.ts';
 import { findKey, privateEngineKey, requirePurpose } from '../keyset/index.ts';
 import type { Keyset } from '../keyset/index.ts';
+
+function encaps(suite: SuiteName, publicKey: Buffer): Encapsulation {
+  if (suite === 'PQS-HIGH') return highKemEncaps(publicKey);
+  if (suite === 'PQS-CNSA') return cnsaKemEncaps(publicKey);
+  return xwingEncaps(publicKey);
+}
+function decaps(suite: SuiteName, sk: object, ct: Buffer): Buffer {
+  if (suite === 'PQS-HIGH') return highKemDecaps(sk as HighKemPrivate, ct);
+  if (suite === 'PQS-CNSA') return cnsaKemDecaps(sk as CnsaKemPrivate, ct);
+  return xwingDecaps(sk as XWingPrivate, ct);
+}
 import { sealKeys, sealWith } from './core.ts';
 
 /**
@@ -19,7 +33,7 @@ export function seal(keyset: Keyset, plaintext: Uint8Array): Buffer {
   const ks = requirePurpose(keyset, 'seal');
   const pt = asBytes(plaintext, 'plaintext');
   const key = ks.primary;
-  return sealWith(Buffer.from(key.kid, 'hex'), pt, xwingEncaps(key.publicKey), crypto.randomBytes(NONCE_LEN));
+  return sealWith(Buffer.from(key.kid, 'hex'), pt, encaps(key.suite, key.publicKey), crypto.randomBytes(NONCE_LEN), key.suite);
 }
 
 /**
@@ -42,25 +56,28 @@ function fail(): never {
 function openInner(keyset: Keyset, envelope: Uint8Array | string): Buffer {
   const ks = requirePurpose(keyset, 'seal');
   const env = typeof envelope === 'string' ? fromText(envelope) : asBytes(envelope, 'envelope');
-  // 1. length  2. magic/version  3. suite
-  if (env.length < SEAL_MIN_LEN) fail();
+  // 1. length  2. magic/version  3. suite (and the suite's minimum length)
+  if (env.length < 7) fail();
   if (!env.subarray(0, 4).equals(MAGIC_SEAL) || env[4] !== VERSION) fail();
-  if (env.readUInt16BE(5) !== SUITE_DEFAULT) fail();
+  const suite = SUITE_BY_ID.get(env.readUInt16BE(5));
+  if (suite === undefined) fail();
+  if (env.length < sealMinLen(suite)) fail();
+  const headerLen = sealHeaderLen(suite);
   let o = 7;
   const kid = env.subarray(o, (o += KID_LEN));
-  const kemCt = env.subarray(o, (o += XWING_CT_LEN));
+  const kemCt = env.subarray(o, (o += SIZES[suite].kemCt));
   const nonce = env.subarray(o, (o += NONCE_LEN));
-  const header = env.subarray(0, SEAL_HEADER_LEN);
-  const aead = env.subarray(SEAL_HEADER_LEN, env.length - COMMIT_LEN);
+  const header = env.subarray(0, headerLen);
+  const aead = env.subarray(headerLen, env.length - COMMIT_LEN);
   const commitment = env.subarray(env.length - COMMIT_LEN);
-  // 4. kid lookup among seal keys (any status)
+  // 4. kid lookup among seal keys (any status); the key must carry the envelope's suite
   const key = findKey(ks, kid);
-  if (!key) fail();
-  const sk = privateEngineKey('seal', key) as XWingPrivate | undefined;
+  if (!key || key.suite !== suite) fail();
+  const sk = privateEngineKey('seal', key);
   if (!sk) fail();
   // 5. decapsulate, derive dek + commitment from the header
-  const ss = xwingDecaps(sk, kemCt);
-  const { dek, commitment: expected } = sealKeys(ss, header);
+  const ss = decaps(suite, sk, kemCt);
+  const { dek, commitment: expected } = sealKeys(ss, header, suite);
   ss.fill(0);
   try {
     // 6. commitment, constant time, before decryption

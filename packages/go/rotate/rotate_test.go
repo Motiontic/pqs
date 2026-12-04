@@ -150,3 +150,41 @@ func TestRewrapAll(t *testing.T) {
 		}
 	}
 }
+
+// v0 records fit only a PQS-DEFAULT envelope: a PQS-HIGH or PQS-CNSA primary is refused before
+// anything is sealed, and records under the old PQS-DEFAULT key still open from the mixed keyset.
+func TestNonDefaultPrimary(t *testing.T) {
+	for _, s := range []keyset.Suite{keyset.SuiteHigh, keyset.SuiteCNSA} {
+		t.Run(s.String(), func(t *testing.T) {
+			ks := newKS(t)
+			rec, dk, id, err := NewDataKey(ks, KindBatch)
+			if err != nil {
+				t.Fatal(err)
+			}
+			kid, err := keyset.Add(ks, keyset.WithSuite(s))
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Still a PQS-DEFAULT primary: records work with the extra key present.
+			if _, _, _, err := NewDataKey(ks, KindBatch); err != nil {
+				t.Fatalf("default primary in mixed keyset: %v", err)
+			}
+			if err := keyset.Promote(ks, kid); err != nil {
+				t.Fatal(err)
+			}
+			if _, _, _, err := NewDataKey(ks, KindBatch); !errors.Is(err, pqs.ErrKeyset) || err != errSuite {
+				t.Fatalf("NewDataKey: want errSuite, got %v", err)
+			}
+			if _, _, _, err := NewDataKey(keyset.Public(ks), KindStream); err != errSuite {
+				t.Fatalf("NewDataKey public: want errSuite, got %v", err)
+			}
+			if _, _, err := Rewrap(ks, rec); err != errSuite {
+				t.Fatalf("Rewrap: want errSuite, got %v", err)
+			}
+			got, gid, err := OpenDataKey(ks, rec, KindBatch)
+			if err != nil || !bytes.Equal(got, dk) || gid != id {
+				t.Fatalf("old record must still open: %v", err)
+			}
+		})
+	}
+}

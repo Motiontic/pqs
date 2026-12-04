@@ -8,6 +8,12 @@ Keysets are immutable: ``add``, ``promote`` and ``retire`` return a new keyset.
     text = keyset.dump(ks)                    # JSON; contains secrets: never commit it
     ks2 = keyset.load(text)                   # str/bytes JSON, a dict, or a pathlib.Path
     pub = keyset.public(ks)                   # no secrets: can seal / verify only
+
+Each key carries its own suite (PQS-DEFAULT, PQS-HIGH or PQS-CNSA); one keyset may mix suites,
+which is how an application migrates (spec/keyset.md section 4):
+
+    ks = keyset.add(ks, suite="PQS-HIGH")      # seal/sign use the primary key's suite
+    ks = keyset.promote(ks, ks.keys[-1].kid)   # old PQS-DEFAULT data still opens with the old key
 """
 
 from __future__ import annotations
@@ -78,16 +84,23 @@ def _now() -> str:
 
 
 def _new_key(purpose: str, suite: str, status: str) -> Key:
-    secret = os.urandom(S.SECRET_LEN[purpose])
-    pub = S.public_from_secret(purpose, secret)
-    return Key(S.kid(S.SUITE_NAMES[suite], purpose, pub), suite, status, _now(), pub, secret)
+    sid = S.SUITE_NAMES[suite]
+    while True:
+        secret = os.urandom(S.secret_len(sid, purpose))
+        try:
+            pub = S.public_from_secret(purpose, secret, sid)
+        except ValueError:  # P-384 scalar out of [1, n): probability ~2^-190; draw again
+            continue
+        return Key(S.kid(sid, purpose, pub), suite, status, _now(), pub, secret)
 
 
 def _check_purpose_suite(purpose: object, suite: object) -> None:
     if purpose not in S.PURPOSES:
         raise KeysetError(f"pqs: unknown keyset purpose {purpose!r}")
-    if suite not in S.SUITE_NAMES:
+    if not isinstance(suite, str) or suite not in S.SUITE_NAMES:
         raise KeysetError(f"pqs: unsupported suite {suite!r}")
+    if purpose == "token" and S.SUITE_NAMES[suite] not in S.TOKEN_SUITES:
+        raise KeysetError("pqs: token keys are PQS-DEFAULT only in v0.1")
 
 
 def _validate(ks: Keyset) -> Keyset:
@@ -117,13 +130,14 @@ def _require(ks: object) -> Keyset:
 
 
 def create(purpose: str, suite: str = "PQS-DEFAULT") -> Keyset:
-    """A new private keyset with one fresh primary key."""
+    """A new private keyset with one fresh primary key of ``suite`` (PQS-DEFAULT, PQS-HIGH or
+    PQS-CNSA; ``token`` keysets are PQS-DEFAULT only)."""
     _check_purpose_suite(purpose, suite)
     return Keyset(purpose, (_new_key(purpose, suite, "primary"),))
 
 
 def add(ks: Keyset, suite: str = "PQS-DEFAULT") -> Keyset:
-    """A copy of ``ks`` with one new key, status ``active``."""
+    """A copy of ``ks`` with one new key of ``suite``, status ``active``. Suites may be mixed."""
     _require(ks)
     _check_purpose_suite(ks.purpose, suite)
     key = _new_key(ks.purpose, suite, "active")
@@ -235,17 +249,22 @@ def _key_from_obj(purpose: str, d: object) -> Key:
         secret = S.from_b64u(d["secret"]) if "secret" in d else None
     except (ValueError, TypeError):
         raise KeysetError("pqs: bad kid, public or secret encoding") from None
-    if len(pub) != S.PUBLIC_LEN[purpose]:
+    sid = S.SUITE_NAMES[suite]
+    if len(pub) != S.public_len(sid, purpose):
         raise KeysetError("pqs: public key has the wrong length")
+    try:
+        S.check_public(sid, purpose, pub)
+    except (ValueError, TypeError):
+        raise KeysetError("pqs: public key is not a valid key") from None
     if secret is not None:
-        if len(secret) != S.SECRET_LEN[purpose]:
+        if len(secret) != S.secret_len(sid, purpose):
             raise KeysetError("pqs: secret has the wrong length")
         try:
-            derived = S.public_from_secret(purpose, secret)
-        except ValueError:
+            derived = S.public_from_secret(purpose, secret, sid)
+        except (ValueError, TypeError):
             raise KeysetError("pqs: secret is not a valid key") from None
         if derived != pub:
             raise KeysetError("pqs: public key does not match secret")
-    if S.kid(S.SUITE_NAMES[suite], purpose, pub) != kid:
+    if S.kid(sid, purpose, pub) != kid:
         raise KeysetError("pqs: kid does not match public key")
     return Key(kid, suite, status, created, pub, secret)

@@ -17,6 +17,11 @@
 // Total 1271 bytes. The envelope plaintext repeats the 22-byte prefix, so the id and kind cannot
 // be changed without the open failing, and a record cannot be moved to another batch or stream.
 // The wrapping is plain seal/open (packages/go/seal); PQS never implements crypto math.
+//
+// The fixed record length only fits a PQS-DEFAULT envelope, so v0 records are wrapped only to a
+// PQS-DEFAULT primary key: NewDataKey and Rewrap refuse a keyset whose primary is PQS-HIGH or
+// PQS-CNSA before sealing anything. Records under PQS-DEFAULT keys still open from a keyset that
+// also holds keys of other suites.
 package rotate
 
 import (
@@ -57,6 +62,9 @@ var magic = []byte("PQSK")
 func NewDataKey(ks *keyset.Keyset, kind Kind) (record, dataKey []byte, id [IDLen]byte, err error) {
 	if kind != KindBatch && kind != KindStream {
 		return nil, nil, id, errKind
+	}
+	if err := defaultPrimary(ks); err != nil {
+		return nil, nil, id, err
 	}
 	rand.Read(id[:])
 	dataKey = make([]byte, DataKeyLen)
@@ -107,6 +115,15 @@ func unwrap(ks *keyset.Keyset, record []byte) ([]byte, error) {
 	return pt, nil
 }
 
+// defaultPrimary checks that the keyset's primary key is PQS-DEFAULT: a v0 record has room only
+// for a PQS-DEFAULT envelope.
+func defaultPrimary(ks *keyset.Keyset) error {
+	if p := ks.Primary(); p != nil && p.Suite != keyset.SuiteDefault {
+		return errSuite
+	}
+	return nil
+}
+
 // ID returns the id of a well-formed record (not authenticated: OpenDataKey checks it).
 func ID(record []byte) ([IDLen]byte, bool) {
 	var id [IDLen]byte
@@ -147,6 +164,9 @@ func Rewrap(ks *keyset.Keyset, record []byte) (out []byte, changed bool, err err
 	}
 	if bytes.Equal(record[kidOffset:kidOffset+kidLen], primary.Kid[:]) {
 		return append([]byte(nil), record...), false, nil
+	}
+	if err := defaultPrimary(ks); err != nil {
+		return nil, false, err
 	}
 	env, err := seal.Seal(ks, pt)
 	if err != nil {
@@ -195,4 +215,5 @@ func (e rotateError) Unwrap() error { return pqs.ErrKeyset }
 const (
 	errKind      = rotateError("pqs: rotate: unknown data-key kind")
 	errNoPrimary = rotateError("pqs: rotate: keyset has no primary key")
+	errSuite     = rotateError("pqs: rotate: data-key records v0 need a PQS-DEFAULT primary key")
 )

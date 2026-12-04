@@ -1,10 +1,12 @@
 // Spec vector runner for the Go SDK (conformance/run.sh runs `go test -run Vectors .`).
-// It checks keys.json, seal.json, seal-negative.json, sign.json and sign-negative.json.
+// It checks keys.json, seal.json, seal-negative.json, sign.json, sign-negative.json and suites.json
+// (PQS-HIGH and PQS-CNSA).
 // tokens.json belongs to the tokens module (L05); here only the token key derivation is checked.
 package pqs_test
 
 import (
 	"bytes"
+	"crypto/sha512"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
@@ -15,6 +17,7 @@ import (
 
 	pqs "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/internal/core"
+	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/seal"
 	"github.com/Motiontic/pqs/packages/go/sign"
 )
@@ -318,6 +321,277 @@ func TestVectorsWrongPurpose(t *testing.T) {
 		}
 		if _, err := sign.Sign(ks, msg); !errors.Is(err, pqs.ErrKeyset) {
 			t.Errorf("%s keyset signed: %v", name, err)
+		}
+	}
+}
+
+// ---------- suites.json: PQS-HIGH (0x0002) and PQS-CNSA (0x0003) ----------
+
+type suitesFile struct {
+	Keys       []vecKey
+	SealKeyset []string `json:"seal_keyset"`
+	Seal       []struct {
+		Name, Suite, Key, Kid, Plaintext, Commitment, Envelope, Text string
+		Hooks                                                        struct {
+			KemCiphertext string `json:"kem_ciphertext"`
+			SharedSecret  string `json:"shared_secret"`
+			Nonce         string
+		}
+		Intermediates struct {
+			HeaderSHA384 string `json:"header_sha384"`
+			Dek          string
+		}
+	}
+	SealNegative []struct {
+		Name, Envelope string
+		Text           *string
+		Keyset         []string
+	} `json:"seal_negative"`
+	SignKeyset []string `json:"sign_keyset"`
+	Sign       []struct {
+		Name, Suite, Key, Kid, Message, Signature, Text string
+		Intermediates                                   struct {
+			CompositeMessage string `json:"composite_message"`
+		}
+	}
+	SignNegative []struct {
+		Name, Message, Signature string
+		Keyset                   []string
+	} `json:"sign_negative"`
+	KeysetNegative []struct {
+		Name   string
+		Keyset json.RawMessage
+	} `json:"keyset_negative"`
+}
+
+func loadSuites(t *testing.T) (*suitesFile, vecKeys) {
+	t.Helper()
+	var f suitesFile
+	readVec(t, "suites.json", &f)
+	keys := vecKeys{}
+	for _, k := range f.Keys {
+		s, ok := core.ParseSuite(k.Suite)
+		if !ok {
+			t.Fatalf("keys/%s: suite %q", k.Label, k.Suite)
+		}
+		p := core.Purpose(k.Purpose)
+		key, err := core.KeyFromSecretSuite(p, s, unhex(t, k.Seed), core.Status(k.Status), time.Unix(0, 0))
+		if err != nil {
+			t.Fatalf("keys/%s: %v", k.Label, err)
+		}
+		keys[k.Label] = key
+		vecPurposes[k.Label] = p
+	}
+	return &f, keys
+}
+
+func TestVectorsSuitesKeys(t *testing.T) {
+	f, _ := loadSuites(t)
+	if len(f.Keys) != 6 {
+		t.Fatalf("want 6 keys, got %d", len(f.Keys))
+	}
+	for _, k := range f.Keys {
+		t.Run(k.Label, func(t *testing.T) {
+			s, _ := core.ParseSuite(k.Suite)
+			p := core.Purpose(k.Purpose)
+			key, err := core.KeyFromSecretSuite(p, s, unhex(t, k.Seed), core.Status(k.Status), time.Unix(0, 0))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(key.Public(), unhex(t, k.Public)) {
+				t.Error("public key mismatch")
+			}
+			if key.KidHex() != k.Kid || key.Suite != s {
+				t.Errorf("kid %s, want %s", key.KidHex(), k.Kid)
+			}
+			pub, err := core.KeyFromPublicSuite(p, s, key.Public(), core.Status(k.Status), time.Unix(0, 0))
+			if err != nil || pub.KidHex() != k.Kid {
+				t.Errorf("public-only kid mismatch: %v", err)
+			}
+			// The same secret under another suite label never yields this kid.
+			for _, other := range []core.Suite{core.SuiteDefault, core.SuiteHigh, core.SuiteCNSA} {
+				if other == s {
+					continue
+				}
+				if o, err := core.KeyFromSecretSuite(p, other, unhex(t, k.Seed), core.StatusPrimary, time.Unix(0, 0)); err == nil && o.KidHex() == k.Kid {
+					t.Errorf("kid collides under %s", other)
+				}
+			}
+		})
+	}
+}
+
+func TestVectorsSuitesSeal(t *testing.T) {
+	f, keys := loadSuites(t)
+	if len(f.Seal) != 5 {
+		t.Fatalf("want 5 seal vectors, got %d", len(f.Seal))
+	}
+	ks := keys.keyset(t, f.SealKeyset)
+	for _, v := range f.Seal {
+		t.Run(v.Name, func(t *testing.T) {
+			suite, _ := core.ParseSuite(v.Suite)
+			key := keys[v.Key]
+			if key.Suite != suite || key.KidHex() != v.Kid {
+				t.Fatal("vector key suite/kid mismatch")
+			}
+			env, pt := unhex(t, v.Envelope), unhex(t, v.Plaintext)
+			got, err := seal.Open(ks, env)
+			if err != nil || !bytes.Equal(got, pt) {
+				t.Fatalf("open: %v", err)
+			}
+			if got, err = seal.OpenText(ks, v.Text); err != nil || !bytes.Equal(got, pt) {
+				t.Fatalf("open text: %v", err)
+			}
+			if seal.Encode(env) != v.Text {
+				t.Error("text form mismatch")
+			}
+			kemCT, ss := unhex(t, v.Hooks.KemCiphertext), unhex(t, v.Hooks.SharedSecret)
+			sealed, err := core.SealWith(key, pt, kemCT, ss, unhex(t, v.Hooks.Nonce))
+			if err != nil || !bytes.Equal(sealed, env) {
+				t.Fatalf("seal with hooks: envelope mismatch (%v)", err)
+			}
+			dss, err := key.SealPriv.Decaps(kemCT)
+			if err != nil || !bytes.Equal(dss, ss) {
+				t.Fatal("kem decaps mismatch")
+			}
+			header := env[:core.SealHeaderLenFor(suite)]
+			th := sha512.Sum384(header)
+			if hex.EncodeToString(th[:]) != v.Intermediates.HeaderSHA384 {
+				t.Error("header SHA-384 mismatch")
+			}
+			dek, commit := core.SealKeysFor(suite, ss, header)
+			if hex.EncodeToString(dek) != v.Intermediates.Dek || hex.EncodeToString(commit) != v.Commitment {
+				t.Error("dek/commitment mismatch")
+			}
+			// Own fresh seal to this key (public keyset with it as primary) round-trips.
+			own := &core.Keyset{Purpose: core.PurposeSeal, Keys: []*core.Key{key}}
+			ownPub := own.Public()
+			ownPub.Keys[0].Status = core.StatusPrimary
+			fresh, err := seal.Seal(ownPub, pt)
+			if err != nil || len(fresh) != core.SealMinLenFor(suite)+len(pt) || !bytes.Equal(fresh[:15], env[:15]) {
+				t.Fatalf("own seal: %v", err)
+			}
+			if got, err := seal.Open(ks, fresh); err != nil || !bytes.Equal(got, pt) {
+				t.Fatalf("own seal round trip: %v", err)
+			}
+		})
+	}
+}
+
+func TestVectorsSuitesSealNegative(t *testing.T) {
+	f, keys := loadSuites(t)
+	if len(f.SealNegative) == 0 {
+		t.Fatal("no vectors")
+	}
+	for _, v := range f.SealNegative {
+		t.Run(v.Name, func(t *testing.T) {
+			ks := keys.keyset(t, v.Keyset)
+			var pt []byte
+			var err error
+			if v.Text != nil {
+				pt, err = seal.OpenText(ks, *v.Text)
+			} else {
+				pt, err = seal.Open(ks, unhex(t, v.Envelope))
+			}
+			if err != pqs.ErrOpen || pt != nil {
+				t.Fatalf("want exactly pqs.ErrOpen and no plaintext, got %v, %d bytes", err, len(pt))
+			}
+		})
+	}
+}
+
+func TestVectorsSuitesSign(t *testing.T) {
+	f, keys := loadSuites(t)
+	if len(f.Sign) != 5 {
+		t.Fatalf("want 5 sign vectors, got %d", len(f.Sign))
+	}
+	ks := keys.keyset(t, f.SignKeyset)
+	pub := ks.Public()
+	for _, v := range f.Sign {
+		t.Run(v.Name, func(t *testing.T) {
+			suite, _ := core.ParseSuite(v.Suite)
+			key := keys[v.Key]
+			if key.Suite != suite || key.KidHex() != v.Kid {
+				t.Fatal("vector key suite/kid mismatch")
+			}
+			msg, sig := unhex(t, v.Message), unhex(t, v.Signature)
+			if len(sig) != core.SigLenFor(suite) {
+				t.Fatalf("vector length %d", len(sig))
+			}
+			if err := sign.Verify(ks, msg, sig); err != nil {
+				t.Fatalf("verify: %v", err)
+			}
+			if err := sign.Verify(pub, msg, sig); err != nil {
+				t.Fatalf("verify with public keyset: %v", err)
+			}
+			if err := sign.VerifyText(pub, msg, v.Text); err != nil {
+				t.Fatalf("verify text: %v", err)
+			}
+			if sign.Encode(sig) != v.Text {
+				t.Error("text form mismatch")
+			}
+			if suite == core.SuiteHigh {
+				mp, err := core.Composite87Message(sig[:core.SigHeaderLen], msg)
+				if err != nil || hex.EncodeToString(mp) != v.Intermediates.CompositeMessage {
+					t.Error("composite message M' mismatch")
+				}
+			}
+			// Our own signature with the same key verifies (signing is randomized).
+			own := &core.Keyset{Purpose: core.PurposeSign, Keys: []*core.Key{key}}
+			saved := key.Status
+			key.Status = core.StatusPrimary
+			s, err := sign.Sign(own, msg)
+			key.Status = saved
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Equal(s[:core.SigHeaderLen], sig[:core.SigHeaderLen]) || len(s) != len(sig) {
+				t.Error("own signature header/length mismatch")
+			}
+			if err := sign.Verify(pub, msg, s); err != nil {
+				t.Fatalf("own signature: %v", err)
+			}
+		})
+	}
+}
+
+func TestVectorsSuitesSignNegative(t *testing.T) {
+	f, keys := loadSuites(t)
+	if len(f.SignNegative) == 0 {
+		t.Fatal("no vectors")
+	}
+	for _, v := range f.SignNegative {
+		t.Run(v.Name, func(t *testing.T) {
+			ks := keys.keyset(t, v.Keyset)
+			if err := sign.Verify(ks, unhex(t, v.Message), unhex(t, v.Signature)); err != pqs.ErrVerify {
+				t.Fatalf("want exactly pqs.ErrVerify, got %v", err)
+			}
+		})
+	}
+}
+
+func TestVectorsSuitesKeysetNegative(t *testing.T) {
+	f, _ := loadSuites(t)
+	if len(f.KeysetNegative) == 0 {
+		t.Fatal("no vectors")
+	}
+	for _, v := range f.KeysetNegative {
+		t.Run(v.Name, func(t *testing.T) {
+			if _, err := keyset.Load(v.Keyset); !errors.Is(err, pqs.ErrKeyset) {
+				t.Fatalf("want ErrKeyset, got %v", err)
+			}
+		})
+	}
+	// The same file shape with real vector keys loads: the negatives fail for their stated
+	// reason, not because the loader rejects PQS-HIGH / PQS-CNSA files.
+	_, keys := loadSuites(t)
+	for _, labels := range [][]string{f.SealKeyset, f.SignKeyset} {
+		b, err := keys.keyset(t, labels).Marshal()
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := keyset.Load(b); err != nil {
+			t.Fatalf("vector keyset %v does not load: %v", labels, err)
 		}
 	}
 }

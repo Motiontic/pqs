@@ -21,10 +21,10 @@ test('create: one primary key per purpose with correct sizes and kid', () => {
   }
 });
 
-test('create: rejects bad purpose and reserved/legacy/unknown suites', () => {
+test('create: rejects bad purpose, legacy/unknown suites, and HIGH/CNSA token keysets', () => {
   assert.throws(() => keyset.create('encrypt' as never), PQSError);
-  assert.throws(() => keyset.create('seal', { suite: 'PQS-HIGH' as never }), /reserved/);
-  assert.throws(() => keyset.create('seal', { suite: 'PQS-CNSA' as never }), /reserved/);
+  assert.throws(() => keyset.create('token', { suite: 'PQS-HIGH' }), /PQS-DEFAULT only/);
+  assert.throws(() => keyset.create('token', { suite: 'PQS-CNSA' }), /PQS-DEFAULT only/);
   assert.throws(() => keyset.create('seal', { suite: 'PQS-LEGACY' as never }), /LEGACY/);
   assert.throws(() => keyset.create('seal', { suite: 'X' as never }), /unknown suite/);
 });
@@ -100,7 +100,7 @@ test('load rejects malformed keyset files', () => {
     ['no keys', (f) => ({ ...f, keys: [] })],
     ['unknown key field', (f) => ({ ...f, keys: [{ ...f.keys[0], label: 'x' }, f.keys[1]] })],
     ['legacy suite', (f) => ({ ...f, keys: [{ ...f.keys[0], suite: 'PQS-LEGACY' }, f.keys[1]] })],
-    ['reserved suite', (f) => ({ ...f, keys: [{ ...f.keys[0], suite: 'PQS-HIGH' }, f.keys[1]] })],
+    ['DEFAULT key labelled PQS-HIGH', (f) => ({ ...f, keys: [{ ...f.keys[0], suite: 'PQS-HIGH' }, f.keys[1]] })],
     ['bad status', (f) => ({ ...f, keys: [{ ...f.keys[0], status: 'destroyed' }, f.keys[1]] })],
     ['zero primaries', (f) => ({ ...f, keys: [{ ...f.keys[0], status: 'active' }, f.keys[1]] })],
     ['two primaries', (f) => ({ ...f, keys: [f.keys[0], { ...f.keys[1], status: 'primary' }] })],
