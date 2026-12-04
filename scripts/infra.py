@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
 """Fetch the real servers the use cases run against inside a Witness deployment.
 
-- PostgreSQL (uc2): the official server binaries repackaged by zonky (io.zonky.test.postgres
-  embedded-postgres-binaries) from Maven Central. Pinned version and pinned SHA-256 per platform,
-  checked before anything is unpacked. Unpacked to .toolchain/infra/postgres/{bin,lib,share}.
+- PostgreSQL (uc2): PostgreSQL server binaries as repackaged by zonky (io.zonky.test.postgres
+  embedded-postgres-binaries) on Maven Central. These are not PGDG builds, and the pinned SHA-256
+  per platform was taken from Maven Central's own .sha256 when the pin was added, so it protects
+  against later changes, not against a bad first publish. Checked before anything is unpacked.
+  Unpacked to .toolchain/infra/postgres/{bin,lib,share}.
 - MinIO (uc3): MinIO no longer publishes community binaries (dl.min.io answers 410), so it is
   built from source with the pinned Go toolchain at the commit of a pinned release tag;
   `go install` checks every module against go.sum / sum.golang.org. Installed to
@@ -105,7 +107,22 @@ def install_minio() -> None:
         return
     gobin = Path(tempfile.mkdtemp(dir=INFRA))
     try:
-        env = dict(os.environ, GOBIN=str(gobin), GOFLAGS="-mod=mod", CGO_ENABLED="0")
+        # Pin how modules are fetched and checked, whatever the caller's Go environment says:
+        # every module comes from the public proxy and is checked against sum.golang.org.
+        env = dict(
+            os.environ,
+            GOBIN=str(gobin),
+            GOFLAGS="-mod=mod",
+            CGO_ENABLED="0",
+            GOTOOLCHAIN="local",
+            GOPROXY="https://proxy.golang.org",
+            GOSUMDB="sum.golang.org",
+            GONOSUMDB="",
+            GONOSUMCHECK="",
+            GOPRIVATE="",
+            GONOPROXY="",
+            GOINSECURE="",
+        )
         subprocess.run([go, "install", f"github.com/minio/minio@{MINIO_COMMIT}"], check=True, env=env, cwd=INFRA)
         shutil.move(str(gobin / "minio"), dest)
     finally:

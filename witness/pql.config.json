@@ -2,9 +2,6 @@
   "repo": "Motiontic/pqs",
   "targetBranch": "main",
   "deployable": true,
-  "migrationPaths": [
-    "usecases/uc2-db-fields/migrations/**"
-  ],
   "wiring": {
     "PORT": "{{port}}",
     "PQL_DEPLOYMENT": "{{deployment}}",
@@ -110,9 +107,9 @@
       "runtime": {},
       "start": "scripts/run.sh node usecases/infra/minio.mjs",
       "port": 8303,
-      "health": "/minio/health/live",
+      "health": "/minio/health/ready",
       "routes": [
-        "/minio/health/live"
+        "/minio/health/ready"
       ],
       "dependsOn": [
         "harness"

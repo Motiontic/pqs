@@ -47,11 +47,14 @@ async function scenario(ctx, state) {
 
   // 0. a real S3-compatible server (the uc3-minio service), not an in-process stand-in ------------
   // The worker reports the S3 server's own Server header ("MinIO") and its endpoint, the uc3-minio
-  // service. (MinIO's health route is /minio/health/live, so it is not in scenario.json services.)
+  // service. (MinIO has no /health route, so uc3-minio is not in scenario.json services.)
+  // The endpoint must be the uc3-minio service itself (PQL_UC3_MINIO_URL), not any server that
+  // happens to answer "Server: MinIO".
   const h = await call('GET', '/health');
+  const minio = process.env.PQL_UC3_MINIO_URL;
   check('runs on a real MinIO server',
-    h.status === 200 && /^MinIO at https?:\/\//.test(h.json?.storage ?? ''),
-    { backup_storage: h.json?.storage });
+    h.status === 200 && Boolean(minio) && h.json?.storage === `MinIO at ${minio}`,
+    { backup_storage: h.json?.storage, uc3_minio: minio ?? null });
 
   // 1. 100 MB streams in and out ------------------------------------------------------------------
   const big = `${run}-big`;

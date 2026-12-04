@@ -21,24 +21,26 @@ How it differs from the first draft, and why:
 - **Dependencies are installed by `make ci` too** (the sandbox runs nothing else): every tracked
   `packages/py/requirements*.txt` and `usecases/*/requirements*.txt` goes into `.toolchain/venv`
   (`.toolchain/bin/python3` runs it), and `npm ci` runs wherever a `package-lock.json` is tracked.
-- **No `backing` containers.** Witness has no Postgres/MinIO service type. Redis is built in
-  (`{{redis}}`). Postgres comes from the project's database setting (a Neon branch per feature when a
-  PR touches `migrationPaths`, giving `DATABASE_URL`) or a repo `DATABASE_URL` secret. MinIO has no
-  equivalent yet: uc3 needs an S3-compatible bucket from a secret, or a local-disk fallback.
+- **No `backing` containers.** Witness has no Postgres/MinIO service type, but a service is any
+  command, so the real servers run as services of their own: `uc2-postgres` and `uc3-minio` (below).
+  There is no `migrationPaths`: uc2 runs its own migrations against `uc2-postgres`, and no
+  provider database branch is created, so nothing else can supply a `DATABASE_URL`.
 - **No `secrets` list.** Secrets are set with `witness secrets`, encrypted on the device. PQL needs
-  none: test keys are generated inside the sandbox, so `PQL_TEST_MASTER_KEY` was dropped.
+  three, all random and used only inside the deployment: `PGPASSWORD` (the `uc2-postgres` superuser,
+  also read by uc2's driver) and `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (the `uc3-minio` root
+  user, also read by uc3's boto3 client). Test keys are generated inside the sandbox.
 - **Wiring** gives every process `PORT` and an internal URL for each service (`PQL_<SVC>_URL`), so the
   harness can reach the use cases without hard-coded ports.
-- **Process count (decided in L00).** 13 app processes: the harness plus 12 use-case services
-  (uc1-login, uc1-api, uc2-customers, uc3-backup, uc4-installer, uc5-sender, uc5-receiver,
-  uc6-tls-server, uc6-tls-client, uc7-agent, uc7-tools, uc8-legacy). The "17 + Postgres + MinIO" line in
-  the first L00 draft is superseded: every process L00 creates is listed, and the stored config
-  (version 1) is identical to this file, so L00 did not re-apply it. A loop that adds a process edits
-  this file and runs `witness config set --file witness/pql.config.json --base-version <current>`.
-- **Postgres (uc2).** From the project's database setting: a Neon branch per feature when a PR touches
-  `usecases/uc2-db-fields/migrations/**` (`migrationPaths`), exposed as `DATABASE_URL`; otherwise a repo
-  `DATABASE_URL` secret. L06 wires it; the L00 placeholder needs no database.
-- **MinIO (uc3).** No Witness equivalent. L06 either reads an S3-compatible bucket from secrets or uses a
-  local-disk store under the service's working directory. The L00 placeholder needs neither.
+- **Process count.** 15 app processes: the harness, 12 use-case services (uc1-login, uc1-api,
+  uc2-customers, uc3-backup, uc4-installer, uc5-sender, uc5-receiver, uc6-tls-server,
+  uc6-tls-client, uc7-agent, uc7-tools, uc8-legacy) and the two real servers (uc2-postgres,
+  uc3-minio, added in release-blockers). A loop that adds a process edits this file and runs `witness config set --file witness/pql.config.json --base-version <current>`.
+- **Postgres (uc2).** `uc2-postgres` (`usecases/infra/postgres.mjs`) runs a real PostgreSQL server
+  from pinned binaries (`scripts/infra.py`, run by `make ci`) on 127.0.0.1:5433, scram-sha-256,
+  password `PGPASSWORD`. It answers `/health` itself. uc2 gets `DATABASE_URL` from wiring. There is
+  no embedded fallback: without the server uc2 stays unhealthy.
+- **MinIO (uc3).** `uc3-minio` (`usecases/infra/minio.mjs`) runs a real MinIO server, built from
+  source at a pinned release (MinIO publishes no binaries), health `/minio/health/ready`. uc3 gets
+  `S3_ENDPOINT` from wiring. There is no in-process fallback.
 - **Build.** Only the harness has `build: "make ci"`. `make build` (part of `make ci`) compiles every
   `usecases/<uc>/cmd/<name>` Go command to `usecases/<uc>/bin/<name>`, which is what the Go services start.

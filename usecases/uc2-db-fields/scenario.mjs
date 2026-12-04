@@ -41,8 +41,11 @@ export async function run(ctx) {
   // 0. a real Postgres server (the uc2-postgres service), not an embedded or in-process stand-in --
   const h = await call('GET', '/health');
   const pg = await ctx.fetch(new URL('/health', ctx.urls['uc2-postgres']), { signal: ctx.signal }).then((r) => r.json()).catch(() => null);
+  // uc2 must be connected to *that* server: same version, same listen address (not, say, a
+  // DATABASE_URL injected from elsewhere).
   check('runs on a real Postgres server',
-    h.status === 200 && /^PostgreSQL \d+/.test(h.json?.db ?? '') && pg?.ok === true && /^PostgreSQL \d+/.test(pg.server ?? ''),
+    h.status === 200 && pg?.ok === true && /^PostgreSQL \d+/.test(pg.server ?? '')
+      && h.json?.db === `${pg.server} at ${pg.listen}`,
     { customers_db: h.json?.db, postgres_service: pg });
 
   // 1. field round-trip ------------------------------------------------------------------------
