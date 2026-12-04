@@ -17,7 +17,7 @@ const MATRIX = path.join(ROOT, 'conformance/matrix.mjs');
 
 /** A fresh, empty TMPDIR for one matrix child, so leftovers are attributable to it. */
 function freshTmp(t) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pqs-matrix-test-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pql-matrix-test-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
 }
@@ -64,5 +64,5 @@ test('SIGINT mid-run removes the work dir with the private keysets', { skip: !to
   const code = await new Promise((resolve) => child.on('exit', (c, s) => resolve(c ?? s)));
   await sent;
   assert.equal(code, 130, out);
-  assert.deepEqual(fs.readdirSync(tmp).filter((f) => f.startsWith('pqs-conformance-')), [], 'work dir removed');
+  assert.deepEqual(fs.readdirSync(tmp).filter((f) => f.startsWith('pql-conformance-')), [], 'work dir removed');
 });

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PQSError, PQSVerifyError } from '../errors.ts';
+import { PQLError, PQLVerifyError } from '../errors.ts';
 import * as keyset from '../keyset/index.ts';
 import * as tokens from './index.ts';
 
@@ -23,37 +23,37 @@ test('aud array, clock skew boundaries', () => {
   const t = tokens.issue(ks, { ...base, aud: ['x', opts.aud], iat: opts.now, exp: opts.now + 10 });
   assert.ok(tokens.check(ks, t, opts));
   assert.ok(tokens.check(ks, t, { ...opts, now: opts.now + 69 }));
-  assert.throws(() => tokens.check(ks, t, { ...opts, now: opts.now + 70 }), PQSVerifyError);
+  assert.throws(() => tokens.check(ks, t, { ...opts, now: opts.now + 70 }), PQLVerifyError);
   assert.ok(tokens.check(ks, t, { ...opts, now: opts.now - 60 }));
-  assert.throws(() => tokens.check(ks, t, { ...opts, now: opts.now - 61 }), PQSVerifyError);
+  assert.throws(() => tokens.check(ks, t, { ...opts, now: opts.now - 61 }), PQLVerifyError);
 });
 
 test('check rejects wrong iss/aud, edits, crit, other keysets and junk', () => {
   const t = tokens.issue(ks, base, { now: opts.now });
-  assert.throws(() => tokens.check(ks, t, { ...opts, iss: 'evil' }), PQSVerifyError);
-  assert.throws(() => tokens.check(ks, t, { ...opts, aud: 'other' }), PQSVerifyError);
-  assert.throws(() => tokens.check(keyset.create('token'), t, opts), PQSVerifyError);
+  assert.throws(() => tokens.check(ks, t, { ...opts, iss: 'evil' }), PQLVerifyError);
+  assert.throws(() => tokens.check(ks, t, { ...opts, aud: 'other' }), PQLVerifyError);
+  assert.throws(() => tokens.check(keyset.create('token'), t, opts), PQLVerifyError);
   const [h, p, s] = t.split('.');
   const edited = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(p, 'base64url').toString()), sub: 'admin' })).toString('base64url');
-  assert.throws(() => tokens.check(ks, `${h}.${edited}.${s}`, opts), PQSVerifyError);
+  assert.throws(() => tokens.check(ks, `${h}.${edited}.${s}`, opts), PQLVerifyError);
   const crit = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(h, 'base64url').toString()), crit: ['exp'] })).toString('base64url');
-  assert.throws(() => tokens.check(ks, `${crit}.${p}.${s}`, opts), PQSVerifyError);
+  assert.throws(() => tokens.check(ks, `${crit}.${p}.${s}`, opts), PQLVerifyError);
   for (const junk of ['', 'a.b', 'a.b.c.d', `${h}.${p}.${s}=`, `${h}.${p}`, 42 as never]) {
-    assert.throws(() => tokens.check(ks, junk, opts), PQSVerifyError);
+    assert.throws(() => tokens.check(ks, junk, opts), PQLVerifyError);
   }
-  assert.throws(() => tokens.check(ks, t, undefined as never), PQSVerifyError);
+  assert.throws(() => tokens.check(ks, t, undefined as never), PQLVerifyError);
 });
 
 test('issue validates required claims and refuses a public keyset', () => {
-  assert.throws(() => tokens.issue(ks, { sub: 'u', aud: 'a' }), PQSError);
-  assert.throws(() => tokens.issue(ks, { ...base, exp: 1.5 }), PQSError);
-  assert.throws(() => tokens.issue(keyset.toPublic(ks), base), PQSError);
+  assert.throws(() => tokens.issue(ks, { sub: 'u', aud: 'a' }), PQLError);
+  assert.throws(() => tokens.issue(ks, { ...base, exp: 1.5 }), PQLError);
+  assert.throws(() => tokens.issue(keyset.toPublic(ks), base), PQLError);
 });
 
-test('reference mode: cookie is pqsr.<32 random bytes>, store holds the token under SHA-256(id)', async () => {
+test('reference mode: cookie is pqlr.<32 random bytes>, store holds the token under SHA-256(id)', async () => {
   const store = new tokens.MemoryStore(() => opts.now * 1000);
   const ref = await tokens.issueReference(ks, store, base, { now: opts.now });
-  assert.match(ref.cookie, /^pqsr\.[A-Za-z0-9_-]{43}$/);
+  assert.match(ref.cookie, /^pqlr\.[A-Za-z0-9_-]{43}$/);
   assert.equal(Buffer.from(ref.cookie.slice(5), 'base64url').length, 32);
   assert.ok(ref.cookie.length < 64);
   assert.equal(ref.ttl, tokens.DEFAULT_TTL);
@@ -63,11 +63,11 @@ test('reference mode: cookie is pqsr.<32 random bytes>, store holds the token un
   assert.equal(store.get(key), ref.token);
   const c = await tokens.checkReference(ks, store, ref.cookie, opts);
   assert.equal(c.sub, 'u1');
-  const header = tokens.setCookieHeader('pqs_session', ref);
+  const header = tokens.setCookieHeader('pql_session', ref);
   assert.match(header, /; HttpOnly; Secure; SameSite=Lax$/);
   assert.ok(header.length < 4096);
   await tokens.revokeReference(store, ref.cookie);
-  await assert.rejects(tokens.checkReference(ks, store, ref.cookie, opts), PQSVerifyError);
+  await assert.rejects(tokens.checkReference(ks, store, ref.cookie, opts), PQLVerifyError);
 });
 
 test('reference mode: two logins never share an id', async () => {
@@ -82,30 +82,30 @@ test('reference mode fails closed: bad shapes, unknown ids, tampered store, othe
   const store = new tokens.MemoryStore(() => opts.now * 1000);
   const ref = await tokens.issueReference(ks, store, base, { now: opts.now });
   const key = tokens.referenceKey(ref.cookie) as string;
-  for (const junk of ['', 'pqsr.', ref.cookie + 'A', ref.cookie.slice(0, -1), 'pqsx' + ref.cookie.slice(4), ref.token, 'pqsr.' + 'A'.repeat(42) + 'B', 42, null]) {
+  for (const junk of ['', 'pqlr.', ref.cookie + 'A', ref.cookie.slice(0, -1), 'pqlx' + ref.cookie.slice(4), ref.token, 'pqlr.' + 'A'.repeat(42) + 'B', 42, null]) {
     assert.equal(tokens.referenceKey(junk), null, String(junk));
-    await assert.rejects(tokens.checkReference(ks, store, junk, opts), PQSVerifyError);
+    await assert.rejects(tokens.checkReference(ks, store, junk, opts), PQLVerifyError);
   }
-  await assert.rejects(tokens.checkReference(ks, store, 'pqsr.' + Buffer.alloc(32, 7).toString('base64url'), opts), PQSVerifyError);
+  await assert.rejects(tokens.checkReference(ks, store, 'pqlr.' + Buffer.alloc(32, 7).toString('base64url'), opts), PQLVerifyError);
   // storage is never trusted on its own: an edited stored token fails the full check
   const [h, p, s] = ref.token.split('.');
   const edited = Buffer.from(JSON.stringify({ ...JSON.parse(Buffer.from(p, 'base64url').toString()), sub: 'admin' })).toString('base64url');
   store.set(key, `${h}.${edited}.${s}`, 100);
-  await assert.rejects(tokens.checkReference(ks, store, ref.cookie, opts), PQSVerifyError);
+  await assert.rejects(tokens.checkReference(ks, store, ref.cookie, opts), PQLVerifyError);
   store.set(key, ref.token, 100);
-  await assert.rejects(tokens.checkReference(keyset.create('token'), store, ref.cookie, opts), PQSVerifyError);
-  await assert.rejects(tokens.checkReference(ks, store, ref.cookie, { ...opts, aud: 'other' }), PQSVerifyError);
+  await assert.rejects(tokens.checkReference(keyset.create('token'), store, ref.cookie, opts), PQLVerifyError);
+  await assert.rejects(tokens.checkReference(ks, store, ref.cookie, { ...opts, aud: 'other' }), PQLVerifyError);
   // a store that throws is a check failure, not a pass
   const broken = { get() { throw new Error('down'); }, set() {}, delete() {} };
-  await assert.rejects(tokens.checkReference(ks, broken, ref.cookie, opts), PQSVerifyError);
+  await assert.rejects(tokens.checkReference(ks, broken, ref.cookie, opts), PQLVerifyError);
   // entries expire with the token
   let clock = opts.now * 1000;
   const s2 = new tokens.MemoryStore(() => clock);
   const r2 = await tokens.issueReference(ks, s2, { ...base, exp: opts.now + 5 }, { now: opts.now });
   assert.equal(r2.ttl, 5);
   clock += 5000;
-  await assert.rejects(tokens.checkReference(ks, s2, r2.cookie, opts), PQSVerifyError);
-  await assert.rejects(tokens.issueReference(ks, s2, { ...base, exp: opts.now - 1 }, { now: opts.now }), PQSError);
-  assert.throws(() => tokens.setCookieHeader('bad name', r2), PQSError);
-  assert.throws(() => tokens.setCookieHeader('s', { cookie: 'x', ttl: 5 }), PQSError);
+  await assert.rejects(tokens.checkReference(ks, s2, r2.cookie, opts), PQLVerifyError);
+  await assert.rejects(tokens.issueReference(ks, s2, { ...base, exp: opts.now - 1 }, { now: opts.now }), PQLError);
+  assert.throws(() => tokens.setCookieHeader('bad name', r2), PQLError);
+  assert.throws(() => tokens.setCookieHeader('s', { cookie: 'x', ttl: 5 }), PQLError);
 });

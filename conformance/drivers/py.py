@@ -13,7 +13,7 @@ import os
 import sys
 from pathlib import Path
 
-from pqs import keyset, seal, sign
+from pqlock import keyset, seal, sign
 
 
 def write_secret(path: str, text: str) -> None:
@@ -24,7 +24,7 @@ def write_secret(path: str, text: str) -> None:
 
 def produce(job: dict) -> None:
     ks = job["keysets"]
-    suite = job.get("suite", "PQS-DEFAULT")  # PQS-DEFAULT | PQS-HIGH | PQS-CNSA; absent = PQS-DEFAULT
+    suite = job.get("suite", "PQL-DEFAULT")  # PQL-DEFAULT | PQL-HIGH | PQL-CNSA; absent = PQL-DEFAULT
     seal_ks = keyset.create("seal", suite=suite)
     sign_ks = keyset.create("sign", suite=suite)
     write_secret(ks["seal_private"], keyset.dump(seal_ks))

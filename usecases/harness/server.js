@@ -1,4 +1,4 @@
-// PQS use-case harness. The Witness primary service (port 8000).
+// PQL use-case harness. The Witness primary service (port 8000).
 //
 //   GET /health      harness is up; how many use cases were discovered
 //   GET /run/:uc     run one use case (id "uc1" or folder "uc1-login"); JSON result
@@ -17,7 +17,7 @@ const HERE = path.dirname(fileURLToPath(import.meta.url));
 export function createHarness({ usecasesDir = path.resolve(HERE, '..'), env = process.env, timeoutMs } = {}) {
   const last = new Map(); // id -> last result
   const inflight = new Map(); // id -> promise
-  const timeout = timeoutMs ?? (Number(env.PQS_HARNESS_TIMEOUT_MS) || 120000);
+  const timeout = timeoutMs ?? (Number(env.PQL_HARNESS_TIMEOUT_MS) || 120000);
 
   function runOne(uc) {
     if (inflight.has(uc.id)) return inflight.get(uc.id);

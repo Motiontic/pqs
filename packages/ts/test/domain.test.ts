@@ -2,7 +2,7 @@
 // another purpose, before key material is touched.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PQSError, PQSOpenError, PQSVerifyError } from '../errors.ts';
+import { PQLError, PQLOpenError, PQLVerifyError } from '../errors.ts';
 import * as keyset from '../keyset/index.ts';
 import * as seal from '../seal/index.ts';
 import * as sign from '../sign/index.ts';
@@ -15,23 +15,23 @@ const tok = tokens.issue(KS.token, { iss: 'i', sub: 's', aud: 'a' });
 
 test('a token keyset cannot seal or open, and a seal keyset cannot issue or check tokens', () => {
   assert.throws(() => seal.seal(KS.token, Buffer.from('x')), /token keyset cannot be used for seal/);
-  assert.throws(() => seal.open(KS.token, env), PQSOpenError);
+  assert.throws(() => seal.open(KS.token, env), PQLOpenError);
   assert.throws(() => tokens.issue(KS.seal, { iss: 'i', sub: 's', aud: 'a' }), /seal keyset cannot be used for token/);
-  assert.throws(() => tokens.check(KS.seal, tok, { iss: 'i', aud: 'a' }), PQSVerifyError);
+  assert.throws(() => tokens.check(KS.seal, tok, { iss: 'i', aud: 'a' }), PQLVerifyError);
 });
 
 test('every cross-purpose pair is refused', () => {
   for (const p of ['sign', 'token'] as const) {
-    assert.throws(() => seal.seal(KS[p], Buffer.from('x')), PQSError);
-    assert.throws(() => seal.open(KS[p], env), PQSOpenError);
+    assert.throws(() => seal.seal(KS[p], Buffer.from('x')), PQLError);
+    assert.throws(() => seal.open(KS[p], env), PQLOpenError);
   }
   for (const p of ['seal', 'token'] as const) {
-    assert.throws(() => sign.sign(KS[p], Buffer.from('x')), PQSError);
-    assert.throws(() => sign.verify(KS[p], Buffer.from('x'), sig), PQSVerifyError);
+    assert.throws(() => sign.sign(KS[p], Buffer.from('x')), PQLError);
+    assert.throws(() => sign.verify(KS[p], Buffer.from('x'), sig), PQLVerifyError);
   }
   for (const p of ['seal', 'sign'] as const) {
-    assert.throws(() => tokens.issue(KS[p], { iss: 'i', sub: 's', aud: 'a' }), PQSError);
-    assert.throws(() => tokens.check(KS[p], tok, { iss: 'i', aud: 'a' }), PQSVerifyError);
+    assert.throws(() => tokens.issue(KS[p], { iss: 'i', sub: 's', aud: 'a' }), PQLError);
+    assert.throws(() => tokens.check(KS[p], tok, { iss: 'i', aud: 'a' }), PQLVerifyError);
   }
 });
 
@@ -40,5 +40,5 @@ test('a token key and a sign key with related ML-DSA material still get differen
   const signSecret = Buffer.from(keyset.toJSON(KS.sign, { secret: true }).keys[0].secret as string, 'base64url');
   const tk = keyset.fromSecrets('token', [{ secret: signSecret.subarray(0, 32) }]);
   assert.notEqual(tk.primary.kid, KS.sign.primary.kid);
-  assert.throws(() => sign.verify(tk, Buffer.from('x'), sig), PQSVerifyError);
+  assert.throws(() => sign.verify(tk, Buffer.from('x'), sig), PQLVerifyError);
 });

@@ -11,12 +11,12 @@ PQ login tokens and UC1.
 - `usecases/uc1-login/`
 
 ## Acceptance criteria
-- [ ] `pqs.tokens.issue/check`: JWS with alg ML-DSA-65 (RFC 9964); `reference` mode stores the signed token server-side and puts a 32-byte random id in the cookie
-- [ ] `pqs.legacy.verifyJwt` accepts RS256/ES256 read-only, never issues
+- [ ] `pqlock.tokens.issue/check`: JWS with alg ML-DSA-65 (RFC 9964); `reference` mode stores the signed token server-side and puts a 32-byte random id in the cookie
+- [ ] `pqlock.legacy.verifyJwt` accepts RS256/ES256 read-only, never issues
 - [ ] UC1: Node login service issues; Python API verifies Node tokens; harness checks login ok, forged/edited/expired fail, cookie < 4 KB, legacy ES256 accepted read-only
 
-## Rules for every PQS loop
-- PQS never implements crypto math. Only call: Node `node:crypto` (OpenSSL >= 3.5), Python `cryptography` >= 47 (OpenSSL >= 3.5), Go stdlib (`crypto/mlkem`, `crypto/mldsa`, Go >= 1.27). Composing primitives (X-Wing combiner, RFC 10073 composite signatures, HKDF, AEAD) is allowed and must match `spec/` byte for byte.
+## Rules for every PQL loop
+- PQL never implements crypto math. Only call: Node `node:crypto` (OpenSSL >= 3.5), Python `cryptography` >= 47 (OpenSSL >= 3.5), Go stdlib (`crypto/mlkem`, `crypto/mldsa`, Go >= 1.27). Composing primitives (X-Wing combiner, RFC 10073 composite signatures, HKDF, AEAD) is allowed and must match `spec/` byte for byte.
 - Only edit the folders listed under "Owns". If a shared file needs a change, stop and write it up in the PR description instead.
 - Nothing is built or tested on the laptop. `make ci` runs inside the Witness build; scenarios run against the Witness preview URL.
 - After the PR is open, test through the Witness MCP: `witness wait` for the branch, call `$PREVIEW/run/<uc>` and `$PREVIEW/run/all`, read `witness logs` / `witness traces` on failure, then `witness test start` and `witness test finish` with the verdict and the harness JSON as evidence.

@@ -3,7 +3,7 @@
 Owner: L06-seal-data. Status: active.
 
 Service: `uc2-customers` (Go, port 8201, `cmd/customers`). Every customer's `name`, `email` and
-`ssn` are stored as PQS `seal_batch` fields (`packages/go/seal_batch`), each bound to
+`ssn` are stored as PQL `seal_batch` fields (`packages/go/seal_batch`), each bound to
 `("customers", <column>, <row id>)` in the AEAD associated data. One import (`POST /customers`) is
 one batch: one data key, wrapped once with X-Wing in a 1271-byte data-key record
 (`packages/go/rotate`) stored in `uc2_data_keys`; each field costs 29 bytes on top of its plaintext.

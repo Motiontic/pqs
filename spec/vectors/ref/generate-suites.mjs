@@ -1,15 +1,15 @@
-// Generate spec/vectors/suites.json (PQS-HIGH and PQS-CNSA, spec/suites.md §6-§8) — TEST ONLY.
+// Generate spec/vectors/suites.json (PQL-HIGH and PQL-CNSA, spec/suites.md §6-§8) — TEST ONLY.
 //
 //   node spec/vectors/ref/generate-suites.mjs --write
 //
-// The PQS-DEFAULT files (keys.json, seal*.json, sign*.json, tokens.json) are untouched; they keep
+// The PQL-DEFAULT files (keys.json, seal*.json, sign*.json, tokens.json) are untouched; they keep
 // the bytes committed in v0. Same rules as generate.mjs: seeds come from public labels, ML-KEM
 // encapsulation and ML-DSA / ECDSA signing take engine randomness, so the committed file is the
 // vector and check.mjs re-verifies it. Regenerating is a wire-format change and needs a human.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as R from './pqs-ref.mjs';
+import * as R from './pql-ref.mjs';
 
 if (!process.argv.includes('--write')) {
   console.error('refusing to overwrite committed vectors without --write');
@@ -17,7 +17,7 @@ if (!process.argv.includes('--write')) {
 }
 const OUT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const hex = (b) => Buffer.from(b).toString('hex');
-const label = (l, alg) => crypto.createHash(alg).update('PQS1 test vector seed ' + l).digest();
+const label = (l, alg) => crypto.createHash(alg).update('PQL1 test vector seed ' + l).digest();
 const NOTE = 'TEST ONLY. Public, deterministic test keys derived from fixed labels. Never use outside tests.';
 const { SUITE_HIGH: HIGH, SUITE_CNSA: CNSA } = R;
 
@@ -78,11 +78,11 @@ const env = (name) => Buffer.from(sealVectors.find((v) => v.name === name).envel
 const sealNeg = [];
 for (const [tag, suite, base] of [['high', HIGH, env('high-hello')], ['cnsa', CNSA, env('cnsa-hello')]]) {
   const Hd = R.sealHeaderLen(suite);
-  const ctE = 15 + R.MLKEM1024_CT_LEN; // P-384 point offset (PQS-HIGH)
+  const ctE = 15 + R.MLKEM1024_CT_LEN; // P-384 point offset (PQL-HIGH)
   const cases = [
     ['flip-suite-to-other', setSuite(base, suite === HIGH ? CNSA : HIGH), 'suite rewritten to the other v0.1 suite'],
-    ['suite-to-default', setSuite(base, R.SUITE_DEFAULT), 'suite rewritten to PQS-DEFAULT; kid belongs to another suite'],
-    ['suite-legacy', setSuite(base, R.SUITE_LEGACY), 'PQS-LEGACY is never valid for open'],
+    ['suite-to-default', setSuite(base, R.SUITE_DEFAULT), 'suite rewritten to PQL-DEFAULT; kid belongs to another suite'],
+    ['suite-legacy', setSuite(base, R.SUITE_LEGACY), 'PQL-LEGACY is never valid for open'],
     ['flip-kid', flip(base, 7), 'unknown key'],
     ['flip-kem-mlkem', flip(base, 15 + 100), 'ML-KEM-1024 ciphertext'],
     ['flip-nonce', flip(base, Hd - 1), 'nonce'],
@@ -113,10 +113,10 @@ for (const v of sealNeg) {
 const SIGN_KS = ['sign-high-a', 'sign-high-b', 'sign-cnsa-a'];
 const signCases = [
   ['high-empty', signHA, Buffer.alloc(0)],
-  ['high-hello', signHA, Buffer.from('release v0.1.0 (PQS-HIGH)', 'utf8')],
+  ['high-hello', signHA, Buffer.from('release v0.1.0 (PQL-HIGH)', 'utf8')],
   ['high-kib', signHB, Buffer.concat(Array.from({ length: 32 }, (_, i) => label('msg-high-kib-' + i, 'sha256')))],
   ['cnsa-empty', signCA, Buffer.alloc(0)],
-  ['cnsa-hello', signCA, Buffer.from('release v0.1.0 (PQS-CNSA)', 'utf8')],
+  ['cnsa-hello', signCA, Buffer.from('release v0.1.0 (PQL-CNSA)', 'utf8')],
 ];
 const signVectors = signCases.map(([name, key, msg]) => {
   const sig = R.signSuite(key, msg);
@@ -135,7 +135,7 @@ for (const [tag, suite, v] of [['high', HIGH, sv('high-hello')], ['cnsa', CNSA, 
   const cases = [
     ['flip-message', flip(m, 0), s, 'message edited'],
     ['flip-suite-to-other', m, setSuite(s, suite === HIGH ? CNSA : HIGH), 'suite rewritten'],
-    ['suite-to-default', m, setSuite(s, R.SUITE_DEFAULT), 'suite rewritten to PQS-DEFAULT'],
+    ['suite-to-default', m, setSuite(s, R.SUITE_DEFAULT), 'suite rewritten to PQL-DEFAULT'],
     ['flip-kid', m, flip(s, 7), 'unknown key'],
     ['flip-mldsa', m, flip(s, SH + 10), 'ML-DSA-87 part'],
     ['truncated-one-byte', m, s.subarray(0, s.length - 1), 'last byte missing'],
@@ -159,7 +159,7 @@ for (const v of signNeg) {
 
 // ---------- keyset files that every loader must reject ----------
 const b64 = R.b64u;
-const keyFile = (purpose, key) => ({ pqs_keyset: 0, purpose, keys: [{ kid: key.kid, suite: key.suite, status: 'primary', created: '2026-12-03T16:00:00Z', public: key.public, ...(key.secret ? { secret: key.secret } : {}) }] });
+const keyFile = (purpose, key) => ({ pql_keyset: 0, purpose, keys: [{ kid: key.kid, suite: key.suite, status: 'primary', created: '2026-12-03T16:00:00Z', public: key.public, ...(key.secret ? { secret: key.secret } : {}) }] });
 const withSecret = (k, secret) => {
   const s = Buffer.from(secret);
   return { kid: hex(k.kid), suite: R.SUITE_NAMES[k.suite], public: b64(k.publicKey), secret: b64(s) };
@@ -167,20 +167,20 @@ const withSecret = (k, secret) => {
 const hybridPub = (() => { const p = Buffer.from(sealHA.publicKey); const o = R.MLKEM1024_PK_LEN; p[o] = 0x06 | (p[o + 96] & 1); return p; })();
 const scalarN = Buffer.concat([sealHA.seed.subarray(0, 64), R.P384_N]);
 const scalar0 = Buffer.concat([sealHA.seed.subarray(0, 64), Buffer.alloc(48)]);
-const tokHigh = (() => { const seed = label('token-high', 'sha256'); const pk = crypto.createPublicKey(crypto.createPrivateKey({ key: seed, format: 'raw-seed', asymmetricKeyType: 'ml-dsa-87' })).export({ format: 'raw-public' }); return { kid: hex(R.kid(HIGH, R.PURPOSE.token, pk)), suite: 'PQS-HIGH', public: b64(pk), secret: b64(seed) }; })();
+const tokHigh = (() => { const seed = label('token-high', 'sha256'); const pk = crypto.createPublicKey(crypto.createPrivateKey({ key: seed, format: 'raw-seed', asymmetricKeyType: 'ml-dsa-87' })).export({ format: 'raw-public' }); return { kid: hex(R.kid(HIGH, R.PURPOSE.token, pk)), suite: 'PQL-HIGH', public: b64(pk), secret: b64(seed) }; })();
 const keysetNeg = [
   ['high-scalar-equals-n', 'P-384 scalar = n (out of range; some engines would reduce it)', keyFile('seal', withSecret(sealHA, scalarN))],
   ['high-scalar-zero', 'P-384 scalar = 0', keyFile('seal', withSecret(sealHA, scalar0))],
-  ['high-public-hybrid-point', 'public P-384 point in SEC1 hybrid form', keyFile('seal', { kid: hex(R.kid(HIGH, R.PURPOSE.seal, hybridPub)), suite: 'PQS-HIGH', public: b64(hybridPub) })],
-  ['high-public-wrong-length', 'PQS-HIGH seal public key one byte short', keyFile('seal', { kid: hex(R.kid(HIGH, R.PURPOSE.seal, sealHA.publicKey.subarray(1))), suite: 'PQS-HIGH', public: b64(sealHA.publicKey.subarray(1)) })],
-  ['high-suite-on-default-key', 'PQS-DEFAULT-sized key labelled PQS-HIGH', keyFile('seal', { kid: hex(R.kid(HIGH, R.PURPOSE.seal, R.xwingExpand(label('seal-a', 'sha256')).publicKey)), suite: 'PQS-HIGH', public: b64(R.xwingExpand(label('seal-a', 'sha256')).publicKey) })],
-  ['cnsa-kid-of-high', 'PQS-CNSA key whose kid was computed with the PQS-HIGH suite id', keyFile('sign', { kid: hex(R.kid(HIGH, R.PURPOSE.sign, signCA.publicKey)), suite: 'PQS-CNSA', public: b64(signCA.publicKey) })],
-  ['token-high', 'token keysets are PQS-DEFAULT only in v0.1', keyFile('token', tokHigh)],
+  ['high-public-hybrid-point', 'public P-384 point in SEC1 hybrid form', keyFile('seal', { kid: hex(R.kid(HIGH, R.PURPOSE.seal, hybridPub)), suite: 'PQL-HIGH', public: b64(hybridPub) })],
+  ['high-public-wrong-length', 'PQL-HIGH seal public key one byte short', keyFile('seal', { kid: hex(R.kid(HIGH, R.PURPOSE.seal, sealHA.publicKey.subarray(1))), suite: 'PQL-HIGH', public: b64(sealHA.publicKey.subarray(1)) })],
+  ['high-suite-on-default-key', 'PQL-DEFAULT-sized key labelled PQL-HIGH', keyFile('seal', { kid: hex(R.kid(HIGH, R.PURPOSE.seal, R.xwingExpand(label('seal-a', 'sha256')).publicKey)), suite: 'PQL-HIGH', public: b64(R.xwingExpand(label('seal-a', 'sha256')).publicKey) })],
+  ['cnsa-kid-of-high', 'PQL-CNSA key whose kid was computed with the PQL-HIGH suite id', keyFile('sign', { kid: hex(R.kid(HIGH, R.PURPOSE.sign, signCA.publicKey)), suite: 'PQL-CNSA', public: b64(signCA.publicKey) })],
+  ['token-high', 'token keysets are PQL-DEFAULT only in v0.1', keyFile('token', tokHigh)],
 ].map(([name, reason, keyset]) => ({ name, reason, keyset }));
 
 const out = {
-  format: 'pqs-vectors/v0', note: NOTE,
-  description: 'PQS-HIGH (0x0002) and PQS-CNSA (0x0003), spec/suites.md §6-§8. keys: seed is the secret (suites.md §8 sizes), public and kid derive from it. seal: open(keyset=seal_keyset) == plaintext, and seal with the test-only hook (hooks.kem_ciphertext, hooks.shared_secret, hooks.nonce) == envelope byte for byte. sign: verify(keyset=sign_keyset) succeeds; signing is randomized, so own output is checked by verifying it. seal_negative / sign_negative must fail with the single open / verify error. keyset_negative: every loader must reject the file.',
+  format: 'pql-vectors/v0', note: NOTE,
+  description: 'PQL-HIGH (0x0002) and PQL-CNSA (0x0003), spec/suites.md §6-§8. keys: seed is the secret (suites.md §8 sizes), public and kid derive from it. seal: open(keyset=seal_keyset) == plaintext, and seal with the test-only hook (hooks.kem_ciphertext, hooks.shared_secret, hooks.nonce) == envelope byte for byte. sign: verify(keyset=sign_keyset) succeeds; signing is randomized, so own output is checked by verifying it. seal_negative / sign_negative must fail with the single open / verify error. keyset_negative: every loader must reject the file.',
   keys: ALL.map(keyJson),
   seal_keyset: SEAL_KS, seal: sealVectors, seal_negative: sealNeg,
   sign_keyset: SIGN_KS, sign: signVectors, sign_negative: signNeg,

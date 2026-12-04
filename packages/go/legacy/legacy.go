@@ -1,5 +1,5 @@
 // Package legacy verifies classical RS256 / ES256 JWTs read-only during migration
-// (spec/suites.md section 5, PQS-LEGACY). There is deliberately no issue or sign function, and
+// (spec/suites.md section 5, PQL-LEGACY). There is deliberately no issue or sign function, and
 // LoadJWKS refuses JWKs carrying private key material, so this package can never mint a classical
 // token. New tokens come only from package tokens (ML-DSA-65).
 package legacy
@@ -22,7 +22,7 @@ import (
 	"time"
 	"unicode/utf8"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/internal/core"
 )
 
@@ -60,7 +60,7 @@ type Options struct {
 	Now time.Time
 }
 
-func errf(format string, a ...any) error { return fmt.Errorf("pqs: "+format, a...) }
+func errf(format string, a ...any) error { return fmt.Errorf("pql: "+format, a...) }
 
 func b64Field(j map[string]any, name string) ([]byte, error) {
 	s, _ := j[name].(string)
@@ -185,13 +185,13 @@ func LoadJWKS(data []byte) (*Keys, error) {
 }
 
 // VerifyJwt verifies a classical RS256 / ES256 JWT (read-only migration path) and returns its
-// claims. Every failure returns pqs.ErrVerify. alg must be exactly RS256 or ES256; no crit; the key
+// claims. Every failure returns pql.ErrVerify. alg must be exactly RS256 or ES256; no crit; the key
 // is chosen by kid when present and must match the alg; iss equal, aud contains the expected
 // audience; exp required, iat / nbf optional, 60 s skew.
 func VerifyJwt(token string, keys *Keys, opts Options) (Claims, error) {
 	c, ok := verify(token, keys, opts)
 	if !ok {
-		return nil, pqs.ErrVerify
+		return nil, pql.ErrVerify
 	}
 	return c, nil
 }

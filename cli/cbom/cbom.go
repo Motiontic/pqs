@@ -1,4 +1,4 @@
-// Package cbom implements `pqs cbom`: it turns a pqs scan report into a CycloneDX 1.7
+// Package cbom implements `pql cbom`: it turns a pql scan report into a CycloneDX 1.7
 // Cryptography Bill of Materials (CBOM) that validates against the official schema
 // (cli/cbom/schema/bom-1.7.schema.json, checked by cli/cbom/validate.py).
 //
@@ -12,7 +12,7 @@
 //   - TLS and SSH configuration files become assetType "protocol" with their cipher suites;
 //   - crypto dependencies from manifests become "library" components the application depends on.
 //
-// Every component carries the property pqs:quantumVulnerable ("true" or "false").
+// Every component carries the property pql:quantumVulnerable ("true" or "false").
 package cbom
 
 import (
@@ -37,10 +37,10 @@ import (
 // SpecVersion is the CycloneDX version written.
 const SpecVersion = "1.7"
 
-// Version of the pqs tool recorded in metadata.tools.
+// Version of the pql tool recorded in metadata.tools.
 const ToolVersion = "0.1.0"
 
-// BOM is the subset of the CycloneDX 1.7 document pqs writes.
+// BOM is the subset of the CycloneDX 1.7 document pql writes.
 type BOM struct {
 	Schema       string       `json:"$schema"`
 	BomFormat    string       `json:"bomFormat"`
@@ -280,7 +280,7 @@ func (b *builder) algorithm(alg, param, use string) string {
 	b.bom.Components = append(b.bom.Components, Component{
 		Type: "cryptographic-asset", BomRef: ref, Name: name,
 		CryptoProperties: &CryptoProperties{AssetType: "algorithm", AlgorithmProperties: ap, OID: info.OID},
-		Properties:       []Property{boolProp("pqs:quantumVulnerable", info.Vulnerable)},
+		Properties:       []Property{boolProp("pql:quantumVulnerable", info.Vulnerable)},
 	})
 	return ref
 }
@@ -335,7 +335,7 @@ var sha256Hex = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 
 func Build(rep *scan.Report, opt Options) (*BOM, error) {
 	if rep == nil || rep.Format != scan.ReportFormat {
-		return nil, errors.New("pqs cbom: not a " + scan.ReportFormat + " report")
+		return nil, errors.New("pql cbom: not a " + scan.ReportFormat + " report")
 	}
 	if opt.Timestamp.IsZero() {
 		opt.Timestamp = time.Now()
@@ -367,13 +367,13 @@ func Build(rep *scan.Report, opt Options) (*BOM, error) {
 		Metadata: Metadata{
 			Timestamp:  opt.Timestamp.UTC().Format(time.RFC3339),
 			Lifecycles: []Phase{{Phase: "discovery"}},
-			Tools: Tools{Components: []Component{{Type: "application", Name: "pqs", Version: ToolVersion,
-				Description: "pqs scan / pqs cbom (post-quantum migration scanner)"}}},
+			Tools: Tools{Components: []Component{{Type: "application", Name: "pql", Version: ToolVersion,
+				Description: "pql scan / pql cbom (post-quantum migration scanner)"}}},
 			Component: Component{Type: "application", BomRef: "app", Name: opt.Name},
 			Properties: []Property{
-				{Name: "pqs:scanFormat", Value: rep.Format},
-				{Name: "pqs:findings", Value: strconv.Itoa(len(rep.Findings))},
-				{Name: "pqs:quantumVulnerableFindings", Value: strconv.Itoa(vulnCount)},
+				{Name: "pql:scanFormat", Value: rep.Format},
+				{Name: "pql:findings", Value: strconv.Itoa(len(rep.Findings))},
+				{Name: "pql:quantumVulnerableFindings", Value: strconv.Itoa(vulnCount)},
 			},
 		},
 		Components: []Component{},
@@ -397,7 +397,7 @@ func Build(rep *scan.Report, opt Options) (*BOM, error) {
 	for _, f := range rep.Findings {
 		if f.Line < 0 {
 			// CycloneDX 1.7 occurrences.line has minimum 0; a --from report could carry anything.
-			return nil, fmt.Errorf("pqs cbom: %s: negative line %d in scan report", f.File, f.Line)
+			return nil, fmt.Errorf("pql cbom: %s: negative line %d in scan report", f.File, f.Line)
 		}
 		switch {
 		case f.Kind == "manifest" && f.Library != nil:
@@ -415,14 +415,14 @@ func Build(rep *scan.Report, opt Options) (*BOM, error) {
 				Description: "provides " + f.Algorithm,
 				Evidence:    &Evidence{Occurrences: []Occurrence{{Location: f.File, Line: f.Line}}},
 				Properties: []Property{
-					boolProp("pqs:quantumVulnerable", f.QuantumVulnerable),
-					{Name: "pqs:ecosystem", Value: f.Library.Ecosystem},
+					boolProp("pql:quantumVulnerable", f.QuantumVulnerable),
+					{Name: "pql:ecosystem", Value: f.Library.Ecosystem},
 				},
 			})
 
 		case f.Kind == "certificate" && f.Cert != nil:
 			if !sha256Hex.MatchString(f.Cert.SHA256) {
-				return nil, fmt.Errorf("pqs cbom: %s:%d: certificate finding without a SHA-256 fingerprint", f.File, f.Line)
+				return nil, fmt.Errorf("pql cbom: %s:%d: certificate finding without a SHA-256 fingerprint", f.File, f.Line)
 			}
 			if certs[f.Cert.SHA256] {
 				continue
@@ -448,7 +448,7 @@ func Build(rep *scan.Report, opt Options) (*BOM, error) {
 					RelatedCryptographicAssets: rel,
 				}},
 				Evidence:   &Evidence{Occurrences: []Occurrence{{Location: f.File, Line: f.Line, AdditionalContext: f.Cert.Format}}},
-				Properties: []Property{boolProp("pqs:quantumVulnerable", f.QuantumVulnerable)},
+				Properties: []Property{boolProp("pql:quantumVulnerable", f.QuantumVulnerable)},
 			})
 
 		case f.Kind == "key" || f.Kind == "ssh-key" || f.Kind == "jwks":
@@ -473,7 +473,7 @@ func Build(rep *scan.Report, opt Options) (*BOM, error) {
 					RelatedCryptographicAssets: []Related{{Type: "algorithm", Ref: algRef}},
 				}},
 				Evidence:   &Evidence{Occurrences: []Occurrence{{Location: f.File, Line: f.Line, AdditionalContext: f.Detail}}},
-				Properties: []Property{boolProp("pqs:quantumVulnerable", f.QuantumVulnerable)},
+				Properties: []Property{boolProp("pql:quantumVulnerable", f.QuantumVulnerable)},
 			})
 
 		case f.Kind == "tls-config" || f.Kind == "ssh-config":
@@ -550,7 +550,7 @@ func Build(rep *scan.Report, opt Options) (*BOM, error) {
 			Type: "cryptographic-asset", BomRef: b.unique("crypto/protocol/" + p.typ + "/" + p.file), Name: name,
 			CryptoProperties: &CryptoProperties{AssetType: "protocol", ProtocolProperties: pp},
 			Evidence:         &Evidence{Occurrences: p.occ},
-			Properties:       []Property{boolProp("pqs:quantumVulnerable", p.vuln)},
+			Properties:       []Property{boolProp("pql:quantumVulnerable", p.vuln)},
 		})
 	}
 
@@ -569,7 +569,7 @@ func Build(rep *scan.Report, opt Options) (*BOM, error) {
 			u = append(u, k)
 		}
 		sort.Strings(u)
-		c.Properties = append(c.Properties, Property{Name: "pqs:uses", Value: strings.Join(u, ",")})
+		c.Properties = append(c.Properties, Property{Name: "pql:uses", Value: strings.Join(u, ",")})
 	}
 
 	if len(libRefs) > 0 {
@@ -581,12 +581,12 @@ func Build(rep *scan.Report, opt Options) (*BOM, error) {
 
 // ---------- command line ----------
 
-const usage = `Usage: pqs cbom [--from SCAN.json] [--name NAME] [-o OUT] [--exclude NAME]... [PATH...]
+const usage = `Usage: pql cbom [--from SCAN.json] [--name NAME] [-o OUT] [--exclude NAME]... [PATH...]
 
 Writes a CycloneDX 1.7 Cryptography Bill of Materials (JSON). The input is either a report from
-"pqs scan --format json" (--from, "-" for stdin) or a fresh scan of PATH (default ".").
+"pql scan --format json" (--from, "-" for stdin) or a fresh scan of PATH (default ".").
 
-  --from SCAN.json   read a pqs-scan/v1 report instead of scanning
+  --from SCAN.json   read a pql-scan/v1 report instead of scanning
   --name NAME        name of the application in metadata.component (default: the scanned folder)
   -o OUT             write to OUT instead of stdout
   --exclude NAME     passed to the scan (repeatable)
@@ -599,7 +599,7 @@ type multi []string
 func (m *multi) String() string     { return strings.Join(*m, ",") }
 func (m *multi) Set(v string) error { *m = append(*m, v); return nil }
 
-// Main runs `pqs cbom` (args exclude the command name) and returns the exit code.
+// Main runs `pql cbom` (args exclude the command name) and returns the exit code.
 func Main(args []string, stdout, stderr io.Writer) int {
 	return run(args, os.Stdin, stdout, stderr)
 }
@@ -617,7 +617,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.BoolVar(help, "help", false, "")
 	pos, err := scan.ParseArgs(fs, args)
 	if err != nil {
-		fmt.Fprintf(stderr, "pqs cbom: %v\n%s", err, usage)
+		fmt.Fprintf(stderr, "pql cbom: %v\n%s", err, usage)
 		return 2
 	}
 	if *help {
@@ -627,7 +627,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	var rep *scan.Report
 	if *from != "" {
 		if len(pos) > 0 {
-			fmt.Fprintf(stderr, "pqs cbom: give --from or PATH, not both\n%s", usage)
+			fmt.Fprintf(stderr, "pql cbom: give --from or PATH, not both\n%s", usage)
 			return 2
 		}
 		var data []byte
@@ -637,12 +637,12 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 			data, err = os.ReadFile(*from)
 		}
 		if err != nil {
-			fmt.Fprintln(stderr, "pqs cbom:", err)
+			fmt.Fprintln(stderr, "pql cbom:", err)
 			return 1
 		}
 		rep = &scan.Report{}
 		if err := json.Unmarshal(data, rep); err != nil {
-			fmt.Fprintln(stderr, "pqs cbom: reading scan report:", err)
+			fmt.Fprintln(stderr, "pql cbom: reading scan report:", err)
 			return 1
 		}
 	} else {
@@ -661,11 +661,11 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	b, err := json.MarshalIndent(bom, "", "  ")
 	if err != nil {
-		fmt.Fprintln(stderr, "pqs cbom:", err)
+		fmt.Fprintln(stderr, "pql cbom:", err)
 		return 1
 	}
 	if err := scan.WriteOut(*out, append(b, '\n'), stdout); err != nil {
-		fmt.Fprintln(stderr, "pqs cbom:", err)
+		fmt.Fprintln(stderr, "pql cbom:", err)
 		return 1
 	}
 	return 0

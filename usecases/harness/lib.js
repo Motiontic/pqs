@@ -1,4 +1,4 @@
-// Scenario discovery and execution for the PQS use-case harness.
+// Scenario discovery and execution for the PQL use-case harness.
 //
 // A use case is a folder usecases/ucN-<name>/ with a scenario.json. The harness never needs editing
 // when a use case is added or goes live: it rediscovers folders on every request.
@@ -26,7 +26,7 @@ const SERVICE_RE = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
 export const STATUSES = ['pending', 'active'];
 
 export function serviceEnvName(service) {
-  return 'PQS_' + service.toUpperCase().replace(/-/g, '_') + '_URL';
+  return 'PQL_' + service.toUpperCase().replace(/-/g, '_') + '_URL';
 }
 
 export function validateScenario(folder, s) {

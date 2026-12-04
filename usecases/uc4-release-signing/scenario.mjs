@@ -1,15 +1,15 @@
-// uc4 scenario: a release signed by `pqs sign --release` (detached .pqssig) is checked by the Node
+// uc4 scenario: a release signed by `pql sign --release` (detached .pqlsig) is checked by the Node
 // installer before it installs. Contract: usecases/harness/lib.js (run(ctx) -> { checks }).
 import crypto from 'node:crypto';
 
-const STRIP = 64; // Ed25519 signature: the classic half at the end of a PQSG composite signature
+const STRIP = 64; // Ed25519 signature: the classic half at the end of a PQLG composite signature
 
 function decodeSig(text) {
   const t = text.trim();
-  if (!t.startsWith('pqsg.')) throw new Error('not a pqsg text signature');
+  if (!t.startsWith('pqlg.')) throw new Error('not a pqlg text signature');
   return Buffer.from(t.slice(5), 'base64url');
 }
-const encodeSig = (b) => 'pqsg.' + Buffer.from(b).toString('base64url') + '\n';
+const encodeSig = (b) => 'pqlg.' + Buffer.from(b).toString('base64url') + '\n';
 
 export async function run(ctx) {
   const base = ctx.urls['uc4-installer'];
@@ -43,7 +43,7 @@ export async function run(ctx) {
     checks.push({
       name: 'valid install ok',
       ok: r.status === 200 && r.body.installed === true && r.body.sha256 === want && sig.length === 3388,
-      detail: `.pqssig ${signature.trim().length} chars (${sig.length}-byte PQSG); install ${show(r)}`,
+      detail: `.pqlsig ${signature.trim().length} chars (${sig.length}-byte PQLG); install ${show(r)}`,
     });
   }
 
@@ -62,7 +62,7 @@ export async function run(ctx) {
     });
   }
 
-  // 3. wrong key: a valid PQSG over the same artifact from an untrusted keyset
+  // 3. wrong key: a valid PQLG over the same artifact from an untrusted keyset
   {
     const r = await install(name, artifact, wrongSig);
     checks.push({ name: 'wrong key fails', ok: rejected(r) && wrongSig !== signature, detail: show(r) });

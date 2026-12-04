@@ -1,8 +1,8 @@
-// uc8 scenario: scan the seeded legacy Node app, write and validate its CBOM, then swap it to PQS
+// uc8 scenario: scan the seeded legacy Node app, write and validate its CBOM, then swap it to PQL
 // and check that old and new tokens both work, new data is PQ-only, and token attacks fail.
 // Contract: usecases/harness/lib.js (run(ctx) -> { checks: [{ name, ok, detail }] }).
 //
-// Needs bin/pqs-scan (built by `make build` from cmd/pqs-scan) and python3 with jsonschema
+// Needs bin/pql-scan (built by `make build` from cmd/pql-scan) and python3 with jsonschema
 // (installed by `make ci` from requirements.txt) for cli/cbom/validate.py.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -18,7 +18,7 @@ export async function run(ctx) {
   const base = ctx.urls['uc8-legacy'];
   const checks = [];
   const add = (name, ok, detail) => checks.push({ name, ok: ok === true, ...(detail !== undefined ? { detail } : {}) });
-  const bin = path.join(ctx.dir, 'bin', 'pqs-scan');
+  const bin = path.join(ctx.dir, 'bin', 'pql-scan');
   const validator = path.resolve(ctx.dir, '..', '..', 'cli', 'cbom', 'validate.py');
 
   async function call(method, p, { body, token } = {}) {
@@ -30,9 +30,9 @@ export async function run(ctx) {
     try { json = await r.json(); } catch { /* not JSON */ }
     return { status: r.status, body: json };
   }
-  const pqsScan = (args) => exec(bin, args, { timeout: 60000, maxBuffer: 64 << 20, signal: ctx.signal });
+  const pqlScan = (args) => exec(bin, args, { timeout: 60000, maxBuffer: 64 << 20, signal: ctx.signal });
 
-  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pqs-uc8-'));
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'pql-uc8-'));
   try {
     const reset = await call('POST', '/admin/reset');
     if (reset.status !== 200) throw new Error(`reset: HTTP ${reset.status}`);
@@ -44,7 +44,7 @@ export async function run(ctx) {
     fs.mkdirSync(path.join(app, 'public'));
     fs.writeFileSync(path.join(app, 'public', 'jwks.json'), JSON.stringify(jwks.body, null, 2) + '\n');
     if (!fs.existsSync(bin)) throw new Error(`${bin} is missing (make build)`);
-    const scan = JSON.parse((await pqsScan(['scan', '--format', 'json', app])).stdout);
+    const scan = JSON.parse((await pqlScan(['scan', '--format', 'json', app])).stdout);
     const seeds = JSON.parse(fs.readFileSync(path.join(ctx.dir, 'seeded.json'), 'utf8')).seeds;
     const missing = [];
     for (const s of seeds) {
@@ -61,7 +61,7 @@ export async function run(ctx) {
     add('scan output carries no key material', !leaked);
 
     // ---- 2. the migrated code scans quantum-safe ----
-    const mig = JSON.parse((await pqsScan(['scan', '--format', 'json', path.join(ctx.dir, 'migrated.js')])).stdout);
+    const mig = JSON.parse((await pqlScan(['scan', '--format', 'json', path.join(ctx.dir, 'migrated.js')])).stdout);
     const migAlgs = mig.findings.map((f) => `${f.algorithm}${f.quantumVulnerable ? '!' : ''}`);
     add('scan classifies the migrated code as quantum-safe',
       mig.findings.length > 0 && mig.findings.every((f) => f.quantumVulnerable === false) && migAlgs.includes('ML-DSA-65') && migAlgs.includes('X-Wing'),
@@ -69,7 +69,7 @@ export async function run(ctx) {
 
     // ---- 3. CBOM: CycloneDX 1.7, official schema ----
     const bomPath = path.join(tmp, 'legacy-shop.cdx.json');
-    await pqsScan(['cbom', '--name', 'legacy-shop', '-o', bomPath, app]);
+    await pqlScan(['cbom', '--name', 'legacy-shop', '-o', bomPath, app]);
     let schemaOk = false;
     let schemaDetail;
     try {
@@ -81,7 +81,7 @@ export async function run(ctx) {
     }
     const bom = JSON.parse(fs.readFileSync(bomPath, 'utf8'));
     add('cbom validates against the official CycloneDX 1.7 schema', schemaOk && bom.specVersion === '1.7', schemaDetail);
-    const qv = (name) => bom.components.find((c) => c.name === name)?.properties?.find((p) => p.name === 'pqs:quantumVulnerable')?.value;
+    const qv = (name) => bom.components.find((c) => c.name === name)?.properties?.find((p) => p.name === 'pql:quantumVulnerable')?.value;
     add('cbom marks RS256, RSA-OAEP and ECDH-P256 quantum-vulnerable', qv('RS256') === 'true' && qv('RSA-OAEP') === 'true' && qv('ECDH-P256') === 'true',
       `RS256=${qv('RS256')} RSA-OAEP=${qv('RSA-OAEP')} ECDH-P256=${qv('ECDH-P256')}`);
 
@@ -103,7 +103,7 @@ export async function run(ctx) {
 
     // ---- 5. swap ----
     const swap = await call('POST', '/admin/swap');
-    add('swap to PQS', swap.status === 200 && swap.body?.mode === 'pqs');
+    add('swap to PQL', swap.status === 200 && swap.body?.mode === 'pql');
 
     // ---- 6. old tokens and old data after the swap ----
     const me1 = await call('GET', '/me', { token: oldToken });
@@ -125,17 +125,17 @@ export async function run(ctx) {
       const w = await call('POST', '/records', { body: { data } });
       const raw = await call('GET', `/records/${w.body?.id}/raw`);
       const blob = raw.body?.blob ?? '';
-      const env = blob.startsWith('pqs1.') ? Buffer.from(blob.slice(5), 'base64url') : Buffer.alloc(0);
-      const envOk = env.length === 1195 + Buffer.byteLength(data) && env.subarray(0, 4).toString('latin1') === 'PQS1' && env[4] === 0 && env.readUInt16BE(5) === 0x0001;
+      const env = blob.startsWith('pql1.') ? Buffer.from(blob.slice(5), 'base64url') : Buffer.alloc(0);
+      const envOk = env.length === 1195 + Buffer.byteLength(data) && env.subarray(0, 4).toString('latin1') === 'PQL1' && env[4] === 0 && env.readUInt16BE(5) === 0x0001;
       const back = await call('GET', `/records/${w.body?.id}`);
-      if (w.body?.format !== 'pqs1' || raw.body?.format !== 'pqs1' || !envOk || back.body?.data !== data) problems.push(`record ${JSON.stringify(data)}: format ${raw.body?.format}, envelope ${envOk ? 'ok' : 'bad'}`);
+      if (w.body?.format !== 'pql1' || raw.body?.format !== 'pql1' || !envOk || back.body?.data !== data) problems.push(`record ${JSON.stringify(data)}: format ${raw.body?.format}, envelope ${envOk ? 'ok' : 'bad'}`);
       if (blob.includes('"ek"') || blob.includes('legacy-rsa-oaep')) problems.push('legacy RSA-OAEP material in a new record');
     }
     const hs2 = await call('POST', '/handshake', { body: { publicKey: crypto.createECDH('prime256v1').generateKeys().toString('base64') } });
     if (hs2.status !== 410) problems.push(`ECDH handshake still served (HTTP ${hs2.status})`);
     if (newLogin.body?.alg === 'RS256') problems.push('new login issued RS256');
     add('new data is PQ-only', problems.length === 0,
-      problems.length ? problems.join('; ') : 'new records are PQS1 envelopes (suite 0x0001 PQS-DEFAULT, X-Wing); ECDH handshake 410; new tokens ML-DSA-65');
+      problems.length ? problems.join('; ') : 'new records are PQL1 envelopes (suite 0x0001 PQL-DEFAULT, X-Wing); ECDH handshake 410; new tokens ML-DSA-65');
 
     // ---- 9. attacks ----
     const rejected = async (name, token) => {

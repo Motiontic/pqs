@@ -1,9 +1,9 @@
-// Package policy loads pqs.policy.yaml, the one file that picks a suite and the app-wide crypto
+// Package policy loads pql.policy.yaml, the one file that picks a suite and the app-wide crypto
 // switches. v0 reads a strict, flat subset of YAML (no third-party parser):
 //
-//	suite: PQS-DEFAULT       # PQS-DEFAULT | PQS-HIGH | PQS-CNSA (spec/suites.md)
+//	suite: PQL-DEFAULT       # PQL-DEFAULT | PQL-HIGH | PQL-CNSA (spec/suites.md)
 //	fips: false              # true = only a FIPS 140-3 validated engine may run
-//	legacy: verify-only      # verify-only | deny: may PQS-LEGACY keys read old data?
+//	legacy: verify-only      # verify-only | deny: may PQL-LEGACY keys read old data?
 //	rotate_every: 90d        # optional rotation reminder: <n>d, <n>h, <n>m or <n>s
 //	cbom: ./cbom.json        # optional CBOM output path
 //
@@ -18,11 +18,11 @@ import (
 	"strings"
 	"time"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 )
 
 // FileName is the conventional policy file name.
-const FileName = "pqs.policy.yaml"
+const FileName = "pql.policy.yaml"
 
 // Legacy modes.
 const (
@@ -32,24 +32,24 @@ const (
 
 // Policy is a loaded policy.
 type Policy struct {
-	Suite       string        // "PQS-DEFAULT", "PQS-HIGH" or "PQS-CNSA"
+	Suite       string        // "PQL-DEFAULT", "PQL-HIGH" or "PQL-CNSA"
 	FIPS        bool          // only a FIPS 140-3 validated engine may run
 	Legacy      string        // LegacyVerifyOnly or LegacyDeny
 	RotateEvery time.Duration // 0 = not set
 	CBOM        string        // "" = not set
 }
 
-// Default returns the policy used when no file is given: PQS-DEFAULT, no FIPS switch, legacy
+// Default returns the policy used when no file is given: PQL-DEFAULT, no FIPS switch, legacy
 // keys denied.
 func Default() *Policy {
-	return &Policy{Suite: "PQS-DEFAULT", Legacy: LegacyDeny}
+	return &Policy{Suite: "PQL-DEFAULT", Legacy: LegacyDeny}
 }
 
 func errf(line int, format string, a ...any) error {
 	if line > 0 {
-		return fmt.Errorf("%w: line %d: "+format, append([]any{pqs.ErrPolicy, line}, a...)...)
+		return fmt.Errorf("%w: line %d: "+format, append([]any{pql.ErrPolicy, line}, a...)...)
 	}
-	return fmt.Errorf("%w: "+format, append([]any{pqs.ErrPolicy}, a...)...)
+	return fmt.Errorf("%w: "+format, append([]any{pql.ErrPolicy}, a...)...)
 }
 
 // Load parses policy file bytes. Missing keys keep their Default values.
@@ -79,8 +79,8 @@ func Load(data []byte) (*Policy, error) {
 		seen[key] = true
 		switch key {
 		case "suite":
-			if val != "PQS-DEFAULT" && val != "PQS-HIGH" && val != "PQS-CNSA" {
-				return nil, errf(n, "suite %q is not supported (want PQS-DEFAULT, PQS-HIGH or PQS-CNSA)", val)
+			if val != "PQL-DEFAULT" && val != "PQL-HIGH" && val != "PQL-CNSA" {
+				return nil, errf(n, "suite %q is not supported (want PQL-DEFAULT, PQL-HIGH or PQL-CNSA)", val)
 			}
 			p.Suite = val
 		case "fips":

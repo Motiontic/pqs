@@ -1,8 +1,8 @@
-// Command pqs is the PQS command line: keys, seal, open, sign and verify (L03), plus release
+// Command pql is the PQL command line: keys, seal, open, sign and verify (L03), plus release
 // signing, `sign --release` / `verify --release` (L07, cli/release), and `scan` / `cbom` (L10,
 // cli/scan and cli/cbom). The logic lives in packages/go/cli, cli/release, cli/scan and cli/cbom.
 //
-//	go build -o bin/pqs .
+//	go build -o bin/pql .
 package main
 
 import (
@@ -14,7 +14,7 @@ import (
 )
 
 func main() {
-	// L10: pqs scan and pqs cbom (cli/scan, cli/cbom).
+	// L10: pql scan and pql cbom (cli/scan, cli/cbom).
 	if len(os.Args) > 1 {
 		switch os.Args[1] {
 		case "scan":

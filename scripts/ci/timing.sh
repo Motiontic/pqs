@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# make timing: dudect-style timing tests on PQS's own compare and parse paths in each SDK, and the
+# make timing: dudect-style timing tests on PQL's own compare and parse paths in each SDK, and the
 # vendored NIST ACVP vectors (ML-KEM, ML-DSA) through each engine (timing/, L11).
 source "$(dirname "$0")/common.sh"
 

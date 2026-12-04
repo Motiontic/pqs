@@ -1,6 +1,6 @@
 package core
 
-// PQS-HIGH (0x0002) and PQS-CNSA (0x0003), spec/suites.md sections 6-8. Every primitive is the Go
+// PQL-HIGH (0x0002) and PQL-CNSA (0x0003), spec/suites.md sections 6-8. Every primitive is the Go
 // standard library (crypto/mlkem 1024, crypto/mldsa MLDSA87, crypto/ecdh P384, crypto/ecdsa P384,
 // crypto/sha3, crypto/sha512); this file only composes them as the spec says.
 
@@ -41,16 +41,16 @@ const (
 
 var (
 	p384N, _         = hex.DecodeString("ffffffffffffffffffffffffffffffffffffffffffffffffc7634d81f4372ddf581a0db248b0a77aecec196accc52973")
-	highKEMLabel     = []byte("PQS-HIGH MLKEM1024-P384")
+	highKEMLabel     = []byte("PQL-HIGH MLKEM1024-P384")
 	composite87Label = "COMPSIG-MLDSA87-ECDSA-P384-SHA512"
-	errSuite         = errors.New("pqs: suite key failure")
+	errSuite         = errors.New("pql: suite key failure")
 	p384ScalarZero   = make([]byte, P384ScalarLen)
 )
 
 // ---------- P-384 encodings (section 6.1) ----------
 
 // checkP384Scalar checks a private scalar on its bytes before any engine sees it: 48 bytes,
-// big-endian, 1 <= d < n. Engines differ on out-of-range scalars, so PQS never relies on them.
+// big-endian, 1 <= d < n. Engines differ on out-of-range scalars, so PQL never relies on them.
 func checkP384Scalar(d []byte) error {
 	if len(d) != P384ScalarLen || bytes.Equal(d, p384ScalarZero) || bytes.Compare(d, p384N) >= 0 {
 		return errSuite
@@ -90,23 +90,23 @@ func p384ECDHPublic(p []byte) (*ecdh.PublicKey, error) {
 	return k, nil
 }
 
-// ---------- PQS-HIGH seal: MLKEM1024-P384 hybrid KEM (section 6.2) ----------
+// ---------- PQL-HIGH seal: MLKEM1024-P384 hybrid KEM (section 6.2) ----------
 
-// HighKEMPublic is a parsed PQS-HIGH seal public key: ML-KEM-1024 ek (1568) || P-384 point (97).
+// HighKEMPublic is a parsed PQL-HIGH seal public key: ML-KEM-1024 ek (1568) || P-384 point (97).
 type HighKEMPublic struct {
 	ek  *mlkem.EncapsulationKey1024
 	pkE *ecdh.PublicKey
 	raw []byte
 }
 
-// HighKEMPrivate is a PQS-HIGH seal secret key: ML-KEM-1024 seed d || z (64) || P-384 scalar (48).
+// HighKEMPrivate is a PQL-HIGH seal secret key: ML-KEM-1024 seed d || z (64) || P-384 scalar (48).
 type HighKEMPrivate struct {
 	dk  *mlkem.DecapsulationKey1024
 	skE *ecdh.PrivateKey
 	pub *HighKEMPublic
 }
 
-// HighKEMFromSecret expands a 112-byte PQS-HIGH seal secret.
+// HighKEMFromSecret expands a 112-byte PQL-HIGH seal secret.
 func HighKEMFromSecret(secret []byte) (*HighKEMPrivate, error) {
 	if len(secret) != HighKEMSecretLen {
 		return nil, errSuite
@@ -124,7 +124,7 @@ func HighKEMFromSecret(secret []byte) (*HighKEMPrivate, error) {
 	return &HighKEMPrivate{dk: dk, skE: skE, pub: &HighKEMPublic{ek: ek, pkE: skE.PublicKey(), raw: raw}}, nil
 }
 
-// ParseHighKEMPublic parses a 1665-byte PQS-HIGH seal public key.
+// ParseHighKEMPublic parses a 1665-byte PQL-HIGH seal public key.
 func ParseHighKEMPublic(pk []byte) (*HighKEMPublic, error) {
 	if len(pk) != HighKEMPKLen {
 		return nil, errSuite
@@ -191,7 +191,7 @@ func (x *HighKEMPrivate) Decaps(ct []byte) ([]byte, error) {
 	return highCombine(ssM, ssE, ctE, x.pub.pkE.Bytes()), nil
 }
 
-// ---------- PQS-CNSA seal: ML-KEM-1024 (section 7.1) ----------
+// ---------- PQL-CNSA seal: ML-KEM-1024 (section 7.1) ----------
 
 // CNSAKEMPublic is a 1568-byte ML-KEM-1024 encapsulation key.
 type CNSAKEMPublic struct {
@@ -251,23 +251,23 @@ func (x *CNSAKEMPrivate) Decaps(ct []byte) ([]byte, error) {
 	return ss, nil
 }
 
-// ---------- PQS-HIGH sign: composite ML-DSA-87 + ECDSA-P384-SHA512 (section 6.3) ----------
+// ---------- PQL-HIGH sign: composite ML-DSA-87 + ECDSA-P384-SHA512 (section 6.3) ----------
 
-// Composite87Private is a PQS-HIGH sign key: ML-DSA-87 seed (32) || P-384 scalar (48).
+// Composite87Private is a PQL-HIGH sign key: ML-DSA-87 seed (32) || P-384 scalar (48).
 type Composite87Private struct {
 	skD *mldsa.PrivateKey
 	skE *ecdsa.PrivateKey
 	pub *Composite87Public
 }
 
-// Composite87Public is a PQS-HIGH sign public key: ML-DSA-87 (2592) || P-384 point (97).
+// Composite87Public is a PQL-HIGH sign public key: ML-DSA-87 (2592) || P-384 point (97).
 type Composite87Public struct {
 	pkD *mldsa.PublicKey
 	pkE *ecdsa.PublicKey
 	raw []byte
 }
 
-// Composite87FromSecret expands an 80-byte PQS-HIGH sign secret.
+// Composite87FromSecret expands an 80-byte PQL-HIGH sign secret.
 func Composite87FromSecret(secret []byte) (*Composite87Private, error) {
 	if len(secret) != Composite87SecretLen || checkP384Scalar(secret[MLDSA87SeedLen:]) != nil {
 		return nil, errSuite
@@ -288,7 +288,7 @@ func Composite87FromSecret(secret []byte) (*Composite87Private, error) {
 	return &Composite87Private{skD: skD, skE: skE, pub: &Composite87Public{pkD: skD.PublicKey(), pkE: &skE.PublicKey, raw: raw}}, nil
 }
 
-// ParseComposite87Public parses a 2689-byte PQS-HIGH sign public key.
+// ParseComposite87Public parses a 2689-byte PQL-HIGH sign public key.
 func ParseComposite87Public(pk []byte) (*Composite87Public, error) {
 	if len(pk) != Composite87PKLen || checkP384Point(pk[MLDSA87PKLen:]) != nil {
 		return nil, errSuite
@@ -311,7 +311,7 @@ func (c *Composite87Private) Public() *Composite87Public { return c.pub }
 func (p *Composite87Public) Bytes() []byte { return append([]byte(nil), p.raw...) }
 
 // Composite87Message builds M' = Prefix || Label || u8(len(ctx)) || ctx || SHA-512(M) with the
-// PQS-HIGH label.
+// PQL-HIGH label.
 func Composite87Message(ctx, msg []byte) ([]byte, error) {
 	return compositeMessage(composite87Label, ctx, msg)
 }
@@ -338,7 +338,7 @@ func (c *Composite87Private) Sign(ctx, msg []byte) ([]byte, error) {
 	return out, nil
 }
 
-// Verify reports whether sig is a valid PQS-HIGH composite signature. Both halves are always
+// Verify reports whether sig is a valid PQL-HIGH composite signature. Both halves are always
 // evaluated; the result is the AND of the two.
 func (p *Composite87Public) Verify(ctx, msg, sig []byte) bool {
 	if len(sig) != Composite87SigLen {
@@ -356,9 +356,9 @@ func (p *Composite87Public) Verify(ctx, msg, sig []byte) bool {
 	return okD && okE
 }
 
-// ---------- PQS-CNSA sign: ML-DSA-87 (section 7.2) ----------
+// ---------- PQL-CNSA sign: ML-DSA-87 (section 7.2) ----------
 
-// MLDSA87Private is a PQS-CNSA sign key from its 32-byte seed.
+// MLDSA87Private is a PQL-CNSA sign key from its 32-byte seed.
 type MLDSA87Private struct {
 	sk  *mldsa.PrivateKey
 	pub *MLDSA87Public

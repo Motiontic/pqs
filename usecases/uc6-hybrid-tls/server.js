@@ -1,4 +1,4 @@
-// uc6-tls-server: Node TLS server using pqs.tls (X25519MLKEM768), port PORT (default 8601).
+// uc6-tls-server: Node TLS server using pql.tls (X25519MLKEM768), port PORT (default 8601).
 //
 // One port carries both plain HTTP and TLS: the first byte of each connection decides (0x16 is a
 // TLS handshake record). Witness health-checks the plain side.
@@ -10,9 +10,9 @@
 //   GET /whoami   { group, mode, protocol, cipher, servername }: the negotiated key-exchange group
 //
 // The TLS server name picks the policy:
-//   uc6-tls-server            strict:   pqs.tls.serverOptions()                  X25519MLKEM768 only
-//   fallback.uc6-tls-server   fallback: pqs.tls.serverOptions({fallback: true})  also X25519
-// Any other or missing name gets strict, unless PQS_TLS_FALLBACK=1 makes the default fallback.
+//   uc6-tls-server            strict:   pql.tls.serverOptions()                  X25519MLKEM768 only
+//   fallback.uc6-tls-server   fallback: pql.tls.serverOptions({fallback: true})  also X25519
+// Any other or missing name gets strict, unless PQL_TLS_FALLBACK=1 makes the default fallback.
 'use strict';
 const http = require('node:http');
 const net = require('node:net');
@@ -111,23 +111,23 @@ function send(res, code, body) {
 }
 
 async function main() {
-  const pqstls = await sdk('tls/index.ts');
+  const pqltls = await sdk('tls/index.ts');
   const { selfSigned } = await sdk('tls/selfsigned.ts');
   const port = Number(process.env.PORT) || 8601;
-  const defaultFallback = process.env.PQS_TLS_FALLBACK === '1';
+  const defaultFallback = process.env.PQL_TLS_FALLBACK === '1';
 
   // Throwaway identity, made at start-up and never written to disk.
   const id = selfSigned([STRICT_NAME, FALLBACK_NAME, 'localhost', '127.0.0.1']);
   const contexts = {
-    strict: tls.createSecureContext(pqstls.serverOptions({ key: id.key, cert: id.cert })),
-    fallback: tls.createSecureContext(pqstls.serverOptions({ key: id.key, cert: id.cert, fallback: true })),
+    strict: tls.createSecureContext(pqltls.serverOptions({ key: id.key, cert: id.cert })),
+    fallback: tls.createSecureContext(pqltls.serverOptions({ key: id.key, cert: id.cert, fallback: true })),
   };
   const modeFor = (sni) => (sni === FALLBACK_NAME ? 'fallback' : sni === STRICT_NAME ? 'strict' : defaultFallback ? 'fallback' : 'strict');
 
   const plain = http.createServer((req, res) => {
     if (req.method !== 'GET' && req.method !== 'HEAD') return send(res, 405, { error: 'method not allowed' });
     const url = req.url.split('?')[0];
-    if (url === '/health') return send(res, 200, { ok: true, service: SERVICE, groups: { strict: pqstls.groups(), fallback: pqstls.groups({ fallback: true }) }, default_mode: defaultFallback ? 'fallback' : 'strict' });
+    if (url === '/health') return send(res, 200, { ok: true, service: SERVICE, groups: { strict: pqltls.groups(), fallback: pqltls.groups({ fallback: true }) }, default_mode: defaultFallback ? 'fallback' : 'strict' });
     if (url === '/cert') {
       res.writeHead(200, { 'content-type': 'application/x-pem-file', 'cache-control': 'no-store', 'x-fingerprint-sha256': id.fingerprint256 });
       return res.end(id.cert);
@@ -143,8 +143,8 @@ async function main() {
     const c = s.getCipher();
     return send(res, 200, {
       tls: true,
-      group: pqstls.negotiatedGroup(s),
-      mode: s.pqsMode,
+      group: pqltls.negotiatedGroup(s),
+      mode: s.pqlMode,
       protocol: s.getProtocol(),
       cipher: c && c.name,
       servername: s.servername || null,
@@ -163,14 +163,14 @@ async function main() {
       if (!first) return raw.destroy();
       if (!first.tls) return plain.emit('connection', replay(raw, first.head));
       const mode = modeFor(first.sni);
-      const sock = pqstls.accept(raw, { secureContext: contexts[mode] }, first.head);
-      sock.pqsMode = mode;
+      const sock = pqltls.accept(raw, { secureContext: contexts[mode] }, first.head);
+      sock.pqlMode = mode;
       sock.on('error', (e) => {
         console.log(`${SERVICE}: handshake refused (${mode}, sni=${first.sni || '-'}): ${e.code || e.message}`);
         sock.destroy();
       });
       sock.once('secure', () => {
-        console.log(`${SERVICE}: ${mode} handshake, group=${pqstls.negotiatedGroup(sock)}`);
+        console.log(`${SERVICE}: ${mode} handshake, group=${pqltls.negotiatedGroup(sock)}`);
         secure.emit('connection', sock);
       });
     })

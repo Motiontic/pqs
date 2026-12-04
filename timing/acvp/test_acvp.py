@@ -1,5 +1,5 @@
 """NIST ACVP vectors (FIPS 203 ML-KEM, FIPS 204 ML-DSA) through pyca/cryptography, the Python engine
-PQS wraps. Vendored subset: timing/acvp/acvp-subset.json (source URL inside).
+PQL wraps. Vendored subset: timing/acvp/acvp-subset.json (source URL inside).
 
     python3 -m unittest discover -s timing/acvp -p 'test_*.py'
 

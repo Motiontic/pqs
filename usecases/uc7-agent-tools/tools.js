@@ -1,5 +1,5 @@
-// uc7-tools: a JSON-RPC 2.0 tool server that runs only signed agent tool calls (pqs-call/v0) and
-// writes every decision to a hash-chained, signed audit log (pqs-audit/v0). Format:
+// uc7-tools: a JSON-RPC 2.0 tool server that runs only signed agent tool calls (pql-call/v0) and
+// writes every decision to a hash-chained, signed audit log (pql-audit/v0). Format:
 // packages/go/audit/FORMAT.md. Owner: L09-agent-audit.
 //
 //   GET  /health              up
@@ -9,8 +9,8 @@
 //   GET  /keys/audit-public   the public sign keyset that verifies the log
 //   POST /audit/verify        body: a log (JSON Lines); verified with this server's audit key
 //
-// Trust: the server knows one agent, PQS_UC7_AGENT_ID (default "uc7-agent"). Its public sign keyset
-// is fetched once from the agent's internal URL (PQS_UC7_AGENT_URL/keys/public) and pinned for the
+// Trust: the server knows one agent, PQL_UC7_AGENT_ID (default "uc7-agent"). Its public sign keyset
+// is fetched once from the agent's internal URL (PQL_UC7_AGENT_URL/keys/public) and pinned for the
 // life of the process; calls under any other agent id, or signed by any other key, are refused.
 // In production the agent's public keyset is provisioned out of band instead.
 'use strict';
@@ -18,8 +18,8 @@ const http = require('node:http');
 
 const SERVICE = 'uc7-tools';
 const port = Number(process.env.PORT) || 8702;
-const AGENT_ID = process.env.PQS_UC7_AGENT_ID || 'uc7-agent';
-const AGENT_URL = process.env.PQS_UC7_AGENT_URL || '';
+const AGENT_ID = process.env.PQL_UC7_AGENT_ID || 'uc7-agent';
+const AGENT_URL = process.env.PQL_UC7_AGENT_URL || '';
 const MAX_BODY = 256 * 1024;
 const MAX_ENTRIES = 10000; // the log is in memory; when it is full every call is refused (fail closed)
 // POST /audit/verify must take a full log: an entry is about 5 KB (mostly its ML-DSA-65 + Ed25519
@@ -163,7 +163,7 @@ async function main() {
         // would turn "1.0" or "1e3" into an integer, so such a ts is kept as its source text and
         // verifyCall refuses the call as malformed.
         body = JSON.parse(await readBody(req), function (key, value, ctx) {
-          if (key === 'ts' && typeof value === 'number' && this && this.v === 'pqs-call/v0' && !/^(0|[1-9][0-9]*)$/.test(ctx?.source ?? '')) return String(ctx?.source ?? value);
+          if (key === 'ts' && typeof value === 'number' && this && this.v === 'pql-call/v0' && !/^(0|[1-9][0-9]*)$/.test(ctx?.source ?? '')) return String(ctx?.source ?? value);
           return value;
         });
       } catch (e) {

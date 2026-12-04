@@ -2,13 +2,13 @@
 # make fuzz: time-boxed fuzzing of the envelope, keyset, token and signature parsers (L11).
 # Go native fuzzing (fuzz/go, one target at a time) plus the TS and Python mutation fuzzers
 # (fuzz/ts, fuzz/py), all seeded from fuzz/corpus and spec/vectors. Any crash fails the build.
-#   PQS_FUZZTIME     per Go target (default 30s)
-#   PQS_FUZZ_SECONDS per TS / Python target (default 6)
-# TS/Python crashers go to $PQS_FUZZ_CRASH_DIR (default $TMPDIR/pqs-fuzz-crashers); Go writes its own
+#   PQL_FUZZTIME     per Go target (default 30s)
+#   PQL_FUZZ_SECONDS per TS / Python target (default 6)
+# TS/Python crashers go to $PQL_FUZZ_CRASH_DIR (default $TMPDIR/pql-fuzz-crashers); Go writes its own
 # under fuzz/go/testdata/fuzz/ (commit one there to keep it as a regression seed).
 source "$(dirname "$0")/common.sh"
-GO_TIME=${PQS_FUZZTIME:-30s}
-export PQS_FUZZ_SECONDS=${PQS_FUZZ_SECONDS:-6}
+GO_TIME=${PQL_FUZZTIME:-30s}
+export PQL_FUZZ_SECONDS=${PQL_FUZZ_SECONDS:-6}
 
 step "fuzz ts: node fuzz/ts/fuzz.mjs"
 node fuzz/ts/fuzz.mjs

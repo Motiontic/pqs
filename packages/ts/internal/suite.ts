@@ -3,7 +3,7 @@
 
 export const SUITE_DEFAULT = 0x0001;
 export const SUITE_LEGACY = 0x00ff;
-export const SUITE_NAME_DEFAULT = 'PQS-DEFAULT';
+export const SUITE_NAME_DEFAULT = 'PQL-DEFAULT';
 
 export type Purpose = 'seal' | 'sign' | 'token';
 export const PURPOSE_CODE: Readonly<Record<Purpose, number>> = Object.freeze({ seal: 0x01, sign: 0x02, token: 0x03 });
@@ -42,30 +42,30 @@ export const PUBLIC_LEN: Readonly<Record<Purpose, number>> = Object.freeze({
   token: TOKEN_PK_LEN,
 });
 
-// PQS1 sealed envelope
-export const MAGIC_SEAL = Buffer.from('PQS1', 'ascii');
+// PQL1 sealed envelope
+export const MAGIC_SEAL = Buffer.from('PQL1', 'ascii');
 export const VERSION = 0x00;
 export const NONCE_LEN = 12;
 export const TAG_LEN = 16;
 export const COMMIT_LEN = 32;
 export const SEAL_HEADER_LEN = 4 + 1 + 2 + KID_LEN + XWING_CT_LEN + NONCE_LEN; // 1147
 export const SEAL_MIN_LEN = SEAL_HEADER_LEN + TAG_LEN + COMMIT_LEN; // 1195
-export const SEAL_TEXT_PREFIX = 'pqs1.';
+export const SEAL_TEXT_PREFIX = 'pql1.';
 
-// PQSG detached signature
-export const MAGIC_SIG = Buffer.from('PQSG', 'ascii');
+// PQLG detached signature
+export const MAGIC_SIG = Buffer.from('PQLG', 'ascii');
 export const SIG_HEADER_LEN = 4 + 1 + 2 + KID_LEN; // 15
 export const SIG_LEN = SIG_HEADER_LEN + MLDSA65_SIG_LEN + ED25519_SIG_LEN; // 3388
-export const SIG_TEXT_PREFIX = 'pqsg.';
+export const SIG_TEXT_PREFIX = 'pqlg.';
 
 // ---------------------------------------------------------------------------------------------
-// v0.1: PQS-HIGH and PQS-CNSA (spec/suites.md §6-§8)
+// v0.1: PQL-HIGH and PQL-CNSA (spec/suites.md §6-§8)
 export const SUITE_HIGH = 0x0002;
 export const SUITE_CNSA = 0x0003;
-export type SuiteName = 'PQS-DEFAULT' | 'PQS-HIGH' | 'PQS-CNSA';
-export const SUITE_IDS: Readonly<Record<SuiteName, number>> = Object.freeze({ 'PQS-DEFAULT': SUITE_DEFAULT, 'PQS-HIGH': SUITE_HIGH, 'PQS-CNSA': SUITE_CNSA });
-export const SUITE_BY_ID: ReadonlyMap<number, SuiteName> = new Map([[SUITE_DEFAULT, 'PQS-DEFAULT'], [SUITE_HIGH, 'PQS-HIGH'], [SUITE_CNSA, 'PQS-CNSA']]);
-export const isSuiteName = (s: unknown): s is SuiteName => s === 'PQS-DEFAULT' || s === 'PQS-HIGH' || s === 'PQS-CNSA';
+export type SuiteName = 'PQL-DEFAULT' | 'PQL-HIGH' | 'PQL-CNSA';
+export const SUITE_IDS: Readonly<Record<SuiteName, number>> = Object.freeze({ 'PQL-DEFAULT': SUITE_DEFAULT, 'PQL-HIGH': SUITE_HIGH, 'PQL-CNSA': SUITE_CNSA });
+export const SUITE_BY_ID: ReadonlyMap<number, SuiteName> = new Map([[SUITE_DEFAULT, 'PQL-DEFAULT'], [SUITE_HIGH, 'PQL-HIGH'], [SUITE_CNSA, 'PQL-CNSA']]);
+export const isSuiteName = (s: unknown): s is SuiteName => s === 'PQL-DEFAULT' || s === 'PQL-HIGH' || s === 'PQL-CNSA';
 
 export const P384_SK_LEN = 48;
 export const P384_PK_LEN = 97;
@@ -83,14 +83,14 @@ export interface SuiteSizes {
   sigBody: number;
 }
 export const SIZES: Readonly<Record<SuiteName, SuiteSizes>> = Object.freeze({
-  'PQS-DEFAULT': { secret: SECRET_LEN, public: PUBLIC_LEN, kemCt: XWING_CT_LEN, sigBody: MLDSA65_SIG_LEN + ED25519_SIG_LEN },
-  'PQS-HIGH': {
+  'PQL-DEFAULT': { secret: SECRET_LEN, public: PUBLIC_LEN, kemCt: XWING_CT_LEN, sigBody: MLDSA65_SIG_LEN + ED25519_SIG_LEN },
+  'PQL-HIGH': {
     secret: { seal: MLKEM_SEED_LEN + P384_SK_LEN, sign: 32 + P384_SK_LEN },
     public: { seal: MLKEM1024_PK_LEN + P384_PK_LEN, sign: MLDSA87_PK_LEN + P384_PK_LEN },
     kemCt: MLKEM1024_CT_LEN + P384_PK_LEN,
     sigBody: MLDSA87_SIG_LEN + P384_SIG_LEN,
   },
-  'PQS-CNSA': {
+  'PQL-CNSA': {
     secret: { seal: MLKEM_SEED_LEN, sign: 32 },
     public: { seal: MLKEM1024_PK_LEN, sign: MLDSA87_PK_LEN },
     kemCt: MLKEM1024_CT_LEN,

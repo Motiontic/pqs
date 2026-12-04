@@ -1,4 +1,4 @@
-// Timing tests on PQS's own compare and parse paths (Go SDK on the standard library), the same
+// Timing tests on PQL's own compare and parse paths (Go SDK on the standard library), the same
 // dudect-style Welch t-test as timing/ts and timing/py: two input classes measured in random
 // interleaved order, slow outliers cropped, |t| > 10 is a leak. A positive control (an early-exit
 // compare) must be flagged or the harness is too noisy to mean anything. Each constant-time claim

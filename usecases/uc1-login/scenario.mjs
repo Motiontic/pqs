@@ -2,11 +2,11 @@
 // Contract: usecases/harness/lib.js (run(ctx) -> { checks: [{ name, ok, detail }] }).
 //
 // Every attack uses only what an outsider has: the public keys, a token it was given, and its own
-// freshly generated keys (the PQS SDK and node:crypto). Nothing here can mint a real token.
+// freshly generated keys (the PQL SDK and node:crypto). Nothing here can mint a real token.
 import crypto from 'node:crypto';
 import { keyset, tokens } from '../../packages/ts/index.ts';
 
-const DEMO = { username: 'alice', password: process.env.PQS_UC1_DEMO_PASSWORD || 'uc1-demo-password' };
+const DEMO = { username: 'alice', password: process.env.PQL_UC1_DEMO_PASSWORD || 'uc1-demo-password' };
 const b64 = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
 const unb64 = (s) => JSON.parse(Buffer.from(s, 'base64url').toString('utf8'));
 
@@ -121,20 +121,20 @@ export async function run(ctx) {
     const r = await call(login, '/login', { method: 'POST', body: { ...DEMO, mode: 'reference' } });
     const setCookie = r.headers.get('set-cookie') ?? '';
     expect(r.status === 200, `reference login -> ${r.status}`);
-    const m = /^pqs_session=(pqsr\.[A-Za-z0-9_-]{43});/.exec(setCookie);
+    const m = /^pql_session=(pqlr\.[A-Za-z0-9_-]{43});/.exec(setCookie);
     expect(m, `unexpected Set-Cookie: ${setCookie.slice(0, 80)}`);
     expect(Buffer.from(m[1].slice(5), 'base64url').length === 32, 'cookie id is not 32 bytes');
     expect(/; HttpOnly/.test(setCookie) && /; Secure/.test(setCookie) && /; SameSite=Lax/.test(setCookie), 'cookie flags missing');
     const bytes = Buffer.byteLength(setCookie);
     expect(bytes < 4096, `Set-Cookie is ${bytes} bytes`);
-    const cookie = `pqs_session=${m[1]}`;
+    const cookie = `pql_session=${m[1]}`;
     const ok = await call(api, '/me', { headers: { cookie } });
     expect(ok.status === 200 && ok.json?.auth === 'pq-reference' && ok.json?.sub === 'alice', `cookie /me -> ${ok.status} ${JSON.stringify(ok.json)}`);
     const w = await write({ cookie });
     expect(w.status === 201, `cookie write -> ${w.status}`);
-    const guessed = await call(api, '/me', { headers: { cookie: `pqs_session=pqsr.${crypto.randomBytes(32).toString('base64url')}` } });
+    const guessed = await call(api, '/me', { headers: { cookie: `pql_session=pqlr.${crypto.randomBytes(32).toString('base64url')}` } });
     expect(guessed.status === 401, `guessed id -> ${guessed.status}`);
-    const asCookie = await call(api, '/me', { headers: { cookie: `pqs_session=${token}` } });
+    const asCookie = await call(api, '/me', { headers: { cookie: `pql_session=${token}` } });
     expect(asCookie.status === 401, `bearer token as cookie -> ${asCookie.status}`);
     await call(login, '/logout', { method: 'POST', headers: { cookie } });
     const after = await call(api, '/me', { headers: { cookie } });

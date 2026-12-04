@@ -1,8 +1,8 @@
 # Quickstart: Python (>= 3.12)
 
-PQS for Python is a pure-Python package on pyca `cryptography` >= 47 (OpenSSL >= 3.5).
+PQL for Python is a pure-Python package on pyca `cryptography` >= 47 (OpenSSL >= 3.5).
 
-    pip install pqs==0.1.0        # in this repo: PYTHONPATH=packages/py
+    pip install pql==0.1.0        # in this repo: PYTHONPATH=packages/py
 
 The full program is [`docs/examples/quickstart.py`](../examples/quickstart.py). Note the argument
 order: the data comes first, the keyset last (`seal.seal(plaintext, keyset)`).
@@ -10,10 +10,10 @@ order: the data comes first, the keyset last (`seal.seal(plaintext, keyset)`).
 ## 1. Keys
 
 ```python
-from pqs import keyset, seal, sign, tokens
-from pqs.errors import OpenError, VerifyError
+from pqlock import keyset, seal, sign, tokens
+from pqlock.errors import OpenError, VerifyError
 
-seal_keys = keyset.create("seal")                  # PQS-DEFAULT
+seal_keys = keyset.create("seal")                  # PQL-DEFAULT
 private_json = keyset.dump(seal_keys)              # a secret: secret store only
 public_json = keyset.dump(keyset.public(seal_keys))  # safe to hand to senders
 ```
@@ -24,7 +24,7 @@ public_json = keyset.dump(keyset.public(seal_keys))  # safe to hand to senders
 
 ```python
 envelope = seal.seal(b"card 4242 4242 4242 4242", keyset.load(public_json))
-text = seal.to_text(envelope)                      # "pqs1.…"
+text = seal.to_text(envelope)                      # "pql1.…"
 plaintext = seal.open(text, keyset.load(private_json))
 ```
 
@@ -49,12 +49,12 @@ claims = tokens.check(token, keyset.public(token_keys), iss="https://login.examp
 ## 5. Choosing a suite
 
 ```python
-keyset.create("seal", suite="PQS-HIGH")
-keyset.create("sign", suite="PQS-CNSA")
+keyset.create("seal", suite="PQL-HIGH")
+keyset.create("sign", suite="PQL-CNSA")
 ```
 
-`keyset.add(ks)` without `suite=` adds a PQS-DEFAULT key, even to a PQS-HIGH keyset. Name the suite
-when you rotate: `keyset.add(ks, suite="PQS-HIGH")` (see [migration.md](../migration.md)).
+`keyset.add(ks)` without `suite=` adds a PQL-DEFAULT key, even to a PQL-HIGH keyset. Name the suite
+when you rotate: `keyset.add(ks, suite="PQL-HIGH")` (see [migration.md](../migration.md)).
 
 ## 6. Run the tests
 

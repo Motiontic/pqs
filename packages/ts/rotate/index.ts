@@ -1,24 +1,24 @@
-// pqs.rotate: data-key records and the rotation step that re-wraps them.
+// pql.rotate: data-key records and the rotation step that re-wraps them.
 //
-// Batch sealing (pqs.sealBatch) and streams (pqs.stream) encrypt data under a random 32-byte data
+// Batch sealing (pql.sealBatch) and streams (pql.stream) encrypt data under a random 32-byte data
 // key stored next to the data in a data-key record. Only the record depends on a keyset key, so
 // rotating the keyset re-wraps records and never touches the bulk data.
 //
-// Data-key record v0 ("PQSK"), integers big-endian (same bytes in the Go and Python SDKs):
+// Data-key record v0 ("PQLK"), integers big-endian (same bytes in the Go and Python SDKs):
 //
 //   offset  size  field
-//   0       4     magic "PQSK"
+//   0       4     magic "PQLK"
 //   4       1     version 0x00
 //   5       1     kind: 0x01 batch, 0x02 stream
 //   6       16    id (random; stable across rotation)
-//   22      1249  PQS1 envelope (spec/envelope.md) of: record[0:22] || data key (32)
+//   22      1249  PQL1 envelope (spec/envelope.md) of: record[0:22] || data key (32)
 //
-// The record length is fixed for a PQS-DEFAULT envelope, so v0 records are wrapped only to a
-// PQS-DEFAULT primary key; a PQS-HIGH / PQS-CNSA primary is refused (PQSError) instead of writing
-// a record that no SDK would read back. Records under PQS-DEFAULT keys still open from a keyset
+// The record length is fixed for a PQL-DEFAULT envelope, so v0 records are wrapped only to a
+// PQL-DEFAULT primary key; a PQL-HIGH / PQL-CNSA primary is refused (PQLError) instead of writing
+// a record that no SDK would read back. Records under PQL-DEFAULT keys still open from a keyset
 // that also holds keys of other suites.
 import crypto from 'node:crypto';
-import { PQSError, PQSOpenError } from '../errors.ts';
+import { PQLError, PQLOpenError } from '../errors.ts';
 import { asBytes } from '../internal/bytes.ts';
 import { requirePurpose } from '../keyset/index.ts';
 import type { Keyset } from '../keyset/index.ts';
@@ -28,7 +28,7 @@ export const KIND_BATCH = 0x01;
 export const KIND_STREAM = 0x02;
 export type Kind = typeof KIND_BATCH | typeof KIND_STREAM;
 
-const MAGIC = Buffer.from('PQSK', 'ascii');
+const MAGIC = Buffer.from('PQLK', 'ascii');
 const VERSION = 0x00;
 export const ID_LEN = 16;
 export const DATA_KEY_LEN = 32;
@@ -44,12 +44,12 @@ export interface DataKey {
 }
 
 function requireDefaultPrimary(keyset: Keyset): void {
-  if (requirePurpose(keyset, 'seal').primary.suite !== 'PQS-DEFAULT') throw new PQSError('pqs: rotate: data-key records v0 need a PQS-DEFAULT primary key');
+  if (requirePurpose(keyset, 'seal').primary.suite !== 'PQL-DEFAULT') throw new PQLError('pql: rotate: data-key records v0 need a PQL-DEFAULT primary key');
 }
 
 /** A fresh data key wrapped to the keyset's primary key (a public seal keyset is enough). */
 export function newDataKey(keyset: Keyset, kind: Kind): DataKey {
-  if (kind !== KIND_BATCH && kind !== KIND_STREAM) throw new PQSError('pqs: rotate: unknown data-key kind');
+  if (kind !== KIND_BATCH && kind !== KIND_STREAM) throw new PQLError('pql: rotate: unknown data-key kind');
   requireDefaultPrimary(keyset);
   const id = crypto.randomBytes(ID_LEN);
   const dataKey = crypto.randomBytes(DATA_KEY_LEN);
@@ -64,27 +64,27 @@ export function newDataKey(keyset: Keyset, kind: Kind): DataKey {
 
 function unwrap(keyset: Keyset, record: Uint8Array): Buffer {
   const rec = asBytes(record, 'record');
-  if (rec.length !== RECORD_LEN || !rec.subarray(0, 4).equals(MAGIC) || rec[4] !== VERSION) throw new PQSError('framing');
-  if (rec[5] !== KIND_BATCH && rec[5] !== KIND_STREAM) throw new PQSError('kind');
+  if (rec.length !== RECORD_LEN || !rec.subarray(0, 4).equals(MAGIC) || rec[4] !== VERSION) throw new PQLError('framing');
+  if (rec[5] !== KIND_BATCH && rec[5] !== KIND_STREAM) throw new PQLError('kind');
   const pt = seal.open(keyset, rec.subarray(PREFIX_LEN));
   if (pt.length !== PREFIX_LEN + DATA_KEY_LEN || !crypto.timingSafeEqual(pt.subarray(0, PREFIX_LEN), rec.subarray(0, PREFIX_LEN))) {
     pt.fill(0);
-    throw new PQSError('prefix');
+    throw new PQLError('prefix');
   }
   return pt;
 }
 
-/** Unwrap a record of the expected kind. Any failure throws the single PQSOpenError. */
+/** Unwrap a record of the expected kind. Any failure throws the single PQLOpenError. */
 export function openDataKey(keyset: Keyset, record: Uint8Array, kind: Kind): { dataKey: Buffer; id: Buffer } {
   let pt: Buffer;
   try {
     pt = unwrap(keyset, record);
   } catch {
-    throw new PQSOpenError('pqs: open failed');
+    throw new PQLOpenError('pql: open failed');
   }
   if (record[5] !== kind) {
     pt.fill(0);
-    throw new PQSOpenError('pqs: open failed');
+    throw new PQLOpenError('pql: open failed');
   }
   const dataKey = Buffer.from(pt.subarray(PREFIX_LEN));
   pt.fill(0);
@@ -108,14 +108,14 @@ export function recordKid(record: Uint8Array): string | null {
 /**
  * Re-wrap a record's data key to the keyset's current primary key. Id, kind and data key are
  * unchanged, so the protected data stays readable untouched. A record already under the primary
- * comes back unchanged with changed = false. Throws PQSOpenError when the record does not open.
+ * comes back unchanged with changed = false. Throws PQLOpenError when the record does not open.
  */
 export function rewrap(keyset: Keyset, record: Uint8Array): { record: Buffer; changed: boolean } {
   let pt: Buffer;
   try {
     pt = unwrap(keyset, record);
   } catch {
-    throw new PQSOpenError('pqs: open failed');
+    throw new PQLOpenError('pql: open failed');
   }
   try {
     const rec = Buffer.from(record);

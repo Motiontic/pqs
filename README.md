@@ -1,7 +1,7 @@
-# PQS · Post Quantum Seal
+# PQL · Post Quantum Lock
 
 Developer-first post-quantum cryptography: `seal`/`open`, `sign`/`verify`, keysets, hybrid by default,
-plus `pqs scan` and a CBOM. Wraps validated engines only (Node crypto, pyca/cryptography, Go stdlib).
+plus `pql scan` and a CBOM. Wraps validated engines only (Node crypto, pyca/cryptography, Go stdlib).
 
 - PRD and implementation plan: https://app.intraface.cc/b/quantum-safe-sdk-prd-rv0jx (index.html, plan.html)
 - Built by 12 gloop loops in 5 steps (`loops/waves.json`): L00 → L01-L03 in parallel → L04 → L05-L10 in parallel (max 4) → L11
@@ -14,13 +14,24 @@ plus `pqs scan` and a CBOM. Wraps validated engines only (Node crypto, pyca/cryp
     scripts/run-wave.sh 3     # six feature loops + use cases, max 4 at once, merge
     scripts/run-wave.sh 4     # hardening + v0.1.0
 
-Status: L00 foundation. `spec/` defines the v0 bytes with test vectors; `packages/{ts,py,go}` are stubs
-that raise NotImplemented; `usecases/uc1..uc8` are pending placeholders behind the harness.
+## Status
+v0.1.0 is built, but nothing is published yet. All 12 loops (L00 to L11) are merged.
+- `spec/` holds the v0 wire format with 148 test vectors. The suites are PQL-DEFAULT, PQL-HIGH,
+  PQL-CNSA and PQL-LEGACY. Envelopes start with `PQL1`, signatures with `PQLG`, and text forms with
+  `pql1.` and `pqlg.`.
+- `packages/{ts,py,go}` implement every module, and they agree byte for byte (54/54 cross-language
+  pairs in `conformance/`).
+- The `pql` CLI provides `scan`, `cbom` (CycloneDX 1.7), `audit verify`, and release signing with
+  `.pqlsig` files.
+- All 8 use cases in `usecases/` (uc1 to uc8) are live behind the harness and pass on a Witness
+  deployment.
+- Hardening covers fuzzing, timing tests on PQL's own compare and parse paths, NIST ACVP vectors, and
+  a release dry run (`make release-dry-run`, see `docs/release.md`).
 
 ## Layout
     spec/            v0 wire format (envelope, suites, keyset, tokens) + vectors and reference checker
     packages/ts      TypeScript SDK (Node >= 26, runs .ts directly)     packages/<lang>/<module>/
-    packages/py      Python SDK (package pqs)                           packages/py/pqs/<module>/
+    packages/py      Python SDK (package pqlock)                        packages/py/pqlock/<module>/
     packages/go      Go SDK (module github.com/Motiontic/pqs/packages/go)
     conformance/     per-SDK vector runs; L04 adds the cross-language matrix
     usecases/        harness (port 8000) + uc1..uc8, each with scenario.json
@@ -29,7 +40,7 @@ that raise NotImplemented; `usecases/uc1..uc8` are pending placeholders behind t
 
 Modules (same name in every language): seal, sign, keyset, policy, tokens, tls, audit, legacy, stream,
 rotate, webhooks, seal_batch. A loop that owns `packages/*/<module>` edits only that module folder
-(`packages/ts/<module>/`, `packages/py/pqs/<module>/`, `packages/go/<module>/`); the entry points
+(`packages/ts/<module>/`, `packages/py/pqlock/<module>/`, `packages/go/<module>/`); the entry points
 already export every module.
 
 ## Build and test

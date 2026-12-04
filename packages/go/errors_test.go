@@ -1,14 +1,14 @@
-package pqs_test
+package pql_test
 
 import (
 	"errors"
 	"testing"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 )
 
 func TestErrorsDistinct(t *testing.T) {
-	all := []error{pqs.ErrNotImplemented, pqs.ErrOpen, pqs.ErrVerify, pqs.ErrKeyset, pqs.ErrPolicy}
+	all := []error{pql.ErrNotImplemented, pql.ErrOpen, pql.ErrVerify, pql.ErrKeyset, pql.ErrPolicy}
 	for i, a := range all {
 		for j, b := range all {
 			if i != j && errors.Is(a, b) {

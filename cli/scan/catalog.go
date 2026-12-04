@@ -8,7 +8,7 @@ import (
 
 // Info describes a canonical algorithm name used in findings. The field values follow the
 // CycloneDX 1.7 cryptoProperties enums (bom-1.7.schema.json and cryptography-defs.schema.json) so
-// pqs cbom can copy them as they are.
+// pql cbom can copy them as they are.
 type Info struct {
 	Family     string   // algorithmFamiliesEnum value, "" when the enum has none
 	Primitive  string   // algorithmProperties.primitive

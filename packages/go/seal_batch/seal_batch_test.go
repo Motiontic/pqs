@@ -6,7 +6,7 @@ import (
 	"strings"
 	"testing"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/rotate"
 )
@@ -76,7 +76,7 @@ func TestContextBinding(t *testing.T) {
 		{"customers", "emai", "l1"},  // boundary shift must not collide
 		{"customers", "email", "1 "}, // trailing byte
 	} {
-		if _, err := o.Open(c, f); err != pqs.ErrOpen {
+		if _, err := o.Open(c, f); err != pql.ErrOpen {
 			t.Fatalf("opened under %+v", c)
 		}
 	}
@@ -84,25 +84,25 @@ func TestContextBinding(t *testing.T) {
 	for i := range f {
 		bad := append([]byte(nil), f...)
 		bad[i] ^= 0x80
-		if _, err := o.Open(a, bad); err != pqs.ErrOpen {
+		if _, err := o.Open(a, bad); err != pql.ErrOpen {
 			t.Fatalf("flip %d opened", i)
 		}
 	}
 	for _, n := range []int{0, 1, 13, FieldOverhead - 1, len(f) - 1} {
-		if _, err := o.Open(a, f[:n]); err != pqs.ErrOpen {
+		if _, err := o.Open(a, f[:n]); err != pql.ErrOpen {
 			t.Fatalf("truncated %d opened", n)
 		}
 	}
 	// A field opened with another batch's key fails.
 	other, _ := New(ks)
 	o2, _ := Open(ks, other.Record())
-	if _, err := o2.Open(a, f); err != pqs.ErrOpen {
+	if _, err := o2.Open(a, f); err != pql.ErrOpen {
 		t.Fatal("other batch opened")
 	}
 	// Record of the wrong kind (stream) is rejected.
 	srec, dk, _, _ := rotate.NewDataKey(ks, rotate.KindStream)
 	clear(dk)
-	if _, err := Open(ks, srec); err != pqs.ErrOpen {
+	if _, err := Open(ks, srec); err != pql.ErrOpen {
 		t.Fatal("stream record accepted as batch")
 	}
 }
@@ -111,13 +111,13 @@ func TestOpenBatchAllOrNothing(t *testing.T) {
 	ks := newKS(t)
 	items := []Item{{Context{"t", "c", "1"}, []byte("one")}, {Context{"t", "c", "2"}, []byte("two")}}
 	rec, fields, _ := SealBatch(ks, items)
-	if _, err := OpenBatch(ks, rec, []Context{items[0].Context, items[0].Context}, fields); err != pqs.ErrOpen {
+	if _, err := OpenBatch(ks, rec, []Context{items[0].Context, items[0].Context}, fields); err != pql.ErrOpen {
 		t.Fatal("swapped context opened")
 	}
-	if _, err := OpenBatch(ks, rec, []Context{items[0].Context}, fields); err != pqs.ErrOpen {
+	if _, err := OpenBatch(ks, rec, []Context{items[0].Context}, fields); err != pql.ErrOpen {
 		t.Fatal("length mismatch opened")
 	}
-	if _, err := OpenBatch(keyset.Public(ks), rec, []Context{items[0].Context, items[1].Context}, fields); err != pqs.ErrOpen {
+	if _, err := OpenBatch(keyset.Public(ks), rec, []Context{items[0].Context, items[1].Context}, fields); err != pql.ErrOpen {
 		t.Fatal("public keyset opened")
 	}
 }

@@ -1,26 +1,26 @@
-// Package rotate implements PQS data-key records and the rotation step that re-wraps them.
+// Package rotate implements PQL data-key records and the rotation step that re-wraps them.
 //
 // Batch sealing (packages/go/seal_batch) and streams (packages/go/stream) encrypt data under a
 // random 32-byte data key. The data key is stored next to the data in a data-key record: the
 // record is the only part that depends on a keyset key, so rotating the keyset re-wraps records
 // and never touches the bulk data.
 //
-// Data-key record v0 ("PQSK"), integers big-endian:
+// Data-key record v0 ("PQLK"), integers big-endian:
 //
 //	offset  size  field
-//	0       4     magic "PQSK"
+//	0       4     magic "PQLK"
 //	4       1     version 0x00
 //	5       1     kind: 0x01 batch, 0x02 stream
 //	6       16    id (random; stable across rotation)
-//	22      1249  PQS1 envelope (spec/envelope.md) of: record[0:22] || data key (32)
+//	22      1249  PQL1 envelope (spec/envelope.md) of: record[0:22] || data key (32)
 //
 // Total 1271 bytes. The envelope plaintext repeats the 22-byte prefix, so the id and kind cannot
 // be changed without the open failing, and a record cannot be moved to another batch or stream.
-// The wrapping is plain seal/open (packages/go/seal); PQS never implements crypto math.
+// The wrapping is plain seal/open (packages/go/seal); PQL never implements crypto math.
 //
-// The fixed record length only fits a PQS-DEFAULT envelope, so v0 records are wrapped only to a
-// PQS-DEFAULT primary key: NewDataKey and Rewrap refuse a keyset whose primary is PQS-HIGH or
-// PQS-CNSA before sealing anything. Records under PQS-DEFAULT keys still open from a keyset that
+// The fixed record length only fits a PQL-DEFAULT envelope, so v0 records are wrapped only to a
+// PQL-DEFAULT primary key: NewDataKey and Rewrap refuse a keyset whose primary is PQL-HIGH or
+// PQL-CNSA before sealing anything. Records under PQL-DEFAULT keys still open from a keyset that
 // also holds keys of other suites.
 package rotate
 
@@ -29,7 +29,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/seal"
 )
@@ -55,7 +55,7 @@ const (
 	kidLen      = 8
 )
 
-var magic = []byte("PQSK")
+var magic = []byte("PQLK")
 
 // NewDataKey draws a fresh data key and id and wraps them to the keyset's primary key. A public
 // (encrypt-only) seal keyset is enough. The caller must zero dataKey when done with it.
@@ -83,12 +83,12 @@ func NewDataKey(ks *keyset.Keyset, kind Kind) (record, dataKey []byte, id [IDLen
 	return append(prefix, env...), dataKey, id, nil
 }
 
-// OpenDataKey unwraps a record of the expected kind. Every failure returns pqs.ErrOpen.
+// OpenDataKey unwraps a record of the expected kind. Every failure returns pql.ErrOpen.
 func OpenDataKey(ks *keyset.Keyset, record []byte, kind Kind) (dataKey []byte, id [IDLen]byte, err error) {
 	pt, err := unwrap(ks, record)
 	if err != nil || record[5] != byte(kind) {
 		clear(pt)
-		return nil, id, pqs.ErrOpen
+		return nil, id, pql.ErrOpen
 	}
 	copy(id[:], record[6:PrefixLen])
 	dataKey = append([]byte(nil), pt[PrefixLen:]...)
@@ -99,24 +99,24 @@ func OpenDataKey(ks *keyset.Keyset, record []byte, kind Kind) (dataKey []byte, i
 // unwrap checks the record framing, opens the envelope and checks the bound prefix.
 func unwrap(ks *keyset.Keyset, record []byte) ([]byte, error) {
 	if len(record) != RecordLen || !bytes.Equal(record[:4], magic) || record[4] != Version {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	if k := Kind(record[5]); k != KindBatch && k != KindStream {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	pt, err := seal.Open(ks, record[PrefixLen:])
 	if err != nil {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	if len(pt) != PrefixLen+DataKeyLen || subtle.ConstantTimeCompare(pt[:PrefixLen], record[:PrefixLen]) != 1 {
 		clear(pt)
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	return pt, nil
 }
 
-// defaultPrimary checks that the keyset's primary key is PQS-DEFAULT: a v0 record has room only
-// for a PQS-DEFAULT envelope.
+// defaultPrimary checks that the keyset's primary key is PQL-DEFAULT: a v0 record has room only
+// for a PQL-DEFAULT envelope.
 func defaultPrimary(ks *keyset.Keyset) error {
 	if p := ks.Primary(); p != nil && p.Suite != keyset.SuiteDefault {
 		return errSuite
@@ -151,7 +151,7 @@ func Kid(record []byte) (string, bool) {
 // key are unchanged, so the data the record protects stays readable without being touched. A
 // record already wrapped to the primary is returned unchanged with changed == false. The keyset
 // must hold the secret of the key that wrapped the record; a record that does not open returns
-// pqs.ErrOpen. The output is a fresh envelope (new KEM encapsulation and nonce).
+// pql.ErrOpen. The output is a fresh envelope (new KEM encapsulation and nonce).
 func Rewrap(ks *keyset.Keyset, record []byte) (out []byte, changed bool, err error) {
 	pt, err := unwrap(ks, record)
 	if err != nil {
@@ -210,10 +210,10 @@ func RewrapAll(ks *keyset.Keyset, records func(yield func(record []byte) bool), 
 type rotateError string
 
 func (e rotateError) Error() string { return string(e) }
-func (e rotateError) Unwrap() error { return pqs.ErrKeyset }
+func (e rotateError) Unwrap() error { return pql.ErrKeyset }
 
 const (
-	errKind      = rotateError("pqs: rotate: unknown data-key kind")
-	errNoPrimary = rotateError("pqs: rotate: keyset has no primary key")
-	errSuite     = rotateError("pqs: rotate: data-key records v0 need a PQS-DEFAULT primary key")
+	errKind      = rotateError("pql: rotate: unknown data-key kind")
+	errNoPrimary = rotateError("pql: rotate: keyset has no primary key")
+	errSuite     = rotateError("pql: rotate: data-key records v0 need a PQL-DEFAULT primary key")
 )

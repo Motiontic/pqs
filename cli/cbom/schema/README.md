@@ -1,7 +1,7 @@
 # CycloneDX 1.7 JSON schema (vendored, unmodified)
 
 Official schema files from https://github.com/CycloneDX/specification, tag `1.7`, directory
-`schema/`, published under the Apache License 2.0. `../validate.py` validates a pqs CBOM against
+`schema/`, published under the Apache License 2.0. `../validate.py` validates a pql CBOM against
 `bom-1.7.schema.json`, resolving its references to the other three files locally (no network).
 
 | File | SHA-256 |

@@ -1,5 +1,5 @@
 // Independent check of the seal half of spec/vectors with the Go standard library, plus the
-// suites.json (PQS-HIGH, PQS-CNSA) key derivations and seal vectors.
+// suites.json (PQL-HIGH, PQL-CNSA) key derivations and seal vectors.
 // It shares no code with the Node reference (spec/vectors/ref), so a bug in one composition
 // shows up as a mismatch here. Run by `make vectors` when Go is installed.
 //
@@ -114,7 +114,7 @@ func kid(purpose byte, pub []byte) []byte { return kidSuite(1, purpose, pub) }
 
 func kidSuite(suite uint16, purpose byte, pub []byte) []byte {
 	h := sha256.New()
-	h.Write([]byte("PQS1 kid"))
+	h.Write([]byte("PQL1 kid"))
 	h.Write([]byte{byte(suite >> 8), byte(suite), purpose})
 	h.Write(pub)
 	return h.Sum(nil)[:8]
@@ -122,8 +122,8 @@ func kidSuite(suite uint16, purpose byte, pub []byte) []byte {
 
 func derive(ss, header []byte) (dek, commit []byte) {
 	th := sha256.Sum256(header)
-	dek, _ = hkdf.Key(sha256.New, ss, []byte("PQS1 v0 seal"), "PQS1 dek"+string(th[:]), 32)
-	commit, _ = hkdf.Key(sha256.New, ss, []byte("PQS1 v0 seal"), "PQS1 commit"+string(th[:]), 32)
+	dek, _ = hkdf.Key(sha256.New, ss, []byte("PQL1 v0 seal"), "PQL1 dek"+string(th[:]), 32)
+	commit, _ = hkdf.Key(sha256.New, ss, []byte("PQL1 v0 seal"), "PQL1 commit"+string(th[:]), 32)
 	return
 }
 
@@ -133,7 +133,7 @@ type entry struct {
 }
 
 func open(keys []entry, env []byte) ([]byte, error) {
-	if len(env) < minLen || !bytes.Equal(env[:4], []byte("PQS1")) || env[4] != 0 || binary.BigEndian.Uint16(env[5:7]) != 1 {
+	if len(env) < minLen || !bytes.Equal(env[:4], []byte("PQL1")) || env[4] != 0 || binary.BigEndian.Uint16(env[5:7]) != 1 {
 		return nil, errors.New("bad envelope")
 	}
 	var k *entry
@@ -160,7 +160,7 @@ func open(keys []entry, env []byte) ([]byte, error) {
 }
 
 func parseText(s string) ([]byte, error) {
-	if !strings.HasPrefix(s, "pqs1.") {
+	if !strings.HasPrefix(s, "pql1.") {
 		return nil, errors.New("bad prefix")
 	}
 	b, err := base64.RawURLEncoding.Strict().DecodeString(s[5:])
@@ -197,7 +197,7 @@ type suiteKey struct {
 	decaps func(ct []byte) ([]byte, error)
 }
 
-var suiteIDs = map[string]uint16{"PQS-HIGH": 2, "PQS-CNSA": 3}
+var suiteIDs = map[string]uint16{"PQL-HIGH": 2, "PQL-CNSA": 3}
 var kemCTLen = map[uint16]int{2: 1568 + 97, 3: 1568}
 
 // suitePublic derives (public key, decaps) for a suites.json key. decaps is nil for sign keys.
@@ -231,7 +231,7 @@ func suitePublic(suite uint16, purpose string, sk []byte) ([]byte, func([]byte) 
 				return nil, err
 			}
 			h := sha3.New256()
-			for _, p := range [][]byte{ssM, ssE, ct[1568:], pkE, []byte("PQS-HIGH MLKEM1024-P384")} {
+			for _, p := range [][]byte{ssM, ssE, ct[1568:], pkE, []byte("PQL-HIGH MLKEM1024-P384")} {
 				h.Write(p)
 			}
 			return h.Sum(nil), nil
@@ -274,13 +274,13 @@ func suitePublic(suite uint16, purpose string, sk []byte) ([]byte, func([]byte) 
 
 func derive384(ss, header []byte) (dek, commit []byte) {
 	th := sha512.Sum384(header)
-	dek, _ = hkdf.Key(sha512.New384, ss, []byte("PQS1 v0 seal"), "PQS1 dek"+string(th[:]), 32)
-	commit, _ = hkdf.Key(sha512.New384, ss, []byte("PQS1 v0 seal"), "PQS1 commit"+string(th[:]), 32)
+	dek, _ = hkdf.Key(sha512.New384, ss, []byte("PQL1 v0 seal"), "PQL1 dek"+string(th[:]), 32)
+	commit, _ = hkdf.Key(sha512.New384, ss, []byte("PQL1 v0 seal"), "PQL1 commit"+string(th[:]), 32)
 	return
 }
 
 func openSuite(keys []suiteKey, env []byte) ([]byte, error) {
-	if len(env) < 7 || !bytes.Equal(env[:4], []byte("PQS1")) || env[4] != 0 {
+	if len(env) < 7 || !bytes.Equal(env[:4], []byte("PQL1")) || env[4] != 0 {
 		return nil, errors.New("bad envelope")
 	}
 	suite := binary.BigEndian.Uint16(env[5:7])

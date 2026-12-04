@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/internal/core"
 )
 
@@ -42,8 +42,8 @@ func wantReason(t *testing.T, err error, reason string) {
 	if Reason(err) != reason {
 		t.Fatalf("want reason %q, got %v", reason, err)
 	}
-	if !errors.Is(err, pqs.ErrVerify) {
-		t.Fatalf("rejection must match pqs.ErrVerify: %v", err)
+	if !errors.Is(err, pql.ErrVerify) {
+		t.Fatalf("rejection must match pql.ErrVerify: %v", err)
 	}
 }
 
@@ -72,13 +72,13 @@ func TestKeyRoundTrip(t *testing.T) {
 	if len(k.Public()) != PublicKeySize || len(k.KeyID()) != 16 {
 		t.Fatal("sizes")
 	}
-	if _, err := NewSigningKey(make([]byte, 31)); !errors.Is(err, pqs.ErrKeyset) {
+	if _, err := NewSigningKey(make([]byte, 31)); !errors.Is(err, pql.ErrKeyset) {
 		t.Fatal("short seed accepted")
 	}
-	if _, err := NewVerifier(nil); !errors.Is(err, pqs.ErrKeyset) {
+	if _, err := NewVerifier(nil); !errors.Is(err, pql.ErrKeyset) {
 		t.Fatal("empty verifier accepted")
 	}
-	if _, err := NewVerifier([][]byte{make([]byte, 10)}); !errors.Is(err, pqs.ErrKeyset) {
+	if _, err := NewVerifier([][]byte{make([]byte, 10)}); !errors.Is(err, pql.ErrKeyset) {
 		t.Fatal("bad public accepted")
 	}
 }

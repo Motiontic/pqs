@@ -2,7 +2,7 @@
 //
 // The sender signs the key id, a Unix timestamp and the raw body and sends one header:
 //
-//	PQS-Webhook-Signature: t=<unix seconds>,kid=<16 hex>,sig=<base64url ML-DSA-44 signature>
+//	PQL-Webhook-Signature: t=<unix seconds>,kid=<16 hex>,sig=<base64url ML-DSA-44 signature>
 //
 // The receiver accepts a delivery only if the kid is one it trusts, the timestamp is within the
 // tolerance (5 minutes by default) of its own clock, the signature verifies, and the same signed
@@ -12,11 +12,11 @@
 //
 //	secret  = 32-byte ML-DSA-44 seed (FIPS 204 xi)
 //	public  = 1312-byte ML-DSA-44 public key
-//	kid     = lowercase hex( SHA-256("PQS1 webhook kid" || public)[0:8] )
+//	kid     = lowercase hex( SHA-256("PQL1 webhook kid" || public)[0:8] )
 //	M       = kid || "." || t || "." || body          (t: ASCII decimal, no sign, no leading zeros)
-//	sig     = ML-DSA-44.Sign(secret, M, context = "PQS webhook v1")   (2420 bytes, hedged)
+//	sig     = ML-DSA-44.Sign(secret, M, context = "PQL webhook v1")   (2420 bytes, hedged)
 //
-// PQS never implements primitive math: ML-DSA-44 and SHA-256 are the Go standard library.
+// PQL never implements primitive math: ML-DSA-44 and SHA-256 are the Go standard library.
 package webhooks
 
 import (
@@ -32,15 +32,15 @@ import (
 	"sync"
 	"time"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/internal/core"
 )
 
 // Header is the HTTP header that carries the signature.
-const Header = "PQS-Webhook-Signature"
+const Header = "PQL-Webhook-Signature"
 
 // Context is the FIPS 204 context string every webhook signature is made with.
-const Context = "PQS webhook v1"
+const Context = "PQL webhook v1"
 
 // DefaultTolerance is the largest allowed difference between the signed timestamp and the
 // receiver's clock, in either direction.
@@ -58,7 +58,7 @@ const (
 	maxTimeDigits = 12
 )
 
-var kidLabel = []byte("PQS1 webhook kid")
+var kidLabel = []byte("PQL1 webhook kid")
 
 // Reasons a delivery is rejected. They are stable strings a receiver may log or return.
 const (
@@ -70,13 +70,13 @@ const (
 	ReasonCacheFull    = "cache_full"    // the replay cache is full; fail closed
 )
 
-// Error is returned by Verifier.Verify. errors.Is(err, pqs.ErrVerify) is true for every Error.
+// Error is returned by Verifier.Verify. errors.Is(err, pql.ErrVerify) is true for every Error.
 type Error struct{ Reason string }
 
-func (e *Error) Error() string { return "pqs: webhook rejected: " + e.Reason }
+func (e *Error) Error() string { return "pql: webhook rejected: " + e.Reason }
 
-// Unwrap makes every webhook rejection match pqs.ErrVerify.
-func (e *Error) Unwrap() error { return pqs.ErrVerify }
+// Unwrap makes every webhook rejection match pql.ErrVerify.
+func (e *Error) Unwrap() error { return pql.ErrVerify }
 
 func reject(reason string) error { return &Error{Reason: reason} }
 
@@ -111,11 +111,11 @@ func GenerateKey() (*SigningKey, error) {
 // NewSigningKey rebuilds a signing key from its 32-byte seed.
 func NewSigningKey(seed []byte) (*SigningKey, error) {
 	if len(seed) != SeedSize {
-		return nil, fmt.Errorf("%w: webhook seed must be %d bytes", pqs.ErrKeyset, SeedSize)
+		return nil, fmt.Errorf("%w: webhook seed must be %d bytes", pql.ErrKeyset, SeedSize)
 	}
 	sk, err := mldsa.NewPrivateKey(mldsa.MLDSA44(), seed)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", pqs.ErrKeyset, err)
+		return nil, fmt.Errorf("%w: %v", pql.ErrKeyset, err)
 	}
 	pub := sk.PublicKey().Bytes()
 	kid, err := KeyID(pub)
@@ -128,7 +128,7 @@ func NewSigningKey(seed []byte) (*SigningKey, error) {
 // KeyID returns the kid of an ML-DSA-44 public key (16 lowercase hex characters).
 func KeyID(public []byte) (string, error) {
 	if len(public) != PublicKeySize {
-		return "", fmt.Errorf("%w: webhook public key must be %d bytes", pqs.ErrKeyset, PublicKeySize)
+		return "", fmt.Errorf("%w: webhook public key must be %d bytes", pql.ErrKeyset, PublicKeySize)
 	}
 	h := sha256.New()
 	h.Write(kidLabel)
@@ -157,14 +157,14 @@ func signedMessage(kid string, t int64, body []byte) []byte {
 	return append(m, body...)
 }
 
-// Sign returns the PQS-Webhook-Signature header value for body, timestamped at.
+// Sign returns the PQL-Webhook-Signature header value for body, timestamped at.
 func Sign(k *SigningKey, body []byte, at time.Time) (string, error) {
 	if k == nil || k.sk == nil {
-		return "", fmt.Errorf("%w: no webhook signing key", pqs.ErrKeyset)
+		return "", fmt.Errorf("%w: no webhook signing key", pql.ErrKeyset)
 	}
 	t := at.Unix()
 	if t < 0 {
-		return "", errors.New("pqs: webhook timestamp before 1970")
+		return "", errors.New("pql: webhook timestamp before 1970")
 	}
 	sig, err := k.sk.Sign(rand.Reader, signedMessage(k.kid, t, body), &mldsa.Options{Context: Context})
 	if err != nil {
@@ -303,13 +303,13 @@ func NewVerifier(publics [][]byte, opts ...Option) (*Verifier, error) {
 		o(v)
 	}
 	if v.tolerance <= 0 {
-		return nil, errors.New("pqs: webhook tolerance must be positive")
+		return nil, errors.New("pql: webhook tolerance must be positive")
 	}
 	if v.cache == nil {
 		v.cache = NewReplayCache(0)
 	}
 	if len(publics) == 0 {
-		return nil, fmt.Errorf("%w: no trusted webhook keys", pqs.ErrKeyset)
+		return nil, fmt.Errorf("%w: no trusted webhook keys", pql.ErrKeyset)
 	}
 	for _, p := range publics {
 		kid, err := KeyID(p)
@@ -318,15 +318,15 @@ func NewVerifier(publics [][]byte, opts ...Option) (*Verifier, error) {
 		}
 		pk, err := mldsa.NewPublicKey(mldsa.MLDSA44(), p)
 		if err != nil {
-			return nil, fmt.Errorf("%w: %v", pqs.ErrKeyset, err)
+			return nil, fmt.Errorf("%w: %v", pql.ErrKeyset, err)
 		}
 		v.keys[kid] = pk
 	}
 	return v, nil
 }
 
-// Verify checks a delivery: header is the PQS-Webhook-Signature value, body the raw request body.
-// It returns the signer's kid, or an *Error (matching pqs.ErrVerify) naming the reason. Checks run
+// Verify checks a delivery: header is the PQL-Webhook-Signature value, body the raw request body.
+// It returns the signer's kid, or an *Error (matching pql.ErrVerify) naming the reason. Checks run
 // in this order: header format, known kid, timestamp window, signature, replay. A delivery is only
 // recorded in the replay cache after its signature verified.
 func (v *Verifier) Verify(header string, body []byte) (string, error) {

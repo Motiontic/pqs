@@ -1,16 +1,16 @@
 // uc4-installer: release signing end to end.
 //
-// At start the "release pipeline" (the pqs CLI, usecases/uc4-release-signing/bin/pqs) creates a
-// sign keyset inside the sandbox, builds a release artifact and runs `pqs sign --release`, which
-// writes the detached ARTIFACT.pqssig. A second, untrusted keyset signs the same artifact (an
+// At start the "release pipeline" (the pql CLI, usecases/uc4-release-signing/bin/pql) creates a
+// sign keyset inside the sandbox, builds a release artifact and runs `pql sign --release`, which
+// writes the detached ARTIFACT.pqlsig. A second, untrusted keyset signs the same artifact (an
 // attacker with a valid key of their own). The private keysets never leave the publisher folder.
 //
 // The installer side pins only the PUBLIC keyset and verifies every install with the Node SDK
 // (packages/ts sign.verify) before writing anything.
 //
 //   GET  /health   ready once the release is signed
-//   GET  /release  { name, artifact (base64), signature (.pqssig text), wrong_key_signature }
-//   POST /install  { name, artifact (base64), signature (.pqssig text) }
+//   GET  /release  { name, artifact (base64), signature (.pqlsig text), wrong_key_signature }
+//   POST /install  { name, artifact (base64), signature (.pqlsig text) }
 //                  200 { installed: true, name, sha256 } | 400 { installed: false, error }
 'use strict';
 const crypto = require('node:crypto');
@@ -23,13 +23,13 @@ const { pathToFileURL } = require('node:url');
 
 const SERVICE = 'uc4-installer';
 const ROOT = path.resolve(__dirname, '..', '..');
-const PQS_BIN = process.env.PQS_BIN || path.join(__dirname, 'bin', 'pqs');
+const PQL_BIN = process.env.PQL_BIN || path.join(__dirname, 'bin', 'pql');
 const NAME_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,63}$/;
 const MAX_BODY = 4 << 20; // 4 MiB request bodies
 
-function pqs(...args) {
+function pql(...args) {
   // execFile, never a shell: arguments are passed as-is.
-  return execFileSync(PQS_BIN, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+  return execFileSync(PQL_BIN, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 }
 
 function publish(work) {
@@ -40,23 +40,23 @@ function publish(work) {
   const priv = path.join(pub, 'release.key');
   const pubKs = path.join(pub, 'release.pub.json');
   const wrong = path.join(attacker, 'wrong.key');
-  pqs('keys', 'new', '--purpose', 'sign', '--out', priv, '--public-out', pubKs);
-  pqs('keys', 'new', '--purpose', 'sign', '--out', wrong);
+  pql('keys', 'new', '--purpose', 'sign', '--out', priv, '--public-out', pubKs);
+  pql('keys', 'new', '--purpose', 'sign', '--out', wrong);
 
   const name = 'app-1.0.0.tar.gz';
   const artifactPath = path.join(pub, name);
-  const artifact = Buffer.concat([Buffer.from('PQS uc4 release artifact\n'), crypto.randomBytes(64 * 1024)]);
+  const artifact = Buffer.concat([Buffer.from('PQL uc4 release artifact\n'), crypto.randomBytes(64 * 1024)]);
   fs.writeFileSync(artifactPath, artifact);
-  pqs('sign', '--release', '-k', priv, artifactPath); // writes app-1.0.0.tar.gz.pqssig
-  const wrongSig = path.join(attacker, name + '.pqssig');
-  pqs('sign', '--release', '-k', wrong, '-o', wrongSig, artifactPath);
+  pql('sign', '--release', '-k', priv, artifactPath); // writes app-1.0.0.tar.gz.pqlsig
+  const wrongSig = path.join(attacker, name + '.pqlsig');
+  pql('sign', '--release', '-k', wrong, '-o', wrongSig, artifactPath);
   // Sanity: the CLI verifies its own output.
-  pqs('verify', '--release', '-k', pubKs, artifactPath);
+  pql('verify', '--release', '-k', pubKs, artifactPath);
 
   return {
     name,
     artifact,
-    signature: fs.readFileSync(artifactPath + '.pqssig', 'utf8'),
+    signature: fs.readFileSync(artifactPath + '.pqlsig', 'utf8'),
     wrongSignature: fs.readFileSync(wrongSig, 'utf8'),
     publicKeyset: fs.readFileSync(pubKs, 'utf8'),
   };
@@ -64,7 +64,7 @@ function publish(work) {
 
 async function main() {
   const sdk = await import(pathToFileURL(path.join(ROOT, 'packages', 'ts', 'index.ts')).href);
-  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pqs-uc4-'));
+  const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pql-uc4-'));
   const release = publish(work);
 
   // The installer pins only the public keyset: it can verify, never sign.
@@ -77,7 +77,7 @@ async function main() {
   function install(name, artifact, signature) {
     if (typeof name !== 'string' || !NAME_RE.test(name)) return { ok: false, error: 'bad release name' };
     let text = signature;
-    if (typeof text !== 'string') return { ok: false, error: 'signature must be the .pqssig text' };
+    if (typeof text !== 'string') return { ok: false, error: 'signature must be the .pqlsig text' };
     if (text.endsWith('\n')) text = text.slice(0, -1);
     try {
       sdk.sign.verify(trusted, artifact, text);

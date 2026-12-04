@@ -1,8 +1,8 @@
 // Package tls turns on hybrid post-quantum TLS 1.3 (X25519MLKEM768) for Go's crypto/tls.
 // The Go standard library does all the cryptography; this package only configures it.
 //
-//	cfg, err := pqstls.ServerOptions(&tls.Config{Certificates: certs}, pqstls.Options{})
-//	cfg, err := pqstls.ClientConfig(&tls.Config{RootCAs: pool, ServerName: "api"}, pqstls.Options{})
+//	cfg, err := pqltls.ServerOptions(&tls.Config{Certificates: certs}, pqltls.Options{})
+//	cfg, err := pqltls.ClientConfig(&tls.Config{RootCAs: pool, ServerName: "api"}, pqltls.Options{})
 //
 // Key exchange is X25519MLKEM768 (draft-ietf-tls-ecdhe-mlkem, codepoint 0x11EC) and TLS 1.3 is the
 // minimum, because hybrid groups only exist in TLS 1.3.
@@ -21,16 +21,16 @@ import (
 	"fmt"
 )
 
-// HybridGroup is the hybrid key-exchange group PQS turns on.
+// HybridGroup is the hybrid key-exchange group PQL turns on.
 const HybridGroup = tls.X25519MLKEM768
 
 // FallbackGroup is the classical group allowed only with Options.Fallback.
 const FallbackGroup = tls.X25519
 
 // ErrConfig is returned (wrapped) when a base config would weaken the hybrid settings.
-var ErrConfig = errors.New("pqs: invalid tls config")
+var ErrConfig = errors.New("pql: invalid tls config")
 
-// Options are the PQS settings layered on a crypto/tls Config.
+// Options are the PQL settings layered on a crypto/tls Config.
 type Options struct {
 	// Fallback also allows classical X25519 when the peer has no X25519MLKEM768. Default false.
 	Fallback bool

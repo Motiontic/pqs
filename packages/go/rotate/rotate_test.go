@@ -5,7 +5,7 @@ import (
 	"errors"
 	"testing"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 )
 
@@ -38,23 +38,23 @@ func TestRecordRoundTrip(t *testing.T) {
 		t.Fatalf("Kid %q", kid)
 	}
 	// Wrong kind, public keyset, truncation, bit flips and a changed id all fail closed.
-	if _, _, err := OpenDataKey(ks, rec, KindStream); err != pqs.ErrOpen {
+	if _, _, err := OpenDataKey(ks, rec, KindStream); err != pql.ErrOpen {
 		t.Fatal("wrong kind opened")
 	}
-	if _, _, err := OpenDataKey(keyset.Public(ks), rec, KindBatch); err != pqs.ErrOpen {
+	if _, _, err := OpenDataKey(keyset.Public(ks), rec, KindBatch); err != pql.ErrOpen {
 		t.Fatal("public keyset opened")
 	}
-	if _, _, err := OpenDataKey(ks, rec[:len(rec)-1], KindBatch); err != pqs.ErrOpen {
+	if _, _, err := OpenDataKey(ks, rec[:len(rec)-1], KindBatch); err != pql.ErrOpen {
 		t.Fatal("truncated opened")
 	}
 	for _, i := range []int{0, 4, 5, 6, 21, 22, 40, 1300 - 100, RecordLen - 1} {
 		bad := append([]byte(nil), rec...)
 		bad[i] ^= 1
-		if _, _, err := OpenDataKey(ks, bad, Kind(bad[5])); err != pqs.ErrOpen {
+		if _, _, err := OpenDataKey(ks, bad, Kind(bad[5])); err != pql.ErrOpen {
 			t.Fatalf("flip at %d opened", i)
 		}
 	}
-	if _, _, _, err := NewDataKey(ks, Kind(9)); !errors.Is(err, pqs.ErrKeyset) {
+	if _, _, _, err := NewDataKey(ks, Kind(9)); !errors.Is(err, pql.ErrKeyset) {
 		t.Fatal("bad kind accepted")
 	}
 }
@@ -102,16 +102,16 @@ func TestRewrap(t *testing.T) {
 	if err != nil || !bytes.Equal(got, dk) || gid != id {
 		t.Fatalf("open after drop: %v", err)
 	}
-	if _, _, err := OpenDataKey(dropped, rec, KindStream); err != pqs.ErrOpen {
+	if _, _, err := OpenDataKey(dropped, rec, KindStream); err != pql.ErrOpen {
 		t.Fatal("old record opened without its key")
 	}
-	if _, _, err := Rewrap(dropped, rec); err != pqs.ErrOpen {
+	if _, _, err := Rewrap(dropped, rec); err != pql.ErrOpen {
 		t.Fatal("rewrap without the old key must fail")
 	}
 	// A record spliced with another record's envelope fails (id bound inside the envelope).
 	rec2, _, _, _ := NewDataKey(ks, KindStream)
 	splice := append(append([]byte(nil), rec[:PrefixLen]...), rec2[PrefixLen:]...)
-	if _, _, err := OpenDataKey(ks, splice, KindStream); err != pqs.ErrOpen {
+	if _, _, err := OpenDataKey(ks, splice, KindStream); err != pql.ErrOpen {
 		t.Fatal("spliced record opened")
 	}
 }
@@ -141,7 +141,7 @@ func TestRewrapAll(t *testing.T) {
 		}
 		return nil
 	})
-	if err != pqs.ErrOpen || st.Seen != 6 || st.Rewrapped != 5 || st.Failed != 1 || len(stored) != 5 {
+	if err != pql.ErrOpen || st.Seen != 6 || st.Rewrapped != 5 || st.Failed != 1 || len(stored) != 5 {
 		t.Fatalf("stats %+v err %v", st, err)
 	}
 	for _, r := range stored {
@@ -151,8 +151,8 @@ func TestRewrapAll(t *testing.T) {
 	}
 }
 
-// v0 records fit only a PQS-DEFAULT envelope: a PQS-HIGH or PQS-CNSA primary is refused before
-// anything is sealed, and records under the old PQS-DEFAULT key still open from the mixed keyset.
+// v0 records fit only a PQL-DEFAULT envelope: a PQL-HIGH or PQL-CNSA primary is refused before
+// anything is sealed, and records under the old PQL-DEFAULT key still open from the mixed keyset.
 func TestNonDefaultPrimary(t *testing.T) {
 	for _, s := range []keyset.Suite{keyset.SuiteHigh, keyset.SuiteCNSA} {
 		t.Run(s.String(), func(t *testing.T) {
@@ -165,14 +165,14 @@ func TestNonDefaultPrimary(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			// Still a PQS-DEFAULT primary: records work with the extra key present.
+			// Still a PQL-DEFAULT primary: records work with the extra key present.
 			if _, _, _, err := NewDataKey(ks, KindBatch); err != nil {
 				t.Fatalf("default primary in mixed keyset: %v", err)
 			}
 			if err := keyset.Promote(ks, kid); err != nil {
 				t.Fatal(err)
 			}
-			if _, _, _, err := NewDataKey(ks, KindBatch); !errors.Is(err, pqs.ErrKeyset) || err != errSuite {
+			if _, _, _, err := NewDataKey(ks, KindBatch); !errors.Is(err, pql.ErrKeyset) || err != errSuite {
 				t.Fatalf("NewDataKey: want errSuite, got %v", err)
 			}
 			if _, _, _, err := NewDataKey(keyset.Public(ks), KindStream); err != errSuite {

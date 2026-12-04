@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PQSError, PQSOpenError } from '../errors.ts';
+import { PQLError, PQLOpenError } from '../errors.ts';
 import * as keyset from '../keyset/index.ts';
 import * as rotate from './index.ts';
 
@@ -18,15 +18,15 @@ test('record round-trips and fails closed', () => {
   assert.deepEqual(got.id, id);
   assert.deepEqual(rotate.recordId(record), id);
   assert.equal(rotate.recordKid(record), ks.primary.kid);
-  assert.throws(() => rotate.openDataKey(ks, record, rotate.KIND_STREAM), PQSOpenError);
-  assert.throws(() => rotate.openDataKey(keyset.toPublic(ks), record, rotate.KIND_BATCH), PQSOpenError);
-  assert.throws(() => rotate.openDataKey(ks, record.subarray(0, record.length - 1), rotate.KIND_BATCH), PQSOpenError);
+  assert.throws(() => rotate.openDataKey(ks, record, rotate.KIND_STREAM), PQLOpenError);
+  assert.throws(() => rotate.openDataKey(keyset.toPublic(ks), record, rotate.KIND_BATCH), PQLOpenError);
+  assert.throws(() => rotate.openDataKey(ks, record.subarray(0, record.length - 1), rotate.KIND_BATCH), PQLOpenError);
   for (const i of [0, 4, 5, 6, 21, 22, 40, 1200, record.length - 1]) {
     const bad = Buffer.from(record);
     bad[i] ^= 1;
-    assert.throws(() => rotate.openDataKey(ks, bad, bad[5] as rotate.Kind), PQSOpenError, `flip ${i}`);
+    assert.throws(() => rotate.openDataKey(ks, bad, bad[5] as rotate.Kind), PQLOpenError, `flip ${i}`);
   }
-  assert.throws(() => rotate.newDataKey(ks, 9 as never), PQSError);
+  assert.throws(() => rotate.newDataKey(ks, 9 as never), PQLError);
 });
 
 test('rewrap moves a record to the new primary; the old key can then be dropped', async () => {
@@ -43,11 +43,11 @@ test('rewrap moves a record to the new primary; the old key can then be dropped'
   const dropped = drop(ks, old);
   const got = rotate.openDataKey(dropped, r.record, rotate.KIND_STREAM);
   assert.deepEqual([got.dataKey, got.id], [dataKey, id]);
-  assert.throws(() => rotate.openDataKey(dropped, record, rotate.KIND_STREAM), PQSOpenError);
-  assert.throws(() => rotate.rewrap(dropped, record), PQSOpenError);
+  assert.throws(() => rotate.openDataKey(dropped, record, rotate.KIND_STREAM), PQLOpenError);
+  assert.throws(() => rotate.rewrap(dropped, record), PQLOpenError);
   const other = rotate.newDataKey(ks, rotate.KIND_STREAM).record;
   const splice = Buffer.concat([record.subarray(0, rotate.PREFIX_LEN), other.subarray(rotate.PREFIX_LEN)]);
-  assert.throws(() => rotate.openDataKey(ks, splice, rotate.KIND_STREAM), PQSOpenError);
+  assert.throws(() => rotate.openDataKey(ks, splice, rotate.KIND_STREAM), PQLOpenError);
 });
 
 test('rewrapAll counts and stores', async () => {
@@ -62,12 +62,12 @@ test('rewrapAll counts and stores', async () => {
   for (const r of stored) assert.equal(rotate.recordKid(r), ks.primary.kid);
 });
 
-test('v0 data-key records need a PQS-DEFAULT primary; old records still open from a mixed keyset', () => {
+test('v0 data-key records need a PQL-DEFAULT primary; old records still open from a mixed keyset', () => {
   let ks = keyset.create('seal');
   const { record, dataKey } = rotate.newDataKey(ks, rotate.KIND_BATCH);
-  ks = keyset.add(ks, { suite: 'PQS-HIGH' });
+  ks = keyset.add(ks, { suite: 'PQL-HIGH' });
   ks = keyset.promote(ks, ks.keys[1].kid);
-  assert.throws(() => rotate.newDataKey(ks, rotate.KIND_BATCH), PQSError);
-  assert.throws(() => rotate.rewrap(ks, record), /PQS-DEFAULT primary/);
+  assert.throws(() => rotate.newDataKey(ks, rotate.KIND_BATCH), PQLError);
+  assert.throws(() => rotate.rewrap(ks, record), /PQL-DEFAULT primary/);
   assert.ok(rotate.openDataKey(ks, record, rotate.KIND_BATCH).dataKey.equals(dataKey));
 });

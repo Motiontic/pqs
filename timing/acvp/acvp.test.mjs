@@ -1,4 +1,4 @@
-// NIST ACVP vectors (FIPS 203 ML-KEM, FIPS 204 ML-DSA) through node:crypto, the Node engine PQS
+// NIST ACVP vectors (FIPS 203 ML-KEM, FIPS 204 ML-DSA) through node:crypto, the Node engine PQL
 // wraps. Vendored subset: timing/acvp/acvp-subset.json (source URL inside). Run: node --test.
 //
 // Engine coverage (what node:crypto can be driven with; gaps in timing/acvp/README.md):

@@ -1,6 +1,6 @@
-// pqs.seal: seal / open with PQS-DEFAULT (X-Wing + AES-256-GCM + key commitment), spec/envelope.md.
+// pql.seal: seal / open with PQL-DEFAULT (X-Wing + AES-256-GCM + key commitment), spec/envelope.md.
 import crypto from 'node:crypto';
-import { PQSError, PQSOpenError } from '../errors.ts';
+import { PQLError, PQLOpenError } from '../errors.ts';
 import { asBytes, b64u, fromB64uOrNull } from '../internal/bytes.ts';
 import { xwingDecaps, xwingEncaps } from '../internal/xwing.ts';
 import type { Encapsulation, XWingPrivate } from '../internal/xwing.ts';
@@ -14,20 +14,20 @@ import { findKey, privateEngineKey, requirePurpose } from '../keyset/index.ts';
 import type { Keyset } from '../keyset/index.ts';
 
 function encaps(suite: SuiteName, publicKey: Buffer): Encapsulation {
-  if (suite === 'PQS-HIGH') return highKemEncaps(publicKey);
-  if (suite === 'PQS-CNSA') return cnsaKemEncaps(publicKey);
+  if (suite === 'PQL-HIGH') return highKemEncaps(publicKey);
+  if (suite === 'PQL-CNSA') return cnsaKemEncaps(publicKey);
   return xwingEncaps(publicKey);
 }
 function decaps(suite: SuiteName, sk: object, ct: Buffer): Buffer {
-  if (suite === 'PQS-HIGH') return highKemDecaps(sk as HighKemPrivate, ct);
-  if (suite === 'PQS-CNSA') return cnsaKemDecaps(sk as CnsaKemPrivate, ct);
+  if (suite === 'PQL-HIGH') return highKemDecaps(sk as HighKemPrivate, ct);
+  if (suite === 'PQL-CNSA') return cnsaKemDecaps(sk as CnsaKemPrivate, ct);
   return xwingDecaps(sk as XWingPrivate, ct);
 }
 import { sealKeys, sealWith } from './core.ts';
 
 /**
  * Seal `plaintext` to the keyset's primary key. Works with a public (encrypt-only) seal keyset.
- * Returns the binary PQS1 envelope; use toText() for the `pqs1.` text form.
+ * Returns the binary PQL1 envelope; use toText() for the `pql1.` text form.
  */
 export function seal(keyset: Keyset, plaintext: Uint8Array): Buffer {
   const ks = requirePurpose(keyset, 'seal');
@@ -37,20 +37,20 @@ export function seal(keyset: Keyset, plaintext: Uint8Array): Buffer {
 }
 
 /**
- * Open a PQS1 envelope (bytes or `pqs1.` text). Fails closed: any failure (wrong keyset purpose,
+ * Open a PQL1 envelope (bytes or `pql1.` text). Fails closed: any failure (wrong keyset purpose,
  * truncation, bad magic/version/suite, unknown kid, missing secret, bad commitment, bad tag)
- * throws the single PQSOpenError and returns no plaintext.
+ * throws the single PQLOpenError and returns no plaintext.
  */
 export function open(keyset: Keyset, envelope: Uint8Array | string): Buffer {
   try {
     return openInner(keyset, envelope);
   } catch {
-    throw new PQSOpenError('pqs: open failed');
+    throw new PQLOpenError('pql: open failed');
   }
 }
 
 function fail(): never {
-  throw new PQSError('open');
+  throw new PQLError('open');
 }
 
 function openInner(keyset: Keyset, envelope: Uint8Array | string): Buffer {
@@ -99,15 +99,15 @@ function openInner(keyset: Keyset, envelope: Uint8Array | string): Buffer {
   }
 }
 
-/** `pqs1.` || unpadded base64url(envelope) (spec/envelope.md §4). */
+/** `pql1.` || unpadded base64url(envelope) (spec/envelope.md §4). */
 export function toText(envelope: Uint8Array): string {
   return SEAL_TEXT_PREFIX + b64u(asBytes(envelope, 'envelope'));
 }
 
-/** Parse the `pqs1.` text form. Strict: exact lowercase prefix, canonical unpadded base64url. */
+/** Parse the `pql1.` text form. Strict: exact lowercase prefix, canonical unpadded base64url. */
 export function fromText(text: string): Buffer {
-  if (typeof text !== 'string' || !text.startsWith(SEAL_TEXT_PREFIX)) throw new PQSOpenError('pqs: bad envelope text');
+  if (typeof text !== 'string' || !text.startsWith(SEAL_TEXT_PREFIX)) throw new PQLOpenError('pql: bad envelope text');
   const b = fromB64uOrNull(text.slice(SEAL_TEXT_PREFIX.length));
-  if (b === null) throw new PQSOpenError('pqs: bad envelope text');
+  if (b === null) throw new PQLOpenError('pql: bad envelope text');
   return b;
 }

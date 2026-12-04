@@ -1,6 +1,6 @@
-# PQS v0 test vectors
+# PQL v0 test vectors
 
-All keys here are **public test keys** derived from fixed labels (`SHA-256/512("PQS1 test vector seed " || label)`).
+All keys here are **public test keys** derived from fixed labels (`SHA-256/512("PQL1 test vector seed " || label)`).
 They are not secrets and must never be used outside tests.
 
 | File | Contents | SDK must |

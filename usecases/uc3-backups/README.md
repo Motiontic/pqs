@@ -2,8 +2,8 @@
 
 Owner: L06-seal-data. Status: active.
 
-Service: `uc3-backup` (Python, port 8301, `worker.py`). A backup is sealed with `pqs.stream`
-(`packages/py/pqs/stream`): a 1271-byte data-key record, then 64 KiB AES-256-GCM chunks whose
+Service: `uc3-backup` (Python, port 8301, `worker.py`). A backup is sealed with `pqlock.stream`
+(`packages/py/pqlock/stream`): a 1271-byte data-key record, then 64 KiB AES-256-GCM chunks whose
 nonce carries the chunk index and a final flag. It is uploaded as a multipart upload (8 MiB parts),
 so memory stays bounded. A restore streams the object back through `stream.open_iter` into a temp
 file that is kept only when the whole stream verifies.

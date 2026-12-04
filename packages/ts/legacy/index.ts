@@ -1,9 +1,9 @@
-// pqs.legacy: read-only verification of classical RS256 / ES256 JWTs during migration
-// (spec/suites.md §5, PQS-LEGACY). There is deliberately no issue or sign function, and loadJwks
+// pql.legacy: read-only verification of classical RS256 / ES256 JWTs during migration
+// (spec/suites.md §5, PQL-LEGACY). There is deliberately no issue or sign function, and loadJwks
 // refuses JWKs that carry private key material, so this module can never mint a classical token.
-// New tokens are issued only by pqs.tokens (ML-DSA-65).
+// New tokens are issued only by pql.tokens (ML-DSA-65).
 import crypto from 'node:crypto';
-import { PQSError, PQSVerifyError } from '../errors.ts';
+import { PQLError, PQLVerifyError } from '../errors.ts';
 import { fromB64uOrNull } from '../internal/bytes.ts';
 
 export type LegacyAlg = 'RS256' | 'ES256';
@@ -28,7 +28,7 @@ export class LegacyKeys {
 
   /** @internal Use loadJwks(). */
   constructor(keys: readonly LegacyKey[], token: symbol) {
-    if (token !== CONSTRUCT) throw new PQSError('pqs: use legacy.loadJwks()');
+    if (token !== CONSTRUCT) throw new PQLError('pql: use legacy.loadJwks()');
     this.#keys = Object.freeze([...keys]);
     Object.freeze(this);
     KEYS.add(this);
@@ -44,45 +44,45 @@ export class LegacyKeys {
   }
 }
 
-const CONSTRUCT = Symbol('pqs.legacy.construct');
+const CONSTRUCT = Symbol('pql.legacy.construct');
 
 const isObj = (x: unknown): x is Record<string, unknown> => typeof x === 'object' && x !== null && !Array.isArray(x);
 
 function b64uField(jwk: Record<string, unknown>, name: string): Buffer {
   const b = fromB64uOrNull(jwk[name]);
-  if (b === null || b.length === 0) throw new PQSError(`pqs: JWK member ${name} is not base64url`);
+  if (b === null || b.length === 0) throw new PQLError(`pql: JWK member ${name} is not base64url`);
   return b;
 }
 
 function loadJwk(jwk: unknown): LegacyKey {
-  if (!isObj(jwk)) throw new PQSError('pqs: JWK must be an object');
+  if (!isObj(jwk)) throw new PQLError('pql: JWK must be an object');
   for (const m of PRIVATE_MEMBERS) {
-    if (Object.hasOwn(jwk, m)) throw new PQSError('pqs: legacy keys are public only (JWK has private or symmetric material)');
+    if (Object.hasOwn(jwk, m)) throw new PQLError('pql: legacy keys are public only (JWK has private or symmetric material)');
   }
-  if (jwk.use !== undefined && jwk.use !== 'sig') throw new PQSError('pqs: JWK use must be sig');
+  if (jwk.use !== undefined && jwk.use !== 'sig') throw new PQLError('pql: JWK use must be sig');
   if (jwk.key_ops !== undefined) {
-    if (!Array.isArray(jwk.key_ops) || !jwk.key_ops.includes('verify')) throw new PQSError('pqs: JWK key_ops must allow verify');
+    if (!Array.isArray(jwk.key_ops) || !jwk.key_ops.includes('verify')) throw new PQLError('pql: JWK key_ops must allow verify');
   }
-  if (jwk.kid !== undefined && typeof jwk.kid !== 'string') throw new PQSError('pqs: JWK kid must be a string');
+  if (jwk.kid !== undefined && typeof jwk.kid !== 'string') throw new PQLError('pql: JWK kid must be a string');
   const kid = jwk.kid as string | undefined;
   if (jwk.kty === 'RSA') {
-    if (jwk.alg !== undefined && jwk.alg !== 'RS256') throw new PQSError('pqs: RSA JWK alg must be RS256');
+    if (jwk.alg !== undefined && jwk.alg !== 'RS256') throw new PQLError('pql: RSA JWK alg must be RS256');
     const n = b64uField(jwk, 'n');
     b64uField(jwk, 'e');
-    if (n[0] === 0) throw new PQSError('pqs: RSA modulus has a leading zero byte');
+    if (n[0] === 0) throw new PQLError('pql: RSA modulus has a leading zero byte');
     const bits = n.length * 8 - Math.clz32(n[0]) + 24;
-    if (bits < MIN_RSA_BITS) throw new PQSError(`pqs: RSA keys must be at least ${MIN_RSA_BITS} bits`);
+    if (bits < MIN_RSA_BITS) throw new PQLError(`pql: RSA keys must be at least ${MIN_RSA_BITS} bits`);
     const key = crypto.createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e } as crypto.JsonWebKey, format: 'jwk' });
     return { kid, alg: 'RS256', key, sigLen: n.length };
   }
   if (jwk.kty === 'EC') {
-    if (jwk.alg !== undefined && jwk.alg !== 'ES256') throw new PQSError('pqs: EC JWK alg must be ES256');
-    if (jwk.crv !== 'P-256') throw new PQSError('pqs: EC JWK curve must be P-256');
-    if (b64uField(jwk, 'x').length !== 32 || b64uField(jwk, 'y').length !== 32) throw new PQSError('pqs: bad P-256 coordinates');
+    if (jwk.alg !== undefined && jwk.alg !== 'ES256') throw new PQLError('pql: EC JWK alg must be ES256');
+    if (jwk.crv !== 'P-256') throw new PQLError('pql: EC JWK curve must be P-256');
+    if (b64uField(jwk, 'x').length !== 32 || b64uField(jwk, 'y').length !== 32) throw new PQLError('pql: bad P-256 coordinates');
     const key = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y } as crypto.JsonWebKey, format: 'jwk' });
     return { kid, alg: 'ES256', key, sigLen: 64 };
   }
-  throw new PQSError('pqs: JWK kty must be RSA or EC');
+  throw new PQLError('pql: JWK kty must be RSA or EC');
 }
 
 /**
@@ -95,10 +95,10 @@ export function loadJwks(input: string | object): LegacyKeys {
     try {
       obj = JSON.parse(input);
     } catch {
-      throw new PQSError('pqs: JWKS is not valid JSON');
+      throw new PQLError('pql: JWKS is not valid JSON');
     }
   }
-  if (!isObj(obj) || !Array.isArray(obj.keys) || obj.keys.length === 0) throw new PQSError('pqs: JWKS must be {"keys": [...]} with at least one key');
+  if (!isObj(obj) || !Array.isArray(obj.keys) || obj.keys.length === 0) throw new PQLError('pql: JWKS must be {"keys": [...]} with at least one key');
   const keys: LegacyKey[] = [];
   const kids = new Set<string>();
   for (const j of obj.keys) {
@@ -106,11 +106,11 @@ export function loadJwks(input: string | object): LegacyKeys {
     try {
       k = loadJwk(j);
     } catch (e) {
-      if (e instanceof PQSError) throw e;
-      throw new PQSError('pqs: bad JWK');
+      if (e instanceof PQLError) throw e;
+      throw new PQLError('pql: bad JWK');
     }
     if (k.kid !== undefined) {
-      if (kids.has(k.kid)) throw new PQSError('pqs: duplicate JWK kid');
+      if (kids.has(k.kid)) throw new PQLError('pql: duplicate JWK kid');
       kids.add(k.kid);
     }
     keys.push(k);
@@ -133,7 +133,7 @@ export interface LegacyClaims {
 
 /**
  * Verify a classical RS256 / ES256 JWT (read-only migration path). Returns its claims or throws
- * the single PQSVerifyError. Rules: three canonical base64url parts; alg exactly RS256 or ES256
+ * the single PQLVerifyError. Rules: three canonical base64url parts; alg exactly RS256 or ES256
  * (none, HS*, PS*, ML-DSA-65 and anything else rejected); no crit; the key is chosen by kid when
  * the header has one and must match the alg; iss equals, aud contains the expected audience; exp
  * required, iat / nbf optional, all with 60 s skew.
@@ -142,12 +142,12 @@ export function verifyJwt(token: string, keys: LegacyKeys, opts: VerifyOptions):
   try {
     return verifyInner(token, keys, opts);
   } catch {
-    throw new PQSVerifyError('pqs: legacy token verification failed');
+    throw new PQLVerifyError('pql: legacy token verification failed');
   }
 }
 
 function bad(): never {
-  throw new PQSError('verify');
+  throw new PQLError('verify');
 }
 
 function parseJsonObject(part: string): Record<string, unknown> {

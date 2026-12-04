@@ -1,4 +1,4 @@
-// Command customers is the uc2 service: customer PII fields sealed with PQS seal_batch in Postgres.
+// Command customers is the uc2 service: customer PII fields sealed with PQL seal_batch in Postgres.
 //
 // Every customer row's name, email and ssn are seal_batch fields bound to ("customers", column,
 // row id); a whole import is one batch with one data-key record in uc2_data_keys. Rotation adds a

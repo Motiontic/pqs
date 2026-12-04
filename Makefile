@@ -1,4 +1,4 @@
-# PQS. `make ci` is the Witness build step for the harness service (witness/pqs.config.json).
+# PQL. `make ci` is the Witness build step for the harness service (witness/pql.config.json).
 # Each step skips languages whose toolchain is missing; see scripts/ci/.
 .PHONY: ci toolchain lint unit vectors conformance timing fuzz build clean release-dry-run
 

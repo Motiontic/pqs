@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 )
 
@@ -37,10 +37,10 @@ func TestSignVerify(t *testing.T) {
 	if err != nil || VerifyText(keyset.Public(ks), msg, text) != nil {
 		t.Fatalf("text: %v", err)
 	}
-	if err := Verify(ks, []byte("release v0.1.1"), sig); err != pqs.ErrVerify {
+	if err := Verify(ks, []byte("release v0.1.1"), sig); err != pql.ErrVerify {
 		t.Fatal("edited message verified")
 	}
-	if _, err := Sign(keyset.Public(ks), msg); !errors.Is(err, pqs.ErrKeyset) {
+	if _, err := Sign(keyset.Public(ks), msg); !errors.Is(err, pql.ErrKeyset) {
 		t.Fatalf("public keyset signed: %v", err)
 	}
 }
@@ -57,23 +57,23 @@ func TestEveryByteIsChecked(t *testing.T) {
 	for _, i := range positions {
 		bad := append([]byte(nil), sig...)
 		bad[i] ^= 0x80
-		if err := Verify(ks, msg, bad); err != pqs.ErrVerify {
+		if err := Verify(ks, msg, bad); err != pql.ErrVerify {
 			t.Fatalf("flip at %d verified: %v", i, err)
 		}
 	}
 	for _, n := range []int{0, 15, 3324, 3387} {
-		if err := Verify(ks, msg, sig[:n]); err != pqs.ErrVerify {
+		if err := Verify(ks, msg, sig[:n]); err != pql.ErrVerify {
 			t.Fatalf("truncated %d verified", n)
 		}
 	}
 	// A half from another key: both halves are always checked.
 	other, _ := Sign(newSignKS(t), msg)
 	mixed := append(append([]byte(nil), sig[:3324]...), other[3324:]...)
-	if err := Verify(ks, msg, mixed); err != pqs.ErrVerify {
+	if err := Verify(ks, msg, mixed); err != pql.ErrVerify {
 		t.Fatal("mixed Ed25519 half verified")
 	}
 	mixed = append(append(append([]byte(nil), sig[:15]...), other[15:3324]...), sig[3324:]...)
-	if err := Verify(ks, msg, mixed); err != pqs.ErrVerify {
+	if err := Verify(ks, msg, mixed); err != pql.ErrVerify {
 		t.Fatal("mixed ML-DSA half verified")
 	}
 }
@@ -92,20 +92,20 @@ func TestRotationAndPurpose(t *testing.T) {
 		t.Fatalf("retired key must still verify: %v", err)
 	}
 	seal, _ := keyset.Create(keyset.Seal)
-	if err := Verify(seal, []byte("a"), old); err != pqs.ErrVerify {
+	if err := Verify(seal, []byte("a"), old); err != pql.ErrVerify {
 		t.Fatal("seal keyset verified")
 	}
-	if _, err := Sign(seal, []byte("a")); !errors.Is(err, pqs.ErrKeyset) {
+	if _, err := Sign(seal, []byte("a")); !errors.Is(err, pql.ErrKeyset) {
 		t.Fatal("seal keyset signed")
 	}
-	for _, s := range []string{"", "pqsg.", "PQSG.AAAA", "pqs1.AAAA"} {
-		if err := VerifyText(ks, []byte("a"), s); err != pqs.ErrVerify {
+	for _, s := range []string{"", "pqlg.", "PQLG.AAAA", "pql1.AAAA"} {
+		if err := VerifyText(ks, []byte("a"), s); err != pql.ErrVerify {
 			t.Fatalf("text %q: %v", s, err)
 		}
 	}
 }
 
-// PQS-HIGH (4738 bytes) and PQS-CNSA (4642 bytes) signatures, and a DEFAULT -> HIGH rotation
+// PQL-HIGH (4738 bytes) and PQL-CNSA (4642 bytes) signatures, and a DEFAULT -> HIGH rotation
 // where old signatures keep verifying and a rewritten suite id never does.
 func TestSuitesSignVerify(t *testing.T) {
 	lens := map[keyset.Suite]int{keyset.SuiteHigh: 4738, keyset.SuiteCNSA: 4642}
@@ -136,7 +136,7 @@ func TestSuitesSignVerify(t *testing.T) {
 				if err := Verify(pub, msg, g); err != nil {
 					t.Fatalf("verify: %v", err)
 				}
-				if err := Verify(pub, []byte("other"), g); err != pqs.ErrVerify {
+				if err := Verify(pub, []byte("other"), g); err != pql.ErrVerify {
 					t.Fatal("wrong message verified")
 				}
 				for _, sid := range []byte{0x00, 0x01, 0x02, 0x03, 0xFF} {
@@ -145,12 +145,12 @@ func TestSuitesSignVerify(t *testing.T) {
 					}
 					bad := append([]byte(nil), g...)
 					bad[6] = sid
-					if err := Verify(pub, msg, bad); err != pqs.ErrVerify {
+					if err := Verify(pub, msg, bad); err != pql.ErrVerify {
 						t.Fatalf("suite rewrite 0x%02x -> 0x%02x verified", g[6], sid)
 					}
 				}
 			}
-			if err := Verify(pub, msg, sig[:len(sig)-1]); err != pqs.ErrVerify {
+			if err := Verify(pub, msg, sig[:len(sig)-1]); err != pql.ErrVerify {
 				t.Fatal("truncated verified")
 			}
 		})

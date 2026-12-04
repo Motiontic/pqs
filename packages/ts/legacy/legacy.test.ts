@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { PQSError, PQSVerifyError } from '../errors.ts';
+import { PQLError, PQLVerifyError } from '../errors.ts';
 import * as keyset from '../keyset/index.ts';
 import * as tokens from '../tokens/index.ts';
 import * as legacy from './index.ts';
@@ -35,9 +35,9 @@ test('ES256 and RS256 tokens from the old issuer verify (with and without kid)',
 
 test('the module has no way to issue: no sign/issue export, private JWKs refused', () => {
   assert.deepEqual(Object.keys(legacy).filter((k) => /sign|issue|mint/i.test(k)), []);
-  assert.throws(() => legacy.loadJwks({ keys: [ec.privateKey.export({ format: 'jwk' })] }), PQSError);
-  assert.throws(() => legacy.loadJwks({ keys: [rsa.privateKey.export({ format: 'jwk' })] }), PQSError);
-  assert.throws(() => legacy.loadJwks({ keys: [{ kty: 'oct', k: 'c2VjcmV0' }] }), PQSError);
+  assert.throws(() => legacy.loadJwks({ keys: [ec.privateKey.export({ format: 'jwk' })] }), PQLError);
+  assert.throws(() => legacy.loadJwks({ keys: [rsa.privateKey.export({ format: 'jwk' })] }), PQLError);
+  assert.throws(() => legacy.loadJwks({ keys: [{ kty: 'oct', k: 'c2VjcmV0' }] }), PQLError);
 });
 
 test('loadJwks rejects weak, wrong-curve, mismatched and malformed keys', () => {
@@ -49,7 +49,7 @@ test('loadJwks rejects weak, wrong-curve, mismatched and malformed keys', () => 
     { keys: [{ ...ecJwk, key_ops: ['sign'] }] }, { keys: [{ ...ecJwk, x: 'AA' }] }, { keys: [ecJwk, { ...ecJwk }] },
     { keys: [{ kty: 'OKP', crv: 'Ed25519', x: 'AA' }] }, { keys: [{ ...ecJwk, kid: 5 }] }, { keys: [null] },
   ]) {
-    assert.throws(() => legacy.loadJwks(bad as never), PQSError, JSON.stringify(bad));
+    assert.throws(() => legacy.loadJwks(bad as never), PQLError, JSON.stringify(bad));
   }
 });
 
@@ -83,11 +83,11 @@ test('verifyJwt fails closed with one error type', () => {
     'two parts': h + '.' + p,
   };
   for (const [name, t] of Object.entries(cases)) {
-    assert.throws(() => legacy.verifyJwt(t, keys, opts), PQSVerifyError, name);
+    assert.throws(() => legacy.verifyJwt(t, keys, opts), PQLVerifyError, name);
   }
-  assert.throws(() => legacy.verifyJwt(good, {} as never, opts), PQSVerifyError);
-  assert.throws(() => legacy.verifyJwt(good, keys, undefined as never), PQSVerifyError);
-  assert.throws(() => legacy.verifyJwt(42 as never, keys, opts), PQSVerifyError);
+  assert.throws(() => legacy.verifyJwt(good, {} as never, opts), PQLVerifyError);
+  assert.throws(() => legacy.verifyJwt(good, keys, undefined as never), PQLVerifyError);
+  assert.throws(() => legacy.verifyJwt(42 as never, keys, opts), PQLVerifyError);
   // skew boundary
   assert.ok(legacy.verifyJwt(jwt({ alg: 'ES256' }, { ...claims, exp: now - 59 }, ec.privateKey), keys, opts));
 });
@@ -96,5 +96,5 @@ test('tokens.check never accepts a classical token, even one legacy accepts', ()
   const ks = keyset.create('token');
   const kid = Buffer.from(ks.primary.kid, 'hex').toString('base64url');
   const t = jwt({ alg: 'ES256', kid }, claims, ec.privateKey);
-  assert.throws(() => tokens.check(ks, t, opts), PQSVerifyError);
+  assert.throws(() => tokens.check(ks, t, opts), PQLVerifyError);
 });

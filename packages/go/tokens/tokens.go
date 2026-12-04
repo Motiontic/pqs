@@ -1,4 +1,4 @@
-// Package tokens implements PQS login tokens (spec/tokens.md): JWS compact tokens signed with
+// Package tokens implements PQL login tokens (spec/tokens.md): JWS compact tokens signed with
 // ML-DSA-65 (RFC 9964, JOSE alg "ML-DSA-65"), and reference mode for cookies, where the browser
 // holds only a 32-byte random id and the server stores the signed token under SHA-256(id).
 // Classical RS256/ES256 tokens are read only by package legacy.
@@ -23,20 +23,20 @@ import (
 	"time"
 	"unicode/utf8"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/internal/core"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 )
 
 const (
-	// Alg is the JOSE alg of every PQS token.
+	// Alg is the JOSE alg of every PQL token.
 	Alg = "ML-DSA-65"
 	// MaxSkew is the allowed clock skew.
 	MaxSkew = 60 * time.Second
 	// DefaultTTL is the lifetime Issue gives a token without exp.
 	DefaultTTL = 900 * time.Second
 	// RefPrefix starts every reference cookie value.
-	RefPrefix = "pqsr."
+	RefPrefix = "pqlr."
 	// RefIDLen is the length of the random id in a reference cookie.
 	RefIDLen = 32
 )
@@ -71,15 +71,15 @@ type header struct {
 }
 
 // Issue signs claims with the primary key of a private token keyset. It fills iat, exp (iat +
-// TTL) and jti when absent. Bad claims or a wrong keyset return an error wrapping pqs.ErrKeyset
+// TTL) and jti when absent. Bad claims or a wrong keyset return an error wrapping pql.ErrKeyset
 // (keyset problems) or a plain error (claims problems).
 func Issue(ks *keyset.Keyset, claims Claims, opts *IssueOptions) (string, error) {
 	if ks == nil || ks.Purpose != core.PurposeToken {
-		return "", fmt.Errorf("%w: tokens need a keyset with purpose token", pqs.ErrKeyset)
+		return "", fmt.Errorf("%w: tokens need a keyset with purpose token", pql.ErrKeyset)
 	}
 	k := ks.Primary()
 	if k == nil || k.TokPriv == nil {
-		return "", fmt.Errorf("%w: the primary token key has no secret (public keyset)", pqs.ErrKeyset)
+		return "", fmt.Errorf("%w: the primary token key has no secret (public keyset)", pql.ErrKeyset)
 	}
 	if opts == nil {
 		opts = &IssueOptions{}
@@ -92,11 +92,11 @@ func Issue(ks *keyset.Keyset, claims Claims, opts *IssueOptions) (string, error)
 	// Normalise through JSON so any Go numeric type works and numbers become json.Number.
 	raw, err := json.Marshal(claims)
 	if err != nil {
-		return "", fmt.Errorf("pqs: claims: %v", err)
+		return "", fmt.Errorf("pql: claims: %v", err)
 	}
 	full, err := parseObject(raw)
 	if err != nil {
-		return "", errors.New("pqs: claims must be an object")
+		return "", errors.New("pql: claims must be an object")
 	}
 	if _, ok := full["iat"]; !ok {
 		full["iat"] = now
@@ -104,7 +104,7 @@ func Issue(ks *keyset.Keyset, claims Claims, opts *IssueOptions) (string, error)
 	if _, ok := full["exp"]; !ok {
 		iat, ok := intClaim(full["iat"])
 		if !ok {
-			return "", errors.New("pqs: claim iat must be an integer")
+			return "", errors.New("pql: claim iat must be an integer")
 		}
 		full["exp"] = iat + int64(ttl/time.Second)
 	}
@@ -115,31 +115,31 @@ func Issue(ks *keyset.Keyset, claims Claims, opts *IssueOptions) (string, error)
 	}
 	body, err := json.Marshal(full)
 	if err != nil {
-		return "", fmt.Errorf("pqs: claims: %v", err)
+		return "", fmt.Errorf("pql: claims: %v", err)
 	}
 	// Validate exactly what will be signed, through the same parser Check uses.
 	parsed, err := parseObject(body)
 	if err != nil {
-		return "", errors.New("pqs: claims must be a JSON object")
+		return "", errors.New("pql: claims must be a JSON object")
 	}
 	if p := claimsProblem(parsed); p != "" {
-		return "", errors.New("pqs: " + p)
+		return "", errors.New("pql: " + p)
 	}
 	hb, _ := json.Marshal(header{Alg: Alg, Kid: core.B64(k.Kid[:]), Typ: "JWT"})
 	input := core.B64(hb) + "." + core.B64(body)
 	sig, err := k.TokPriv.Sign(nil, []byte(input), nil) // pure ML-DSA-65, empty context, hedged
 	if err != nil {
-		return "", fmt.Errorf("pqs: sign: %v", err)
+		return "", fmt.Errorf("pql: sign: %v", err)
 	}
 	return input + "." + core.B64(sig), nil
 }
 
 // Check verifies a token against any token key in the keyset (any status) and returns its claims.
-// Every failure returns pqs.ErrVerify (spec/tokens.md section 2).
+// Every failure returns pql.ErrVerify (spec/tokens.md section 2).
 func Check(ks *keyset.Keyset, token string, opts CheckOptions) (Claims, error) {
 	c, ok := check(ks, token, opts)
 	if !ok {
-		return nil, pqs.ErrVerify
+		return nil, pql.ErrVerify
 	}
 	return c, nil
 }
@@ -374,7 +374,7 @@ func (s *MemoryStore) Len() int {
 	return len(s.m)
 }
 
-var refRE = regexp.MustCompile(`^pqsr\.[A-Za-z0-9_-]{43}$`)
+var refRE = regexp.MustCompile(`^pqlr\.[A-Za-z0-9_-]{43}$`)
 
 // ReferenceKey returns the store key for a cookie value (lowercase hex SHA-256(id)); ok is false
 // when the cookie is malformed.
@@ -392,7 +392,7 @@ func ReferenceKey(cookie string) (string, bool) {
 
 // Reference is an issued reference-mode token.
 type Reference struct {
-	Cookie string        // "pqsr." || b64u(32 random bytes)
+	Cookie string        // "pqlr." || b64u(32 random bytes)
 	Token  string        // the signed token, server-side only
 	TTL    time.Duration // how long the store keeps it (exp - now)
 }
@@ -415,7 +415,7 @@ func IssueReference(ctx context.Context, ks *keyset.Keyset, store Store, claims 
 	exp, _ := intClaim(m["exp"])
 	life := exp - o.Now.Unix()
 	if life <= 0 {
-		return nil, errors.New("pqs: reference token is already expired")
+		return nil, errors.New("pql: reference token is already expired")
 	}
 	id := make([]byte, RefIDLen)
 	rand.Read(id)
@@ -423,21 +423,21 @@ func IssueReference(ctx context.Context, ks *keyset.Keyset, store Store, claims 
 	key, _ := ReferenceKey(cookie)
 	ttl := time.Duration(life) * time.Second
 	if err := store.Set(ctx, key, tok, ttl); err != nil {
-		return nil, fmt.Errorf("pqs: reference store: %w", err)
+		return nil, fmt.Errorf("pql: reference store: %w", err)
 	}
 	return &Reference{Cookie: cookie, Token: tok, TTL: ttl}, nil
 }
 
 // CheckReference resolves a cookie value and runs the full Check on the stored token. Malformed
-// cookies, unknown ids, store failures and every check failure return pqs.ErrVerify.
+// cookies, unknown ids, store failures and every check failure return pql.ErrVerify.
 func CheckReference(ctx context.Context, ks *keyset.Keyset, store Store, cookie string, opts CheckOptions) (Claims, error) {
 	key, ok := ReferenceKey(cookie)
 	if !ok {
-		return nil, pqs.ErrVerify
+		return nil, pql.ErrVerify
 	}
 	tok, ok, err := store.Get(ctx, key)
 	if err != nil || !ok {
-		return nil, pqs.ErrVerify
+		return nil, pql.ErrVerify
 	}
 	return Check(ks, tok, opts)
 }
@@ -457,13 +457,13 @@ var cookieNameRE = regexp.MustCompile("^[!#$%&'*+.^_`|~0-9A-Za-z-]+$")
 // SameSite=Lax (spec/tokens.md section 3).
 func SetCookieHeader(name string, ref *Reference) (string, error) {
 	if !cookieNameRE.MatchString(name) {
-		return "", errors.New("pqs: bad cookie name")
+		return "", errors.New("pql: bad cookie name")
 	}
 	if ref == nil || ref.TTL < time.Second {
-		return "", errors.New("pqs: bad reference")
+		return "", errors.New("pql: bad reference")
 	}
 	if _, ok := ReferenceKey(ref.Cookie); !ok {
-		return "", errors.New("pqs: bad reference cookie")
+		return "", errors.New("pql: bad reference cookie")
 	}
 	return fmt.Sprintf("%s=%s; Path=/; Max-Age=%d; HttpOnly; Secure; SameSite=Lax", name, ref.Cookie, int64(ref.TTL/time.Second)), nil
 }

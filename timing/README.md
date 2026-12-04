@@ -16,11 +16,11 @@ all three.
 | commitment compare | `timingSafeEqual` / `hmac.compare_digest` / `subtle.ConstantTimeCompare` on 32 bytes, first byte differs | last byte differs | the compare `open` uses for the key commitment |
 | open, commitment | envelope with the commitment wrong in its first byte | last byte | no early exit in the open path |
 | open, KEM vs commitment | ML-KEM ciphertext corrupted (implicit rejection) | commitment corrupted | both fail at the commitment; equal time means no decapsulation oracle |
-| parse text | `pqs1.` text of random bytes | of low-entropy bytes, same length | the base64url parser also decodes secret seeds from keyset files |
+| parse text | `pql1.` text of random bytes | of low-entropy bytes, same length | the base64url parser also decodes secret seeds from keyset files |
 
-The open tests run for PQS-DEFAULT, PQS-HIGH and PQS-CNSA. Each test prints its t values.
+The open tests run for PQL-DEFAULT, PQL-HIGH and PQL-CNSA. Each test prints its t values.
 
-**Finding (fixed in this loop):** the Go parse-text test measured t ≈ 190. PQS's own base64url
+**Finding (fixed in this loop):** the Go parse-text test measured t ≈ 190. PQL's own base64url
 alphabet pre-check in `packages/go/internal/core/b64.go` was a short-circuit chain of range
 comparisons, so decode time depended on the character mix of the input, secret seeds included. It is
 now branch-free arithmetic; t is now typically 2–6. The residue comes from `encoding/base64`'s
@@ -32,7 +32,7 @@ table-driven decoder (a cache effect of the standard library), which stays below
 build time. Source: <https://github.com/usnistgov/ACVP-Server/tree/master/gen-val/json-files>
 (`ML-KEM-keyGen-FIPS203`, `ML-KEM-encapDecap-FIPS203`, `ML-DSA-keyGen-FIPS204`,
 `ML-DSA-sigVer-FIPS204`, `internalProjection.json`, fetched 2026-12-04). Parameter sets: ML-KEM-768,
-ML-KEM-1024, ML-DSA-65, ML-DSA-87 (the ones PQS uses).
+ML-KEM-1024, ML-DSA-65, ML-DSA-87 (the ones PQL uses).
 
 | Check | Node `node:crypto` (`acvp.test.mjs`) | pyca `cryptography` (`test_acvp.py`) | Go stdlib (`timing/go/acvp_test.go`) |
 |---|---|---|---|
@@ -45,6 +45,6 @@ ML-KEM-1024, ML-DSA-65, ML-DSA-87 (the ones PQS uses).
 | ML-DSA sigVer, external interface, pure, with context | yes | yes | yes |
 
 Not covered anywhere: ML-DSA sigGen (engines sign hedged, no deterministic `rnd` input exposed),
-the internal / external-μ interfaces and HashML-DSA (PQS uses pure ML-DSA only). The gaps are
-engine API limits; PQS does not hand-roll a primitive to close them. PQS's own compositions are
+the internal / external-μ interfaces and HashML-DSA (PQL uses pure ML-DSA only). The gaps are
+engine API limits; PQL does not hand-roll a primitive to close them. PQL's own compositions are
 covered byte for byte by `spec/vectors` instead.

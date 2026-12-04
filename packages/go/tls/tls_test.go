@@ -21,8 +21,8 @@ func testCert(t *testing.T) (tls.Certificate, *x509.CertPool) {
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber: big.NewInt(1),
-		Subject:      pkix.Name{CommonName: "pqs-test"},
-		DNSNames:     []string{"pqs-test"},
+		Subject:      pkix.Name{CommonName: "pql-test"},
+		DNSNames:     []string{"pql-test"},
 		NotBefore:    time.Now().Add(-time.Minute),
 		NotAfter:     time.Now().Add(time.Hour),
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
@@ -77,7 +77,7 @@ func configs(t *testing.T, srvFallback, cliFallback bool) (*tls.Config, *tls.Con
 	if err != nil {
 		t.Fatal(err)
 	}
-	cli, err := ClientConfig(&tls.Config{RootCAs: pool, ServerName: "pqs-test"}, Options{Fallback: cliFallback})
+	cli, err := ClientConfig(&tls.Config{RootCAs: pool, ServerName: "pql-test"}, Options{Fallback: cliFallback})
 	if err != nil {
 		t.Fatal(err)
 	}

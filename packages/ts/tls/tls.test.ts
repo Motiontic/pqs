@@ -3,16 +3,16 @@ import assert from 'node:assert/strict';
 import net from 'node:net';
 import tls from 'node:tls';
 import crypto from 'node:crypto';
-import { PQSError } from '../errors.ts';
-import * as pqs from '../index.ts';
+import { PQLError } from '../errors.ts';
+import * as pql from '../index.ts';
 import { selfSigned } from './selfsigned.ts';
 import { serverOptions, clientConfig, groups, negotiatedGroup, accept, ServerHelloObserver, parseServerHello } from './index.ts';
 
 const { key, cert } = selfSigned(['localhost', '127.0.0.1']);
 
 test('exported from the entry point', () => {
-  assert.equal(pqs.tls.serverOptions, serverOptions);
-  assert.equal(pqs.tls.clientConfig, clientConfig);
+  assert.equal(pql.tls.serverOptions, serverOptions);
+  assert.equal(pql.tls.clientConfig, clientConfig);
 });
 
 test('hybrid only by default; fallback flag adds X25519', () => {
@@ -27,19 +27,19 @@ test('hybrid only by default; fallback flag adds X25519', () => {
 });
 
 test('rejects options that would weaken or bypass the hybrid group', () => {
-  assert.throws(() => serverOptions({ ecdhCurve: 'X25519' }), PQSError);
-  assert.throws(() => serverOptions({ minVersion: 'TLSv1.2' }), PQSError);
-  assert.throws(() => clientConfig({ maxVersion: 'TLSv1.2' }), PQSError);
-  assert.throws(() => clientConfig({ rejectUnauthorized: false }), PQSError);
-  assert.throws(() => serverOptions({ fallback: 'yes' as unknown as boolean }), PQSError);
-  assert.throws(() => clientConfig(null as unknown as object), PQSError);
+  assert.throws(() => serverOptions({ ecdhCurve: 'X25519' }), PQLError);
+  assert.throws(() => serverOptions({ minVersion: 'TLSv1.2' }), PQLError);
+  assert.throws(() => clientConfig({ maxVersion: 'TLSv1.2' }), PQLError);
+  assert.throws(() => clientConfig({ rejectUnauthorized: false }), PQLError);
+  assert.throws(() => serverOptions({ fallback: 'yes' as unknown as boolean }), PQLError);
+  assert.throws(() => clientConfig(null as unknown as object), PQLError);
 });
 
 test('refuses a prebuilt secureContext or SNICallback, which would make Node ignore ecdhCurve', () => {
   const ctx = tls.createSecureContext({ key, cert });
-  assert.throws(() => serverOptions({ secureContext: ctx }), PQSError);
-  assert.throws(() => clientConfig({ secureContext: ctx }), PQSError);
-  assert.throws(() => serverOptions({ key, cert, SNICallback: (_n, cb) => cb(null, ctx) }), PQSError);
+  assert.throws(() => serverOptions({ secureContext: ctx }), PQLError);
+  assert.throws(() => clientConfig({ secureContext: ctx }), PQLError);
+  assert.throws(() => serverOptions({ key, cert, SNICallback: (_n, cb) => cb(null, ctx) }), PQLError);
 });
 
 test('a secureContext built from serverOptions() still refuses a classical-only client', async (t) => {
@@ -80,7 +80,7 @@ function connect(port: number, o: tls.ConnectionOptions): Promise<{ client: stri
   });
 }
 
-test('strict server + pqs client negotiate X25519MLKEM768, seen on both ends', async (t) => {
+test('strict server + pql client negotiate X25519MLKEM768, seen on both ends', async (t) => {
   const s = await server(false);
   t.after(() => s.srv.close());
   assert.deepEqual(await connect(s.port, clientConfig()), { client: 'X25519MLKEM768', server: 'X25519MLKEM768' });

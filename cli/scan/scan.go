@@ -1,4 +1,4 @@
-// Package scan implements `pqs scan`: it walks source trees and configuration and reports every
+// Package scan implements `pql scan`: it walks source trees and configuration and reports every
 // cryptographic algorithm it can see, classified by algorithm, use and whether a quantum computer
 // breaks it.
 //
@@ -83,9 +83,9 @@ type CertInfo struct {
 	Format       string `json:"format"`             // PEM or DER
 }
 
-// Report is the JSON output of `pqs scan --format json`.
+// Report is the JSON output of `pql scan --format json`.
 type Report struct {
-	Format   string    `json:"format"` // "pqs-scan/v1"
+	Format   string    `json:"format"` // "pql-scan/v1"
 	Roots    []string  `json:"roots"`
 	Files    int       `json:"files"`
 	Findings []Finding `json:"findings"`
@@ -99,7 +99,7 @@ type Summary struct {
 }
 
 // ReportFormat identifies the JSON report layout.
-const ReportFormat = "pqs-scan/v1"
+const ReportFormat = "pql-scan/v1"
 
 // Options control a scan.
 type Options struct {
@@ -129,7 +129,7 @@ func Scan(roots []string, opt Options) (*Report, error) {
 	for _, root := range roots {
 		st, err := os.Lstat(root)
 		if err != nil {
-			return nil, fmt.Errorf("pqs scan: %w", err)
+			return nil, fmt.Errorf("pql scan: %w", err)
 		}
 		prefix := func(rel string) string {
 			if len(roots) == 1 {
@@ -139,7 +139,7 @@ func Scan(roots []string, opt Options) (*Report, error) {
 		}
 		if !st.IsDir() {
 			if !st.Mode().IsRegular() {
-				return nil, fmt.Errorf("pqs scan: %s: not a regular file or directory", root)
+				return nil, fmt.Errorf("pql scan: %s: not a regular file or directory", root)
 			}
 			rel := filepath.Base(root)
 			if len(roots) > 1 {
@@ -182,7 +182,7 @@ func Scan(roots []string, opt Options) (*Report, error) {
 			return nil
 		})
 		if err != nil {
-			return nil, fmt.Errorf("pqs scan: %w", err)
+			return nil, fmt.Errorf("pql scan: %w", err)
 		}
 	}
 	rep.Findings = dedupe(rep.Findings)
@@ -367,13 +367,13 @@ func redact(s string) string {
 
 // ---------- command line ----------
 
-const usage = `Usage: pqs scan [--format text|json] [-o OUT] [--exclude NAME]... [--fail-on-vulnerable] [PATH...]
+const usage = `Usage: pql scan [--format text|json] [-o OUT] [--exclude NAME]... [--fail-on-vulnerable] [PATH...]
 
 Scans PATH (default ".") for cryptography: Node/Python/Go source, package manifests, JWT/JWKS,
 TLS and SSH configuration, PEM/DER certificates and keys. Every finding is classified by
 algorithm, use and whether it is quantum-vulnerable (broken by Shor's algorithm).
 
-  --format text|json     text table (default) or the pqs-scan/v1 JSON report (input to pqs cbom)
+  --format text|json     text table (default) or the pql-scan/v1 JSON report (input to pql cbom)
   -o OUT                 write to OUT instead of stdout
   --exclude NAME         skip files and directories with this base name (repeatable); always
                          skipped: ` + ".git node_modules vendor .toolchain __pycache__ .venv venv" + `
@@ -417,7 +417,7 @@ func WriteOut(path string, b []byte, stdout io.Writer) error {
 	return os.WriteFile(path, b, 0o644)
 }
 
-// Main runs `pqs scan` (args exclude the command name) and returns the exit code.
+// Main runs `pql scan` (args exclude the command name) and returns the exit code.
 func Main(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("scan", flag.ContinueOnError)
 	fs.SetOutput(io.Discard)
@@ -435,11 +435,11 @@ func Main(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprint(stderr, usage)
 			return 0
 		}
-		fmt.Fprintf(stderr, "pqs scan: %v\n%s", err, usage)
+		fmt.Fprintf(stderr, "pql scan: %v\n%s", err, usage)
 		return 2
 	}
 	if *format != "text" && *format != "json" {
-		fmt.Fprintf(stderr, "pqs scan: --format must be text or json\n")
+		fmt.Fprintf(stderr, "pql scan: --format must be text or json\n")
 		return 2
 	}
 	if len(pos) == 0 {
@@ -454,7 +454,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 	if *format == "json" {
 		b, err = json.MarshalIndent(rep, "", "  ")
 		if err != nil {
-			fmt.Fprintln(stderr, "pqs scan:", err)
+			fmt.Fprintln(stderr, "pql scan:", err)
 			return 1
 		}
 		b = append(b, '\n')
@@ -462,7 +462,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		b = Text(rep)
 	}
 	if err := WriteOut(*out, b, stdout); err != nil {
-		fmt.Fprintln(stderr, "pqs scan:", err)
+		fmt.Fprintln(stderr, "pql scan:", err)
 		return 1
 	}
 	if *failVuln && rep.Summary.QuantumVulnerable > 0 {

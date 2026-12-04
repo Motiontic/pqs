@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PQSError, PQSOpenError } from '../errors.ts';
+import { PQLError, PQLOpenError } from '../errors.ts';
 import * as keyset from '../keyset/index.ts';
 import * as rotate from '../rotate/index.ts';
 import * as sb from './index.ts';
@@ -29,25 +29,25 @@ test('context binding: another row, column or table fails', () => {
     { table: 'customers', column: 'name', row: '1' },
     { table: 'accounts', column: 'email', row: '1' },
     { table: 'customers', column: 'emai', row: 'l1' },
-  ]) assert.throws(() => o.open(c, f), PQSOpenError);
+  ]) assert.throws(() => o.open(c, f), PQLOpenError);
   for (let i = 0; i < f.length; i++) {
     const bad = Buffer.from(f);
     bad[i] ^= 0x80;
-    assert.throws(() => o.open(ctx, bad), PQSOpenError);
+    assert.throws(() => o.open(ctx, bad), PQLOpenError);
   }
-  for (const n of [0, 1, 13, 28, f.length - 1]) assert.throws(() => o.open(ctx, f.subarray(0, n)), PQSOpenError);
+  for (const n of [0, 1, 13, 28, f.length - 1]) assert.throws(() => o.open(ctx, f.subarray(0, n)), PQLOpenError);
   const o2 = new sb.Opener(ks, new sb.Sealer(ks).record);
-  assert.throws(() => o2.open(ctx, f), PQSOpenError);
-  assert.throws(() => new sb.Opener(ks, rotate.newDataKey(ks, rotate.KIND_STREAM).record), PQSOpenError);
-  assert.throws(() => s.seal({ table: 't', column: 'c', row: 'x'.repeat(70000) }, Buffer.alloc(0)), PQSError);
+  assert.throws(() => o2.open(ctx, f), PQLOpenError);
+  assert.throws(() => new sb.Opener(ks, rotate.newDataKey(ks, rotate.KIND_STREAM).record), PQLOpenError);
+  assert.throws(() => s.seal({ table: 't', column: 'c', row: 'x'.repeat(70000) }, Buffer.alloc(0)), PQLError);
 });
 
 test('openBatch is all or nothing; rotation keeps fields readable', () => {
   const a = { table: 't', column: 'c', row: '1' };
   const b = { table: 't', column: 'c', row: '2' };
   const { record, fields } = sb.sealBatch(ks, [{ context: a, plaintext: Buffer.from('one') }, { context: b, plaintext: Buffer.from('two') }]);
-  assert.throws(() => sb.openBatch(ks, record, [a, a], fields), PQSOpenError);
-  assert.throws(() => sb.openBatch(ks, record, [a], fields), PQSOpenError);
+  assert.throws(() => sb.openBatch(ks, record, [a, a], fields), PQLOpenError);
+  assert.throws(() => sb.openBatch(ks, record, [a], fields), PQLOpenError);
   let ks2 = keyset.add(ks);
   ks2 = keyset.promote(ks2, ks2.keys[1].kid);
   const r = rotate.rewrap(ks2, record);

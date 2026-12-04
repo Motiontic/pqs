@@ -1,7 +1,7 @@
-// pqs.tokens: ML-DSA-65 JWS login tokens (spec/tokens.md). issue/check (§1-2, L01) and reference
-// mode for cookies (§3, L05). Classical RS256/ES256 tokens are read only by pqs.legacy.
+// pql.tokens: ML-DSA-65 JWS login tokens (spec/tokens.md). issue/check (§1-2, L01) and reference
+// mode for cookies (§3, L05). Classical RS256/ES256 tokens are read only by pql.legacy.
 import crypto from 'node:crypto';
-import { PQSError, PQSVerifyError } from '../errors.ts';
+import { PQLError, PQLVerifyError } from '../errors.ts';
 import { b64u, fromB64uOrNull } from '../internal/bytes.ts';
 import { MLDSA65_SIG_LEN } from '../internal/suite.ts';
 import { findKey, privateEngineKey, requirePurpose, verifyEngineKey } from '../keyset/index.ts';
@@ -31,17 +31,17 @@ const nowSeconds = (): number => Math.floor(Date.now() / 1000);
 /** Sign `claims` with the token keyset's primary key. Fills iat, exp and jti when absent. */
 export function issue(keyset: Keyset, claims: Partial<Claims> & Record<string, unknown>, opts: IssueOptions = {}): string {
   const ks = requirePurpose(keyset, 'token');
-  if (claims === null || typeof claims !== 'object' || Array.isArray(claims)) throw new PQSError('pqs: claims must be an object');
+  if (claims === null || typeof claims !== 'object' || Array.isArray(claims)) throw new PQLError('pql: claims must be an object');
   const key = ks.primary;
   const sk = privateEngineKey('token', key) as crypto.KeyObject | undefined;
-  if (!sk) throw new PQSError('pqs: the primary token key has no secret (public keyset)');
+  if (!sk) throw new PQLError('pql: the primary token key has no secret (public keyset)');
   const now = opts.now ?? nowSeconds();
   const full: Record<string, unknown> = { ...claims };
   if (full.iat === undefined) full.iat = now;
   if (full.exp === undefined) full.exp = (full.iat as number) + (opts.ttl ?? DEFAULT_TTL);
   if (full.jti === undefined) full.jti = b64u(crypto.randomBytes(16));
   const problem = claimsProblem(full);
-  if (problem) throw new PQSError(`pqs: ${problem}`);
+  if (problem) throw new PQLError(`pql: ${problem}`);
   const header = { alg: ALG, kid: b64u(Buffer.from(key.kid, 'hex')), typ: 'JWT' };
   const input = b64u(Buffer.from(JSON.stringify(header), 'utf8')) + '.' + b64u(Buffer.from(JSON.stringify(full), 'utf8'));
   const sig = crypto.sign(null, Buffer.from(input, 'ascii'), sk);
@@ -54,17 +54,17 @@ export interface CheckOptions {
   now?: number; // seconds since the epoch
 }
 
-/** Check a token; returns its claims or throws the single PQSVerifyError (spec/tokens.md §2). */
+/** Check a token; returns its claims or throws the single PQLVerifyError (spec/tokens.md §2). */
 export function check(keyset: Keyset, token: string, opts: CheckOptions): Claims {
   try {
     return checkInner(keyset, token, opts);
   } catch {
-    throw new PQSVerifyError('pqs: token check failed');
+    throw new PQLVerifyError('pql: token check failed');
   }
 }
 
 function bad(): never {
-  throw new PQSError('check');
+  throw new PQLError('check');
 }
 
 function parseJsonObject(part: string): Record<string, unknown> {
@@ -125,9 +125,9 @@ function claimsProblem(c: Record<string, unknown>): string | null {
 // Reference mode (spec/tokens.md §3): the browser cookie carries only a 32-byte random id; the
 // server stores the signed token under SHA-256(id) and runs the full check on every request.
 
-export const REF_PREFIX = 'pqsr.';
+export const REF_PREFIX = 'pqlr.';
 export const REF_ID_LEN = 32;
-const REF_RE = /^pqsr\.[A-Za-z0-9_-]{43}$/;
+const REF_RE = /^pqlr\.[A-Za-z0-9_-]{43}$/;
 
 /**
  * Server-side token store. Keys are lowercase hex SHA-256(id) (referenceKey), values are signed
@@ -183,7 +183,7 @@ export function referenceKey(cookie: unknown): string | null {
 }
 
 export interface ReferenceToken {
-  cookie: string; // "pqsr." || b64u(32 random bytes), ~48 bytes
+  cookie: string; // "pqlr." || b64u(32 random bytes), ~48 bytes
   token: string; // the signed token, kept server-side only
   ttl: number; // seconds the store keeps it (exp - now)
 }
@@ -199,7 +199,7 @@ export async function issueReference(
   const token = issue(keyset, claims, { ...opts, now });
   const exp = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8')).exp as number;
   const ttl = exp - now;
-  if (!(ttl > 0)) throw new PQSError('pqs: reference token is already expired');
+  if (!(ttl > 0)) throw new PQLError('pql: reference token is already expired');
   const id = crypto.randomBytes(REF_ID_LEN);
   const cookie = REF_PREFIX + b64u(id);
   await store.set(referenceKey(cookie) as string, token, ttl);
@@ -208,18 +208,18 @@ export async function issueReference(
 
 /**
  * Resolve a cookie value and run the full check on the stored token. Malformed cookies, unknown
- * ids, store failures and every check failure throw the single PQSVerifyError.
+ * ids, store failures and every check failure throw the single PQLVerifyError.
  */
 export async function checkReference(keyset: Keyset, store: ReferenceStore, cookie: unknown, opts: CheckOptions): Promise<Claims> {
   const key = referenceKey(cookie);
-  if (key === null) throw new PQSVerifyError('pqs: token check failed');
+  if (key === null) throw new PQLVerifyError('pql: token check failed');
   let token: unknown;
   try {
     token = await store.get(key);
   } catch {
-    throw new PQSVerifyError('pqs: token check failed');
+    throw new PQLVerifyError('pql: token check failed');
   }
-  if (typeof token !== 'string') throw new PQSVerifyError('pqs: token check failed');
+  if (typeof token !== 'string') throw new PQLVerifyError('pql: token check failed');
   return check(keyset, token, opts);
 }
 
@@ -233,8 +233,8 @@ const COOKIE_NAME_RE = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
 
 /** Set-Cookie header value for a reference cookie: HttpOnly; Secure; SameSite=Lax (spec/tokens.md §3). */
 export function setCookieHeader(name: string, ref: Pick<ReferenceToken, 'cookie' | 'ttl'>): string {
-  if (!COOKIE_NAME_RE.test(name)) throw new PQSError('pqs: bad cookie name');
-  if (referenceKey(ref.cookie) === null) throw new PQSError('pqs: bad reference cookie');
-  if (!Number.isSafeInteger(ref.ttl) || ref.ttl <= 0) throw new PQSError('pqs: bad cookie ttl');
+  if (!COOKIE_NAME_RE.test(name)) throw new PQLError('pql: bad cookie name');
+  if (referenceKey(ref.cookie) === null) throw new PQLError('pql: bad reference cookie');
+  if (!Number.isSafeInteger(ref.ttl) || ref.ttl <= 0) throw new PQLError('pql: bad cookie ttl');
   return `${name}=${ref.cookie}; Path=/; Max-Age=${ref.ttl}; HttpOnly; Secure; SameSite=Lax`;
 }

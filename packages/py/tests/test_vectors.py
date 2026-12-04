@@ -13,10 +13,10 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from pqs import _suite as S
-from pqs import keyset, seal, sign, tokens
-from pqs.errors import KeysetError, OpenError, VerifyError
-from pqs.seal import _testing
+from pqlock import _suite as S
+from pqlock import keyset, seal, sign, tokens
+from pqlock.errors import KeysetError, OpenError, VerifyError
+from pqlock.seal import _testing
 
 VECTORS = Path(__file__).resolve().parents[3] / "spec" / "vectors"
 
@@ -48,7 +48,7 @@ def make_keyset(labels: list[str], table: dict | None = None) -> keyset.Keyset:
                 "secret": S.b64u(H(k["seed"])),
             }
         )
-    return keyset.load({"pqs_keyset": 0, "purpose": table[labels[0]]["purpose"], "keys": keys})
+    return keyset.load({"pql_keyset": 0, "purpose": table[labels[0]]["purpose"], "keys": keys})
 
 
 def suite_keyset(labels: list[str]) -> keyset.Keyset:
@@ -59,7 +59,7 @@ class VectorFiles(unittest.TestCase):
     def test_format_and_note(self) -> None:
         for f in ("keys.json", "seal.json", "seal-negative.json", "sign.json", "sign-negative.json", "tokens.json", "suites.json"):
             j = _load(f)
-            self.assertEqual(j["format"], "pqs-vectors/v0", f)
+            self.assertEqual(j["format"], "pql-vectors/v0", f)
             self.assertIn("TEST ONLY", j["note"], f)
 
 
@@ -89,14 +89,14 @@ class VectorsKeys(unittest.TestCase):
 
 class VectorsSeal(unittest.TestCase):
     def setUp(self) -> None:
-        self._env = os.environ.get("PQS_TEST_HOOKS")
-        os.environ["PQS_TEST_HOOKS"] = "1"
+        self._env = os.environ.get("PQL_TEST_HOOKS")
+        os.environ["PQL_TEST_HOOKS"] = "1"
 
     def tearDown(self) -> None:
         if self._env is None:
-            os.environ.pop("PQS_TEST_HOOKS", None)
+            os.environ.pop("PQL_TEST_HOOKS", None)
         else:
-            os.environ["PQS_TEST_HOOKS"] = self._env
+            os.environ["PQL_TEST_HOOKS"] = self._env
 
     def test_positive(self) -> None:
         j = _load("seal.json")
@@ -135,7 +135,7 @@ class VectorsSeal(unittest.TestCase):
                     seal.open(data, ks)
 
     def test_hook_is_guarded(self) -> None:
-        os.environ.pop("PQS_TEST_HOOKS", None)
+        os.environ.pop("PQL_TEST_HOOKS", None)
         with self.assertRaises(RuntimeError):
             _testing.seal_with_hooks(b"", make_keyset(["seal-a"]), kem_ciphertext=b"", shared_secret=b"", nonce=b"")
         self.assertNotIn("_testing", seal.__all__)
@@ -184,21 +184,21 @@ class VectorsTokens(unittest.TestCase):
 
 class _Hooks(unittest.TestCase):
     def setUp(self) -> None:
-        self._env = os.environ.get("PQS_TEST_HOOKS")
-        os.environ["PQS_TEST_HOOKS"] = "1"
+        self._env = os.environ.get("PQL_TEST_HOOKS")
+        os.environ["PQL_TEST_HOOKS"] = "1"
 
     def tearDown(self) -> None:
         if self._env is None:
-            os.environ.pop("PQS_TEST_HOOKS", None)
+            os.environ.pop("PQL_TEST_HOOKS", None)
         else:
-            os.environ["PQS_TEST_HOOKS"] = self._env
+            os.environ["PQL_TEST_HOOKS"] = self._env
 
 
 class SuitesKeys(unittest.TestCase):
-    """suites.json keys: PQS-HIGH and PQS-CNSA (spec/suites.md sections 6-8)."""
+    """suites.json keys: PQL-HIGH and PQL-CNSA (spec/suites.md sections 6-8)."""
 
     def test_public_and_kid_derive_from_seed(self) -> None:
-        sizes = {"PQS-HIGH": {"seal": (112, 1665), "sign": (80, 2689)}, "PQS-CNSA": {"seal": (64, 1568), "sign": (32, 2592)}}
+        sizes = {"PQL-HIGH": {"seal": (112, 1665), "sign": (80, 2689)}, "PQL-CNSA": {"seal": (64, 1568), "sign": (32, 2592)}}
         for label, k in SUITE_KEYS.items():
             with self.subTest(label):
                 sid = S.SUITE_NAMES[k["suite"]]

@@ -1,8 +1,8 @@
-// Package core is the PQS v0 composition layer shared by keyset, seal and sign. It is internal:
+// Package core is the PQL v0 composition layer shared by keyset, seal and sign. It is internal:
 // nothing outside this module can import it, so its explicit-randomness entry points (used by the
 // spec vectors, spec/envelope.md section 6) are not part of the public API.
 //
-// PQS never implements primitive math. Every primitive here comes from the Go standard library
+// PQL never implements primitive math. Every primitive here comes from the Go standard library
 // (crypto/mlkem, crypto/mldsa, crypto/ecdh, crypto/ed25519, crypto/sha3, crypto/hkdf, crypto/aes,
 // crypto/cipher, crypto/sha256, crypto/sha512); this package only composes them as spec/ says.
 package core
@@ -12,7 +12,7 @@ import (
 	"errors"
 )
 
-var errB64 = errors.New("pqs: bad base64url")
+var errB64 = errors.New("pql: bad base64url")
 
 // B64 encodes b as unpadded base64url (RFC 4648 section 5).
 func B64(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }

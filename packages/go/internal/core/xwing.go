@@ -20,7 +20,7 @@ const (
 
 var xwingLabel = []byte{0x5c, 0x2e, 0x2f, 0x2f, 0x5e, 0x5c} // "\./" || "/^\"
 
-var errXWing = errors.New("pqs: x-wing failure")
+var errXWing = errors.New("pql: x-wing failure")
 
 // XWingPublic is a parsed X-Wing public key.
 type XWingPublic struct {

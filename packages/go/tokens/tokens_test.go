@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/internal/core"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 )
@@ -65,7 +65,7 @@ func TestIssueCheck(t *testing.T) {
 		}
 	}
 	for _, d := range []int64{-61, 70} {
-		if _, err := Check(ks, tok2, CheckOptions{Iss: iss, Aud: aud, Now: now.Add(time.Duration(d) * time.Second)}); !errors.Is(err, pqs.ErrVerify) {
+		if _, err := Check(ks, tok2, CheckOptions{Iss: iss, Aud: aud, Now: now.Add(time.Duration(d) * time.Second)}); !errors.Is(err, pql.ErrVerify) {
 			t.Fatalf("skew %d accepted", d)
 		}
 	}
@@ -78,11 +78,11 @@ func TestIssueRejects(t *testing.T) {
 			t.Errorf("issued %v", c)
 		}
 	}
-	if _, err := Issue(ks.Public(), base(), nil); !errors.Is(err, pqs.ErrKeyset) {
+	if _, err := Issue(ks.Public(), base(), nil); !errors.Is(err, pql.ErrKeyset) {
 		t.Errorf("public keyset: %v", err)
 	}
 	sealKS, _ := keyset.Create(keyset.Purpose("seal"))
-	if _, err := Issue(sealKS, base(), nil); !errors.Is(err, pqs.ErrKeyset) {
+	if _, err := Issue(sealKS, base(), nil); !errors.Is(err, pql.ErrKeyset) {
 		t.Errorf("seal keyset: %v", err)
 	}
 }
@@ -114,19 +114,19 @@ func TestCheckRejects(t *testing.T) {
 		"truncated":  p[0] + "." + p[1] + "." + p[2][:100],
 	}
 	for name, tk := range cases {
-		if _, err := Check(ks, tk, opts()); !errors.Is(err, pqs.ErrVerify) {
+		if _, err := Check(ks, tk, opts()); !errors.Is(err, pql.ErrVerify) {
 			t.Errorf("%s accepted", name)
 		}
 	}
 	for name, o := range map[string]CheckOptions{"iss": {Iss: "evil", Aud: aud, Now: now}, "aud": {Iss: iss, Aud: "x", Now: now}} {
-		if _, err := Check(ks, tok, o); !errors.Is(err, pqs.ErrVerify) {
+		if _, err := Check(ks, tok, o); !errors.Is(err, pql.ErrVerify) {
 			t.Errorf("wrong %s accepted", name)
 		}
 	}
-	if _, err := Check(newKS(t), tok, opts()); !errors.Is(err, pqs.ErrVerify) {
+	if _, err := Check(newKS(t), tok, opts()); !errors.Is(err, pql.ErrVerify) {
 		t.Error("other keyset accepted")
 	}
-	if _, err := Check(nil, tok, opts()); !errors.Is(err, pqs.ErrVerify) {
+	if _, err := Check(nil, tok, opts()); !errors.Is(err, pql.ErrVerify) {
 		t.Error("nil keyset accepted")
 	}
 	// a public keyset verifies
@@ -191,7 +191,7 @@ func TestVectors(t *testing.T) {
 		}
 	}
 	for _, v := range vec.Negative {
-		if _, err := Check(ks, v.Token, CheckOptions{Iss: v.Iss, Aud: v.Aud, Now: time.Unix(v.Now, 0)}); !errors.Is(err, pqs.ErrVerify) {
+		if _, err := Check(ks, v.Token, CheckOptions{Iss: v.Iss, Aud: v.Aud, Now: time.Unix(v.Now, 0)}); !errors.Is(err, pql.ErrVerify) {
 			t.Errorf("negative %s accepted", v.Name)
 		}
 	}
@@ -222,7 +222,7 @@ func TestReference(t *testing.T) {
 	if err != nil || c["sub"] != "u1" {
 		t.Fatal(err)
 	}
-	hdr, err := SetCookieHeader("pqs_session", ref)
+	hdr, err := SetCookieHeader("pql_session", ref)
 	if err != nil || !strings.HasSuffix(hdr, "; HttpOnly; Secure; SameSite=Lax") || len(hdr) >= 4096 {
 		t.Fatalf("header %q %v", hdr, err)
 	}
@@ -230,26 +230,26 @@ func TestReference(t *testing.T) {
 		t.Error("bad cookie name accepted")
 	}
 	// junk cookies
-	for _, j := range []string{"", "pqsr.", ref.Cookie + "A", ref.Cookie[:len(ref.Cookie)-1], "pqsx" + ref.Cookie[4:], ref.Token, "pqsr." + strings.Repeat("A", 42) + "B"} {
+	for _, j := range []string{"", "pqlr.", ref.Cookie + "A", ref.Cookie[:len(ref.Cookie)-1], "pqlx" + ref.Cookie[4:], ref.Token, "pqlr." + strings.Repeat("A", 42) + "B"} {
 		if _, ok := ReferenceKey(j); ok {
 			t.Errorf("ReferenceKey(%q) ok", j)
 		}
-		if _, err := CheckReference(ctx, ks, st, j, opts()); !errors.Is(err, pqs.ErrVerify) {
+		if _, err := CheckReference(ctx, ks, st, j, opts()); !errors.Is(err, pql.ErrVerify) {
 			t.Errorf("junk %q accepted", j)
 		}
 	}
 	// storage is never trusted on its own
 	p := strings.Split(ref.Token, ".")
 	st.Set(ctx, key, p[0]+"."+p[1]+"."+p[2][:len(p[2])-4]+"AAAA", time.Minute)
-	if _, err := CheckReference(ctx, ks, st, ref.Cookie, opts()); !errors.Is(err, pqs.ErrVerify) {
+	if _, err := CheckReference(ctx, ks, st, ref.Cookie, opts()); !errors.Is(err, pql.ErrVerify) {
 		t.Error("tampered stored token accepted")
 	}
 	st.Set(ctx, key, ref.Token, time.Minute)
-	if _, err := CheckReference(ctx, newKS(t), st, ref.Cookie, opts()); !errors.Is(err, pqs.ErrVerify) {
+	if _, err := CheckReference(ctx, newKS(t), st, ref.Cookie, opts()); !errors.Is(err, pql.ErrVerify) {
 		t.Error("other keyset accepted")
 	}
 	RevokeReference(ctx, st, ref.Cookie)
-	if _, err := CheckReference(ctx, ks, st, ref.Cookie, opts()); !errors.Is(err, pqs.ErrVerify) {
+	if _, err := CheckReference(ctx, ks, st, ref.Cookie, opts()); !errors.Is(err, pql.ErrVerify) {
 		t.Error("revoked cookie accepted")
 	}
 	// expiry with the token
@@ -260,7 +260,7 @@ func TestReference(t *testing.T) {
 		t.Fatal(err)
 	}
 	clock = clock.Add(5 * time.Second)
-	if _, err := CheckReference(ctx, ks, st, r2.Cookie, opts()); !errors.Is(err, pqs.ErrVerify) {
+	if _, err := CheckReference(ctx, ks, st, r2.Cookie, opts()); !errors.Is(err, pql.ErrVerify) {
 		t.Error("expired entry accepted")
 	}
 	c5["exp"] = now.Unix() - 1
@@ -284,7 +284,7 @@ func (*brokenStore) Get(context.Context, string) (string, bool, error) {
 func TestReferenceBrokenStore(t *testing.T) {
 	ks := newKS(t)
 	ref, _ := IssueReference(context.Background(), ks, NewMemoryStore(nil), base(), nil)
-	if _, err := CheckReference(context.Background(), ks, &brokenStore{}, ref.Cookie, CheckOptions{Iss: iss, Aud: aud}); !errors.Is(err, pqs.ErrVerify) {
+	if _, err := CheckReference(context.Background(), ks, &brokenStore{}, ref.Cookie, CheckOptions{Iss: iss, Aud: aud}); !errors.Is(err, pql.ErrVerify) {
 		t.Error("broken store accepted")
 	}
 }

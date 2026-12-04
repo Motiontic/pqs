@@ -1,16 +1,16 @@
-"""uc5-receiver: verifies signed webhooks with the Python SDK (pqs.webhooks, ML-DSA-44).
+"""uc5-receiver: verifies signed webhooks with the Python SDK (pqlock.webhooks, ML-DSA-44).
 
     GET  /health    ok
-    POST /webhook   PQS-Webhook-Signature header + raw body
+    POST /webhook   PQL-Webhook-Signature header + raw body
                     200 {"accepted": true, "kid", "event"} | 401 {"accepted": false, "reason"}
 
 Every delivery must come from a trusted kid, carry a timestamp within 5 minutes of this clock,
 verify over kid, timestamp and body, and not have been accepted before (one replay cache for the
 whole process).
 
-Trusted public keys: PQS_UC5_TRUSTED_KEYS (comma-separated base64url ML-DSA-44 public keys) when
+Trusted public keys: PQL_UC5_TRUSTED_KEYS (comma-separated base64url ML-DSA-44 public keys) when
 set. Otherwise, for the sandbox demo, they are fetched once from the sender's GET /keys over the
-internal network (PQS_UC5_SENDER_URL); a production receiver configures them out of band.
+internal network (PQL_UC5_SENDER_URL); a production receiver configures them out of band.
 """
 
 from __future__ import annotations
@@ -24,8 +24,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "packages", "py"))
 
-from pqs import _suite as S  # noqa: E402
-from pqs import webhooks  # noqa: E402
+from pqlock import _suite as S  # noqa: E402
+from pqlock import webhooks  # noqa: E402
 
 SERVICE = "uc5-receiver"
 MAX_BODY = 1 << 20
@@ -40,12 +40,12 @@ class Trust:
         self._cache = webhooks.ReplayCache()
 
     def _load(self) -> list[bytes]:
-        env = os.environ.get("PQS_UC5_TRUSTED_KEYS", "").strip()
+        env = os.environ.get("PQL_UC5_TRUSTED_KEYS", "").strip()
         if env:
             return [S.from_b64u(p.strip()) for p in env.split(",") if p.strip()]
-        sender = os.environ.get("PQS_UC5_SENDER_URL", "").rstrip("/")
+        sender = os.environ.get("PQL_UC5_SENDER_URL", "").rstrip("/")
         if not sender.startswith(("http://", "https://")):
-            raise RuntimeError("no trusted keys: set PQS_UC5_TRUSTED_KEYS or PQS_UC5_SENDER_URL")
+            raise RuntimeError("no trusted keys: set PQL_UC5_TRUSTED_KEYS or PQL_UC5_SENDER_URL")
         with urllib.request.urlopen(sender + "/keys", timeout=5) as r:  # noqa: S310 (internal URL)
             doc = json.loads(r.read(1 << 16))
         keys = []

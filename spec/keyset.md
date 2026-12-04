@@ -1,17 +1,17 @@
-# PQS keyset v0
+# PQL keyset v0
 
 Normative. A keyset is the unit an application loads: one **purpose**, one or more keys, exactly one
 primary. Algorithms per suite are in [suites.md](suites.md).
 
 ## 1. Purposes and domain separation
 
-| Purpose | Code | Used by | Key material (PQS-DEFAULT) |
+| Purpose | Code | Used by | Key material (PQL-DEFAULT) |
 |---|---|---|---|
 | `seal` | `0x01` | `seal`, `open` | X-Wing seed (32) → public key 1216 |
 | `sign` | `0x02` | `sign`, `verify` | ML-DSA-65 seed (32) `||` Ed25519 key (32) → public key 1984 |
 | `token` | `0x03` | `tokens.issue`, `tokens.check` | ML-DSA-65 seed (32) → public key 1952 |
 
-PQS-HIGH and PQS-CNSA key material is in suites.md §6–§8 (`seal` and `sign` only; no `token`).
+PQL-HIGH and PQL-CNSA key material is in suites.md §6–§8 (`seal` and `sign` only; no `token`).
 
 A keyset has exactly one purpose and every key in it has that purpose. Every operation checks the
 purpose before touching key material: a `token` or `sign` keyset passed to `seal`/`open` is an error,
@@ -20,7 +20,7 @@ the same public bytes under two purposes never share a kid.
 
 ## 2. Key id
 
-    kid = SHA-256("PQS1 kid" || u16(suite id) || u8(purpose code) || public key)[0:8]
+    kid = SHA-256("PQL1 kid" || u16(suite id) || u8(purpose code) || public key)[0:8]
 
 8 bytes. In JSON and in JWS headers it is written as lowercase hex (keyset files) or base64url
 (JWS `kid`). Kids are identifiers, not secrets; collisions within a keyset are rejected on add.
@@ -41,12 +41,12 @@ from the file is the only way to stop it opening/verifying; there is no `destroy
 ## 4. File format (JSON)
 
     {
-      "pqs_keyset": 0,
+      "pql_keyset": 0,
       "purpose": "seal",
       "keys": [
         {
           "kid": "3f9c0d1e2a4b5c6d",
-          "suite": "PQS-DEFAULT",
+          "suite": "PQL-DEFAULT",
           "status": "primary",
           "created": "2026-12-03T16:00:00Z",
           "public": "<base64url public key>",
@@ -55,19 +55,19 @@ from the file is the only way to stop it opening/verifying; there is no `destroy
       ]
     }
 
-- `pqs_keyset` is the format version; loaders reject other values.
-- `suite` is per key: `PQS-DEFAULT`, `PQS-HIGH` or `PQS-CNSA`. One keyset may mix suites (that is
-  how an application migrates: `add` a PQS-HIGH key, `promote` it, keep the old key to open old
+- `pql_keyset` is the format version; loaders reject other values.
+- `suite` is per key: `PQL-DEFAULT`, `PQL-HIGH` or `PQL-CNSA`. One keyset may mix suites (that is
+  how an application migrates: `add` a PQL-HIGH key, `promote` it, keep the old key to open old
   data). `seal`/`sign` use the primary key's suite; `open`/`verify` use the suite in the bytes and
   require the key with that `kid` to carry it. `create`/`add` take the suite as an option
-  (default PQS-DEFAULT). The kid includes the suite id (§2).
+  (default PQL-DEFAULT). The kid includes the suite id (§2).
 - `secret` is present in a **private** keyset and absent in a **public** keyset (what a verifier or
   encryptor-only service loads). A public seal keyset can seal but not open.
 - Loaders recompute `public` from `secret` and `kid` from `public`, and reject the file on mismatch,
   unknown fields at the top level, duplicate kids, zero or several primaries, or a key whose suite is
-  unknown. PQS-LEGACY keys never appear in `seal`/`sign`/`token` keysets.
+  unknown. PQL-LEGACY keys never appear in `seal`/`sign`/`token` keysets.
 - Base64url here is unpadded, as in envelope.md §4.
 
-A private keyset is a secret. PQS never writes one to a repository: `.gitignore` excludes `*.key`,
+A private keyset is a secret. PQL never writes one to a repository: `.gitignore` excludes `*.key`,
 `*.pem` and `.env`, test keys are generated inside the sandbox, and the only committed keys are the
 labelled public test keys in `spec/vectors/keys.json`.

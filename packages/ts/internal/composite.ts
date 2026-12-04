@@ -2,7 +2,7 @@
 // spec/suites.md §3. ML-DSA-65, Ed25519 and SHA-512 are node:crypto; this file only composes.
 // Not exported from the package entry point.
 import crypto from 'node:crypto';
-import { PQSError } from '../errors.ts';
+import { PQLError } from '../errors.ts';
 import { sha512 } from './bytes.ts';
 import { COMPOSITE_PK_LEN, COMPOSITE_SEED_LEN, ED25519_SIG_LEN, MLDSA65_PK_LEN, MLDSA65_SEED_LEN, MLDSA65_SIG_LEN } from './suite.ts';
 
@@ -22,17 +22,17 @@ export interface CompositePublic {
 const rawPublic = (k: crypto.KeyObject): Buffer => k.export({ format: 'raw-public' } as never) as Buffer;
 
 export function mldsa65FromSeed(seed: Uint8Array): crypto.KeyObject {
-  if (seed.length !== MLDSA65_SEED_LEN) throw new PQSError('pqs: ml-dsa-65 seed must be 32 bytes');
+  if (seed.length !== MLDSA65_SEED_LEN) throw new PQLError('pql: ml-dsa-65 seed must be 32 bytes');
   return crypto.createPrivateKey({ key: Buffer.from(seed), format: 'raw-seed', asymmetricKeyType: 'ml-dsa-65' } as never);
 }
 export function mldsa65Public(pk: Uint8Array): crypto.KeyObject {
-  if (pk.length !== MLDSA65_PK_LEN) throw new PQSError('pqs: bad ml-dsa-65 public key');
+  if (pk.length !== MLDSA65_PK_LEN) throw new PQLError('pql: bad ml-dsa-65 public key');
   return crypto.createPublicKey({ key: Buffer.from(pk), format: 'raw-public', asymmetricKeyType: 'ml-dsa-65' } as never);
 }
 export const publicBytes = (sk: crypto.KeyObject): Buffer => rawPublic(crypto.createPublicKey(sk));
 
 export function compositeFromSeed(seed: Uint8Array): CompositePrivate {
-  if (seed.length !== COMPOSITE_SEED_LEN) throw new PQSError('pqs: composite seed must be 64 bytes');
+  if (seed.length !== COMPOSITE_SEED_LEN) throw new PQLError('pql: composite seed must be 64 bytes');
   const s = Buffer.from(seed);
   const skD = mldsa65FromSeed(s.subarray(0, 32));
   const skE = crypto.createPrivateKey({ key: s.subarray(32), format: 'raw-private', asymmetricKeyType: 'ed25519' } as never);
@@ -40,7 +40,7 @@ export function compositeFromSeed(seed: Uint8Array): CompositePrivate {
 }
 
 export function compositePublic(publicKey: Uint8Array): CompositePublic {
-  if (publicKey.length !== COMPOSITE_PK_LEN) throw new PQSError('pqs: bad composite public key');
+  if (publicKey.length !== COMPOSITE_PK_LEN) throw new PQLError('pql: bad composite public key');
   const pk = Buffer.from(publicKey);
   return {
     pkD: mldsa65Public(pk.subarray(0, MLDSA65_PK_LEN)),
@@ -50,7 +50,7 @@ export function compositePublic(publicKey: Uint8Array): CompositePublic {
 
 /** M' = Prefix || Label || u8(len(ctx)) || ctx || SHA-512(M) */
 export function compositeMessage(ctx: Uint8Array, message: Uint8Array): Buffer {
-  if (ctx.length > 255) throw new PQSError('pqs: composite ctx too long');
+  if (ctx.length > 255) throw new PQLError('pql: composite ctx too long');
   return Buffer.concat([COMPOSITE_PREFIX, COMPOSITE_LABEL, Buffer.from([ctx.length]), ctx, sha512(message)]);
 }
 

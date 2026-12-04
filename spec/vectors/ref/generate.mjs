@@ -10,7 +10,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import * as R from './pqs-ref.mjs';
+import * as R from './pql-ref.mjs';
 
 if (!process.argv.includes('--write')) {
   console.error('refusing to overwrite committed vectors without --write');
@@ -19,24 +19,24 @@ if (!process.argv.includes('--write')) {
 
 const OUT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const hex = (b) => Buffer.from(b).toString('hex');
-const fixed = (label, n) => crypto.createHash(n === 64 ? 'sha512' : 'sha256').update('PQS1 test vector seed ' + label).digest();
+const fixed = (label, n) => crypto.createHash(n === 64 ? 'sha512' : 'sha256').update('PQL1 test vector seed ' + label).digest();
 const NOTE = 'TEST ONLY. Public, deterministic test keys derived from fixed labels. Never use outside tests.';
 
 // ---------- keys ----------
 function sealKey(label, status) {
   const seed = fixed(label, 32);
   const { publicKey, pkM, pkX } = R.xwingExpand(seed);
-  return { label, purpose: 'seal', suite: 'PQS-DEFAULT', status, seed, publicKey, pkM, pkX, kid: R.kid(R.SUITE_DEFAULT, R.PURPOSE.seal, publicKey) };
+  return { label, purpose: 'seal', suite: 'PQL-DEFAULT', status, seed, publicKey, pkM, pkX, kid: R.kid(R.SUITE_DEFAULT, R.PURPOSE.seal, publicKey) };
 }
 function signKey(label, status) {
   const seed = fixed(label, 64);
   const { publicKey } = R.compositeExpand(seed);
-  return { label, purpose: 'sign', suite: 'PQS-DEFAULT', status, seed, publicKey, kid: R.kid(R.SUITE_DEFAULT, R.PURPOSE.sign, publicKey) };
+  return { label, purpose: 'sign', suite: 'PQL-DEFAULT', status, seed, publicKey, kid: R.kid(R.SUITE_DEFAULT, R.PURPOSE.sign, publicKey) };
 }
 function tokenKey(label, status) {
   const seed = fixed(label, 32);
   const { publicKey } = R.tokenExpand(seed);
-  return { label, purpose: 'token', suite: 'PQS-DEFAULT', status, seed, publicKey, kid: R.kid(R.SUITE_DEFAULT, R.PURPOSE.token, publicKey) };
+  return { label, purpose: 'token', suite: 'PQL-DEFAULT', status, seed, publicKey, kid: R.kid(R.SUITE_DEFAULT, R.PURPOSE.token, publicKey) };
 }
 const sealA = sealKey('seal-a', 'primary');
 const sealB = sealKey('seal-b', 'active');
@@ -51,7 +51,7 @@ const keyJson = (k) => ({
 const write = (name, obj) => fs.writeFileSync(path.join(OUT, name), JSON.stringify(obj, null, 2) + '\n');
 
 write('keys.json', {
-  format: 'pqs-vectors/v0', note: NOTE,
+  format: 'pql-vectors/v0', note: NOTE,
   description: 'Test keys. seed is the secret key seed (spec/keyset.md); public and kid are derived from it.',
   keys: [sealA, sealB, signA, signB, tokA].map(keyJson),
 });
@@ -79,7 +79,7 @@ for (const [i, [name, pt]] of plaintexts.entries()) {
   });
 }
 write('seal.json', {
-  format: 'pqs-vectors/v0', note: NOTE,
+  format: 'pql-vectors/v0', note: NOTE,
   description: 'Positive seal/open vectors. open(keyset=[seal-a, seal-b], envelope) == plaintext. seal(key, plaintext) with the test-only hook set to hooks.{kem_ciphertext, shared_secret, nonce} == envelope byte for byte.',
   keyset: ['seal-a', 'seal-b'], vectors: sealVectors,
 });
@@ -100,7 +100,7 @@ const sealNeg = [
   ['flip-ciphertext', flip(base, H), 'aead ciphertext'],
   ['flip-tag', flip(base, base.length - R.COMMIT_LEN - 1), 'aead tag'],
   ['flip-commitment', flip(base, base.length - 1), 'commitment'],
-  ['wrong-suite-legacy', setSuite(base, R.SUITE_LEGACY), 'PQS-LEGACY is never valid for open'],
+  ['wrong-suite-legacy', setSuite(base, R.SUITE_LEGACY), 'PQL-LEGACY is never valid for open'],
   ['wrong-suite-unknown', setSuite(base, 0x0002), 'unassigned suite id'],
   ['wrong-version', (() => { const b = Buffer.from(base); b[4] = 0x01; return b; })(), 'unknown version'],
   ['truncated-empty', Buffer.alloc(0), 'empty'],
@@ -118,11 +118,11 @@ const sealNegVectors = sealNeg.map(([name, env, reason]) => ({ name, reason, key
 sealNegVectors.push({ name: 'wrong-key', reason: 'sealed to seal-b; keyset only has seal-a', keyset: ['seal-a'], envelope: hex(wrongKey) });
 sealNegVectors.push({ name: 'wrong-purpose', reason: 'keyset holds only a sign key (sign-a); open must refuse keys whose purpose is not seal', keyset: ['sign-a'], envelope: hex(base) });
 const textNeg = [
-  ['text-bad-prefix', 'pqs2.' + R.b64u(base), 'prefix'],
-  ['text-uppercase-prefix', 'PQS1.' + R.b64u(base), 'prefix is case sensitive'],
-  ['text-padded', 'pqs1.' + base.toString('base64'), 'standard base64 with padding'],
-  ['text-bad-char', 'pqs1.' + R.b64u(base).slice(0, -1) + '!', 'character outside base64url'],
-  ['text-whitespace', 'pqs1. ' + R.b64u(base), 'whitespace'],
+  ['text-bad-prefix', 'pql2.' + R.b64u(base), 'prefix'],
+  ['text-uppercase-prefix', 'PQL1.' + R.b64u(base), 'prefix is case sensitive'],
+  ['text-padded', 'pql1.' + base.toString('base64'), 'standard base64 with padding'],
+  ['text-bad-char', 'pql1.' + R.b64u(base).slice(0, -1) + '!', 'character outside base64url'],
+  ['text-whitespace', 'pql1. ' + R.b64u(base), 'whitespace'],
 ];
 for (const [name, text, reason] of textNeg) sealNegVectors.push({ name, reason, keyset: ['seal-a', 'seal-b'], text });
 for (const v of sealNegVectors) {
@@ -135,7 +135,7 @@ for (const v of sealNegVectors) {
   if (!threw) throw new Error('negative vector opened: ' + v.name);
 }
 write('seal-negative.json', {
-  format: 'pqs-vectors/v0', note: NOTE,
+  format: 'pql-vectors/v0', note: NOTE,
   description: 'Every vector must fail open with the single open error and release no plaintext. text vectors go through the text-form parser first.',
   vectors: sealNegVectors,
 });
@@ -158,7 +158,7 @@ const signVectors = messages.map(([name, msg], i) => {
   };
 });
 write('sign.json', {
-  format: 'pqs-vectors/v0', note: NOTE,
+  format: 'pql-vectors/v0', note: NOTE,
   description: 'Positive sign/verify vectors. verify(keyset=[sign-a, sign-b], message, signature) succeeds. ML-DSA signing is hedged, so sign(key, message) is checked by verifying its output, not by byte equality; intermediates.composite_message must match exactly.',
   keyset: ['sign-a', 'sign-b'], vectors: signVectors,
 });
@@ -173,7 +173,7 @@ const signNeg = [
   ['flip-kid', smsg, flip(sbase, 7), 'unknown key'],
   ['flip-mldsa', smsg, flip(sbase, SH + 10), 'ML-DSA-65 half'],
   ['flip-ed25519', smsg, flip(sbase, sbase.length - 10), 'Ed25519 half'],
-  ['wrong-suite-legacy', smsg, setSuite(sbase, R.SUITE_LEGACY), 'PQS-LEGACY never verifies here'],
+  ['wrong-suite-legacy', smsg, setSuite(sbase, R.SUITE_LEGACY), 'PQL-LEGACY never verifies here'],
   ['wrong-suite-unknown', smsg, setSuite(sbase, 0x0002), 'unassigned suite id'],
   ['stripped-classic', smsg, sbase.subarray(0, sbase.length - R.ED25519_SIG_LEN), 'Ed25519 half removed'],
   ['stripped-pq', smsg, Buffer.concat([sbase.subarray(0, SH), sbase.subarray(SH + R.MLDSA65_SIG_LEN)]), 'ML-DSA half removed'],
@@ -192,7 +192,7 @@ for (const v of signNegVectors) {
   if (!threw) throw new Error('negative sign vector verified: ' + v.name);
 }
 write('sign-negative.json', {
-  format: 'pqs-vectors/v0', note: NOTE,
+  format: 'pql-vectors/v0', note: NOTE,
   description: 'Every vector must fail verify with the single verify error.',
   vectors: signNegVectors,
 });
@@ -224,7 +224,7 @@ for (const v of tokenNegVectors) {
   if (!threw) throw new Error('negative token vector passed: ' + v.name);
 }
 write('tokens.json', {
-  format: 'pqs-vectors/v0', note: NOTE,
+  format: 'pql-vectors/v0', note: NOTE,
   description: 'tokens.check(keyset=[token-a], token, {now, iss, aud}). valid returns claims; every negative fails. ML-DSA signing is hedged: tokens.issue output is checked by tokens.check, not byte equality.',
   keyset: ['token-a'],
   valid: [{ name: 'valid', token: tok, now: NOW, iss: claims.iss, aud: claims.aud, claims }],

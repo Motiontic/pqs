@@ -1,5 +1,5 @@
-// Native Go fuzzing (go test -fuzz) of the Go SDK's parsers: PQS1 envelopes (binary and text),
-// PQSG signatures, keyset files and ML-DSA tokens. Run one target at a time, time-boxed:
+// Native Go fuzzing (go test -fuzz) of the Go SDK's parsers: PQL1 envelopes (binary and text),
+// PQLG signatures, keyset files and ML-DSA tokens. Run one target at a time, time-boxed:
 //
 //	go test -run '^$' -fuzz '^FuzzOpen$' -fuzztime 30s .
 //
@@ -23,7 +23,7 @@ import (
 	"testing"
 	"time"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/seal"
 	"github.com/Motiontic/pqs/packages/go/sign"
@@ -107,7 +107,7 @@ func load(t testing.TB) *fixture {
 			Secret  string `json:"secret"`
 		}
 		file := struct {
-			V       int    `json:"pqs_keyset"`
+			V       int    `json:"pql_keyset"`
 			Purpose string `json:"purpose"`
 			Keys    []kj   `json:"keys"`
 		}{0, purpose, nil}
@@ -167,7 +167,7 @@ func FuzzOpen(f *testing.F) {
 	f.Fuzz(func(t *testing.T, env []byte) {
 		pt, err := seal.Open(fx.sealKS, env)
 		if err != nil {
-			if !errors.Is(err, pqs.ErrOpen) || err.Error() != pqs.ErrOpen.Error() {
+			if !errors.Is(err, pql.ErrOpen) || err.Error() != pql.ErrOpen.Error() {
 				t.Fatalf("open returned %v, want exactly ErrOpen", err)
 			}
 			if pt != nil {
@@ -189,7 +189,7 @@ func FuzzOpenText(f *testing.F) {
 	f.Fuzz(func(t *testing.T, text string) {
 		pt, err := seal.OpenText(fx.sealKS, text)
 		if err != nil {
-			if err.Error() != pqs.ErrOpen.Error() {
+			if err.Error() != pql.ErrOpen.Error() {
 				t.Fatalf("open text returned %v, want exactly ErrOpen", err)
 			}
 			return
@@ -217,7 +217,7 @@ func FuzzVerify(f *testing.F) {
 		}
 		err := sign.Verify(fx.signKS, msg, sig)
 		if err != nil {
-			if err.Error() != pqs.ErrVerify.Error() {
+			if err.Error() != pql.ErrVerify.Error() {
 				t.Fatalf("verify returned %v, want exactly ErrVerify", err)
 			}
 			return
@@ -238,7 +238,7 @@ func FuzzTokenCheck(f *testing.F) {
 	f.Fuzz(func(t *testing.T, tok string) {
 		claims, err := tokens.Check(fx.tokenKS, tok, opts)
 		if err != nil {
-			if err.Error() != pqs.ErrVerify.Error() {
+			if err.Error() != pql.ErrVerify.Error() {
 				t.Fatalf("check returned %v, want exactly ErrVerify", err)
 			}
 			if claims != nil {
@@ -259,7 +259,7 @@ func FuzzKeysetLoad(f *testing.F) {
 	f.Fuzz(func(t *testing.T, data []byte) {
 		ks, err := keyset.Load(data)
 		if err != nil {
-			if !errors.Is(err, pqs.ErrKeyset) {
+			if !errors.Is(err, pql.ErrKeyset) {
 				t.Fatalf("load returned %v, which does not wrap ErrKeyset", err)
 			}
 			return

@@ -38,7 +38,7 @@ func setup(t *testing.T) fixture {
 	return f
 }
 
-func TestSignReleaseWritesDetachedPqssig(t *testing.T) {
+func TestSignReleaseWritesDetachedPqlsig(t *testing.T) {
 	f := setup(t)
 	code, out, e := run(t, "sign", "--release", "-k", f.priv, f.file)
 	if code != 0 {
@@ -59,7 +59,7 @@ func TestSignReleaseWritesDetachedPqssig(t *testing.T) {
 	if st.Mode().Perm() != 0o644 {
 		t.Fatalf("mode %v", st.Mode())
 	}
-	// The detached signature is a plain PQSG over the file bytes: the base verify accepts it too.
+	// The detached signature is a plain PQLG over the file bytes: the base verify accepts it too.
 	if c, out, e := run(t, "verify", "-k", f.pub, "--sig", sigPath, f.file); c != 0 || strings.TrimSpace(out) != "ok" {
 		t.Fatalf("base verify: %d %s %s", c, out, e)
 	}
@@ -119,18 +119,18 @@ func TestReleaseVerifyRejects(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	wrongSig := filepath.Join(f.dir, "wrong.pqssig")
+	wrongSig := filepath.Join(f.dir, "wrong.pqlsig")
 	if c, _, e := run(t, "sign", "--release", "-k", f.wrong, "-o", wrongSig, f.file); c != 0 {
 		t.Fatal(e)
 	}
-	stripped := write("stripped.pqssig", []byte(sign.Encode(raw[:len(raw)-64])+"\n"))
+	stripped := write("stripped.pqlsig", []byte(sign.Encode(raw[:len(raw)-64])+"\n"))
 	zeroed := bytes.Clone(raw)
 	copy(zeroed[len(zeroed)-64:], make([]byte, 64))
-	zeroedSig := write("zeroed.pqssig", []byte(sign.Encode(zeroed)+"\n"))
+	zeroedSig := write("zeroed.pqlsig", []byte(sign.Encode(zeroed)+"\n"))
 	sigFlip := bytes.Clone(raw)
 	sigFlip[100] ^= 0x80
-	sigFlipped := write("sigflip.pqssig", []byte(sign.Encode(sigFlip)+"\n"))
-	garbage := write("garbage.pqssig", []byte("not a signature\n"))
+	sigFlipped := write("sigflip.pqlsig", []byte(sign.Encode(sigFlip)+"\n"))
+	garbage := write("garbage.pqlsig", []byte("not a signature\n"))
 
 	cases := map[string][]string{
 		"flipped byte in file":      {"--sig", sigPath, flippedFile},
@@ -180,7 +180,7 @@ func TestReleaseUsageErrors(t *testing.T) {
 	}
 	// Missing signature file is a failure, not success.
 	if c, _, _ := run(t, "verify", "--release", "-k", f.pub, f.file); c != cli.ExitFail {
-		t.Error("missing .pqssig accepted")
+		t.Error("missing .pqlsig accepted")
 	}
 }
 
@@ -195,7 +195,7 @@ func TestPassThrough(t *testing.T) {
 	if hasRelease([]string{"-k", "x", "--", "--release"}) {
 		t.Fatal("--release after -- treated as flag")
 	}
-	if c, _, e := run(t, "help"); c != 0 || !strings.Contains(e, "--release") || !strings.Contains(e, "pqs keys new") {
+	if c, _, e := run(t, "help"); c != 0 || !strings.Contains(e, "--release") || !strings.Contains(e, "pql keys new") {
 		t.Fatalf("help: %d %s", c, e)
 	}
 	if c, _, _ := run(t); c != cli.ExitUsage {

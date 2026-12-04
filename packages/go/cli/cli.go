@@ -1,4 +1,4 @@
-// Package cli implements the pqs command line (keys, seal, open, sign, verify). The binary lives in
+// Package cli implements the pql command line (keys, seal, open, sign, verify). The binary lives in
 // the repository's cli/ module; this package holds the logic so `go test ./...` in packages/go
 // covers it.
 package cli
@@ -13,7 +13,7 @@ import (
 	"path/filepath"
 	"time"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/audit"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/seal"
@@ -27,18 +27,18 @@ const (
 	ExitUsage = 2
 )
 
-const usage = `pqs: post-quantum seal, open, sign and verify (PQS v0, suite PQS-DEFAULT)
+const usage = `pql: post-quantum seal, open, sign and verify (PQL v0, suite PQL-DEFAULT)
 
 Usage:
-  pqs keys new --purpose seal|sign|token --out KEYSET [--public-out PUBLIC]
-  pqs keys add KEYSET                    add an active key, print its kid
-  pqs keys promote KEYSET KID            make KID the primary key
-  pqs keys public KEYSET [-o PUBLIC]     write the keyset without secrets
-  pqs seal   -k KEYSET [--text] [-o OUT] [IN]
-  pqs open   -k KEYSET [-o OUT] [IN]     accepts binary or "pqs1." text
-  pqs sign   -k KEYSET [--text] [-o OUT] [IN]
-  pqs verify -k KEYSET --sig SIG [IN]    SIG is binary or "pqsg." text
-  pqs audit verify -k KEYSET [--length N] [--head HEX] [LOG]   find the first bad audit log entry
+  pql keys new --purpose seal|sign|token --out KEYSET [--public-out PUBLIC]
+  pql keys add KEYSET                    add an active key, print its kid
+  pql keys promote KEYSET KID            make KID the primary key
+  pql keys public KEYSET [-o PUBLIC]     write the keyset without secrets
+  pql seal   -k KEYSET [--text] [-o OUT] [IN]
+  pql open   -k KEYSET [-o OUT] [IN]     accepts binary or "pql1." text
+  pql sign   -k KEYSET [--text] [-o OUT] [IN]
+  pql verify -k KEYSET --sig SIG [IN]    SIG is binary or "pqlg." text
+  pql audit verify -k KEYSET [--length N] [--head HEX] [LOG]   find the first bad audit log entry
 
 IN and OUT default to stdin and stdout ("-" also means stdin/stdout). Flags may come before or after
 IN; "--" ends the flags.
@@ -58,7 +58,7 @@ func (e errUsage) Error() string { return e.msg }
 
 func usageErr(format string, a ...any) error { return errUsage{fmt.Sprintf(format, a...)} }
 
-// Main runs the pqs command with args (without the program name) and returns the exit code.
+// Main runs the pql command with args (without the program name) and returns the exit code.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	e := &env{stdin: stdin, stdout: stdout, stderr: stderr}
 	if len(args) == 0 || args[0] == "help" || args[0] == "-h" || args[0] == "--help" {
@@ -90,7 +90,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case err == nil:
 		return ExitOK
 	case errors.As(err, &ue):
-		fmt.Fprintf(stderr, "pqs: %s\nRun \"pqs help\" for usage.\n", ue.msg)
+		fmt.Fprintf(stderr, "pql: %s\nRun \"pql help\" for usage.\n", ue.msg)
 		return ExitUsage
 	default:
 		fmt.Fprintf(stderr, "%v\n", err)
@@ -203,7 +203,7 @@ func (e *env) keys(args []string) error {
 			return err
 		}
 		if !ks.IsPrivate() {
-			return fmt.Errorf("%w: promote needs the private keyset", pqs.ErrKeyset)
+			return fmt.Errorf("%w: promote needs the private keyset", pql.ErrKeyset)
 		}
 		if err := keyset.Promote(ks, pos[1]); err != nil {
 			return err
@@ -229,7 +229,7 @@ func (e *env) keys(args []string) error {
 	return usageErr("keys: unknown subcommand %q", args[0])
 }
 
-// lockWait is how long keys add/promote wait for another pqs process to release a keyset.
+// lockWait is how long keys add/promote wait for another pql process to release a keyset.
 const lockWait = 3 * time.Second
 
 // lockKeyset takes an exclusive lock on path for a read-modify-write (keys add, keys promote) by
@@ -246,10 +246,10 @@ func lockKeyset(path string) (func(), error) {
 			return func() { os.Remove(lock) }, nil
 		}
 		if !errors.Is(err, os.ErrExist) {
-			return nil, fmt.Errorf("pqs: %w", err)
+			return nil, fmt.Errorf("pql: %w", err)
 		}
 		if time.Now().After(deadline) {
-			return nil, fmt.Errorf("pqs: keyset is locked: %s exists (remove it if no other pqs is running)", lock)
+			return nil, fmt.Errorf("pql: keyset is locked: %s exists (remove it if no other pql is running)", lock)
 		}
 		time.Sleep(20 * time.Millisecond)
 	}
@@ -265,42 +265,42 @@ func writeKeyset(path string, ks *keyset.Keyset, create bool) error {
 	if create {
 		f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
-			return fmt.Errorf("pqs: %w", err)
+			return fmt.Errorf("pql: %w", err)
 		}
 		if _, err := f.Write(b); err != nil {
 			f.Close()
 			os.Remove(path)
-			return fmt.Errorf("pqs: %w", err)
+			return fmt.Errorf("pql: %w", err)
 		}
 		if err := f.Close(); err != nil {
 			os.Remove(path)
-			return fmt.Errorf("pqs: %w", err)
+			return fmt.Errorf("pql: %w", err)
 		}
 		return nil
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".pqs-keyset-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".pql-keyset-*")
 	if err != nil {
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	name := tmp.Name()
 	defer os.Remove(name) // no-op after a successful rename
 	if err := tmp.Chmod(0o600); err != nil {
 		tmp.Close()
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	if err := tmp.Sync(); err != nil {
 		tmp.Close()
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	if err := os.Rename(name, path); err != nil {
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	return nil
 }
@@ -311,13 +311,13 @@ func (e *env) read(path string) ([]byte, error) {
 	if path == "" || path == "-" {
 		b, err := io.ReadAll(e.stdin)
 		if err != nil {
-			return nil, fmt.Errorf("pqs: reading stdin: %w", err)
+			return nil, fmt.Errorf("pql: reading stdin: %w", err)
 		}
 		return b, nil
 	}
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("pqs: %w", err)
+		return nil, fmt.Errorf("pql: %w", err)
 	}
 	return b, nil
 }
@@ -329,14 +329,14 @@ func (e *env) write(path string, b []byte, perm os.FileMode) error {
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	if _, err := f.Write(b); err != nil {
 		f.Close()
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	if err := f.Close(); err != nil {
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	return nil
 }
@@ -424,7 +424,7 @@ func (e *env) open(args []string) error {
 		pt, err = seal.Open(ks, in)
 	}
 	if err != nil {
-		return pqs.ErrOpen // nothing is written on failure
+		return pql.ErrOpen // nothing is written on failure
 	}
 	return e.write(*out, pt, 0o600)
 }
@@ -471,7 +471,7 @@ func (e *env) verify(args []string) error {
 	}
 	sigBytes, err := os.ReadFile(*sigPath)
 	if err != nil {
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	msg, err := e.read(inArg(pos))
 	if err != nil {
@@ -483,7 +483,7 @@ func (e *env) verify(args []string) error {
 		err = sign.Verify(ks, msg, sigBytes)
 	}
 	if err != nil {
-		return pqs.ErrVerify
+		return pql.ErrVerify
 	}
 	fmt.Fprintln(e.stdout, "ok")
 	return nil

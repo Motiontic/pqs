@@ -1,13 +1,13 @@
 // Command uc6-tls-client is the Go side of uc6: it opens TLS connections to uc6-tls-server with
-// pqs tls.ClientConfig and reports what was negotiated and how long the handshakes took.
+// pql tls.ClientConfig and reports what was negotiated and how long the handshakes took.
 //
 //	GET /health
 //	GET /handshake?client=hybrid|fallback|classical&server=strict|fallback&n=1..50
 //
-// client: hybrid    pqstls.ClientConfig(Options{})                X25519MLKEM768 only
+// client: hybrid    pqltls.ClientConfig(Options{})                X25519MLKEM768 only
 //
-//	fallback  pqstls.ClientConfig(Options{Fallback: true})  X25519MLKEM768, then X25519
-//	classical a legacy client: X25519 only (no PQS), to exercise the server's fallback flag
+//	fallback  pqltls.ClientConfig(Options{Fallback: true})  X25519MLKEM768, then X25519
+//	classical a legacy client: X25519 only (no PQL), to exercise the server's fallback flag
 //
 // server: the TLS server name, which picks the server's policy (see server.js).
 //
@@ -34,7 +34,7 @@ import (
 	"strconv"
 	"time"
 
-	pqstls "github.com/Motiontic/pqs/packages/go/tls"
+	pqltls "github.com/Motiontic/pqs/packages/go/tls"
 )
 
 const service = "uc6-tls-client"
@@ -47,13 +47,13 @@ type target struct {
 }
 
 func serverTarget() (*target, error) {
-	raw := os.Getenv("PQS_UC6_TLS_SERVER_URL")
+	raw := os.Getenv("PQL_UC6_TLS_SERVER_URL")
 	if raw == "" {
 		raw = "http://127.0.0.1:8601"
 	}
 	u, err := url.Parse(raw)
 	if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") {
-		return nil, fmt.Errorf("PQS_UC6_TLS_SERVER_URL %q is not an http URL", raw)
+		return nil, fmt.Errorf("PQL_UC6_TLS_SERVER_URL %q is not an http URL", raw)
 	}
 	host, port := u.Hostname(), u.Port()
 	if port == "" {
@@ -87,9 +87,9 @@ func clientTLS(kind, serverName string, roots *x509.CertPool) (*tls.Config, erro
 	base := &tls.Config{RootCAs: roots, ServerName: serverName}
 	switch kind {
 	case "hybrid":
-		return pqstls.ClientConfig(base, pqstls.Options{})
+		return pqltls.ClientConfig(base, pqltls.Options{})
 	case "fallback":
-		return pqstls.ClientConfig(base, pqstls.Options{Fallback: true})
+		return pqltls.ClientConfig(base, pqltls.Options{Fallback: true})
 	case "classical":
 		base.MinVersion = tls.VersionTLS13
 		base.CurvePreferences = []tls.CurveID{tls.X25519}
@@ -121,7 +121,7 @@ func one(ctx context.Context, addr string, cfg *tls.Config, ask bool) (time.Dura
 		return 0, "", nil, err
 	}
 	took := time.Since(start)
-	group := pqstls.NegotiatedGroup(c.ConnectionState())
+	group := pqltls.NegotiatedGroup(c.ConnectionState())
 	if !ask {
 		return took, group, nil, nil
 	}

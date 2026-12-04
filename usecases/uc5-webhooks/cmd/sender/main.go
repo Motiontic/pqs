@@ -1,5 +1,5 @@
 // Command uc5-sender signs webhook deliveries with the Go SDK (packages/go/webhooks, ML-DSA-44)
-// and posts them to the Python receiver (uc5-receiver, PQS_UC5_RECEIVER_URL).
+// and posts them to the Python receiver (uc5-receiver, PQL_UC5_RECEIVER_URL).
 //
 // At start it generates, inside the sandbox, the trusted signing key and a "rogue" key the receiver
 // has never seen. Neither secret is ever served or logged.
@@ -114,7 +114,7 @@ func (s *sender) send(w http.ResponseWriter, r *http.Request) {
 
 func (s *sender) deliver(r *http.Request, body []byte, sig string) (int, any, error) {
 	if s.receiver == "" {
-		return 0, nil, errors.New("PQS_UC5_RECEIVER_URL not set")
+		return 0, nil, errors.New("PQL_UC5_RECEIVER_URL not set")
 	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, s.receiver+"/webhook", bytes.NewReader(body))
 	if err != nil {
@@ -147,7 +147,7 @@ func main() {
 	s := &sender{
 		trusted:  trusted,
 		rogue:    rogue,
-		receiver: strings.TrimRight(os.Getenv("PQS_UC5_RECEIVER_URL"), "/"),
+		receiver: strings.TrimRight(os.Getenv("PQL_UC5_RECEIVER_URL"), "/"),
 		client:   &http.Client{Timeout: 10 * time.Second},
 	}
 	mux := http.NewServeMux()

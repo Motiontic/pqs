@@ -1,12 +1,12 @@
 """Time-boxed mutation fuzzing of the Python SDK's parsers (envelope, keyset, token, signature).
 
     PYTHONPATH=packages/py python3 fuzz/py/fuzz.py [--seconds N] [--seed HEX]
-    (env: PQS_FUZZ_SECONDS, PQS_FUZZ_SEED, PQS_FUZZ_CRASH_DIR)
+    (env: PQL_FUZZ_SECONDS, PQL_FUZZ_SEED, PQL_FUZZ_CRASH_DIR)
 
 Same targets and contract as fuzz/ts/fuzz.mjs: seal.open returns plaintext only for an unmodified
 known envelope and otherwise raises OpenError and nothing else; sign.verify likewise with
 VerifyError; tokens.check returns claims only for the unmodified valid token; keyset.load raises
-only PQSError and a loaded keyset re-serializes stably. Anything else is a crash: the input is
+only PQLError and a loaded keyset re-serializes stably. Anything else is a crash: the input is
 written to the crash directory and the exit code is 1. Keys are the labelled public test keys.
 """
 
@@ -19,16 +19,16 @@ import sys
 import tempfile
 import time
 
-from pqs import keyset, seal, sign, tokens
-from pqs.errors import OpenError, PQSError, VerifyError
+from pqlock import keyset, seal, sign, tokens
+from pqlock.errors import OpenError, PQLError, VerifyError
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
 ap = argparse.ArgumentParser()
-ap.add_argument("--seconds", type=float, default=float(os.environ.get("PQS_FUZZ_SECONDS", "6")))
-ap.add_argument("--seed", default=os.environ.get("PQS_FUZZ_SEED") or os.urandom(8).hex())
+ap.add_argument("--seconds", type=float, default=float(os.environ.get("PQL_FUZZ_SECONDS", "6")))
+ap.add_argument("--seed", default=os.environ.get("PQL_FUZZ_SEED") or os.urandom(8).hex())
 args = ap.parse_args()
 R = random.Random(int(args.seed, 16))
-CRASH_DIR = os.environ.get("PQS_FUZZ_CRASH_DIR") or os.path.join(tempfile.gettempdir(), "pqs-fuzz-crashers")
+CRASH_DIR = os.environ.get("PQL_FUZZ_CRASH_DIR") or os.path.join(tempfile.gettempdir(), "pql-fuzz-crashers")
 
 
 def vec(name):
@@ -43,7 +43,7 @@ ALL_KEYS = vec("keys.json")["keys"] + vec("suites.json")["keys"]
 def keyset_of(purpose):
     ks = [k for k in ALL_KEYS if k["purpose"] == purpose]
     return keyset.load(json.dumps({
-        "pqs_keyset": 0, "purpose": purpose,
+        "pql_keyset": 0, "purpose": purpose,
         "keys": [{"kid": k["kid"], "suite": k["suite"], "status": "primary" if i == 0 else "active",
                   "created": "2026-12-03T16:00:00Z", "public": seal_b64u(H(k["public"])), "secret": seal_b64u(H(k["seed"]))}
                  for i, k in enumerate(ks)],
@@ -153,7 +153,7 @@ def t_token(inp):
 
 
 def t_keyset(inp):
-    ok, ks = expect_only(lambda: keyset.load(inp), PQSError)
+    ok, ks = expect_only(lambda: keyset.load(inp), PQLError)
     if ok:
         once = keyset.dump(ks)
         if keyset.dump(keyset.load(once)) != once:

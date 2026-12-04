@@ -55,7 +55,7 @@ func TestSealOpenFiles(t *testing.T) {
 		t.Fatal("public keyset has secrets")
 	}
 
-	in, env, txt, back := filepath.Join(d, "in.bin"), filepath.Join(d, "out.pqs1"), filepath.Join(d, "out.txt"), filepath.Join(d, "back.bin")
+	in, env, txt, back := filepath.Join(d, "in.bin"), filepath.Join(d, "out.pql1"), filepath.Join(d, "out.txt"), filepath.Join(d, "back.bin")
 	data := bytes.Repeat([]byte{0, 1, 2, 0xff}, 5000)
 	os.WriteFile(in, data, 0o600)
 	must(t, run(t, "", "seal", "-k", pub, "-o", env, in)) // a public keyset can seal
@@ -81,7 +81,7 @@ func TestSealOpenFiles(t *testing.T) {
 	os.WriteFile(env, e, 0o644)
 	os.Remove(back)
 	r := run(t, "", "open", "-k", ks, "-o", back, env)
-	if r.code != ExitFail || strings.TrimSpace(r.stderr) != "pqs: open failed" {
+	if r.code != ExitFail || strings.TrimSpace(r.stderr) != "pql: open failed" {
 		t.Fatalf("tampered: exit %d %q", r.code, r.stderr)
 	}
 	if _, err := os.Stat(back); !os.IsNotExist(err) {
@@ -90,7 +90,7 @@ func TestSealOpenFiles(t *testing.T) {
 
 	// stdin / stdout.
 	r = must(t, run(t, "hello", "seal", "-k", ks, "--text"))
-	if !strings.HasPrefix(r.stdout, "pqs1.") {
+	if !strings.HasPrefix(r.stdout, "pql1.") {
 		t.Fatalf("text form %q", r.stdout[:10])
 	}
 	if got := must(t, run(t, r.stdout, "open", "-k", ks)).stdout; got != "hello" {
@@ -112,7 +112,7 @@ func TestKeysRotation(t *testing.T) {
 	}
 	must(t, run(t, "", "keys", "promote", ks, second))
 	b, _ := os.ReadFile(ks)
-	if !strings.Contains(string(b), `"kid": "`+second+`",`+"\n"+`      "suite": "PQS-DEFAULT",`+"\n"+`      "status": "primary"`) {
+	if !strings.Contains(string(b), `"kid": "`+second+`",`+"\n"+`      "suite": "PQL-DEFAULT",`+"\n"+`      "status": "primary"`) {
 		t.Fatalf("promote did not take: %s", b)
 	}
 	if got := must(t, run(t, old, "open", "-k", ks)).stdout; got != "old data" {
@@ -135,7 +135,7 @@ func TestKeysRotation(t *testing.T) {
 	}
 	entries, _ := os.ReadDir(d)
 	for _, e := range entries {
-		if strings.HasPrefix(e.Name(), ".pqs-keyset-") {
+		if strings.HasPrefix(e.Name(), ".pql-keyset-") {
 			t.Fatalf("temp file left behind: %s", e.Name())
 		}
 	}
@@ -159,7 +159,7 @@ func TestSignVerifyFiles(t *testing.T) {
 	}
 	// Edited artifact, flipped signature, stripped classic half, wrong keyset.
 	os.WriteFile(art, []byte("tarball bytez"), 0o644)
-	if r := run(t, "", "verify", "-k", pub, "--sig", sig, art); r.code != ExitFail || strings.TrimSpace(r.stderr) != "pqs: verification failed" {
+	if r := run(t, "", "verify", "-k", pub, "--sig", sig, art); r.code != ExitFail || strings.TrimSpace(r.stderr) != "pql: verification failed" {
 		t.Fatalf("edited artifact: %d %q", r.code, r.stderr)
 	}
 	os.WriteFile(art, []byte("tarball bytes"), 0o644)
@@ -203,7 +203,7 @@ func TestUsage(t *testing.T) {
 			t.Errorf("%v: exit %d, want %d", args, r.code, ExitUsage)
 		}
 	}
-	if r := run(t, "", "help"); r.code != ExitOK || !strings.Contains(r.stderr, "pqs keys new") {
+	if r := run(t, "", "help"); r.code != ExitOK || !strings.Contains(r.stderr, "pql keys new") {
 		t.Error("help")
 	}
 	if r := run(t, "", "seal", "-k", filepath.Join(t.TempDir(), "missing.json")); r.code != ExitFail {

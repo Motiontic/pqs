@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # make release-dry-run: everything a v0.1.0 release would do, without publishing and without
 # credentials (L11). Not part of `make ci`. Writes nothing to a registry; the Go tag is created
-# locally to prove it resolves, listed with `git tag -n`, then deleted (unless PQS_KEEP_TAG=1),
+# locally to prove it resolves, listed with `git tag -n`, then deleted (unless PQL_KEEP_TAG=1),
 # because a tag belongs on the merge commit on main, never on a feature branch, and is never pushed.
 #   1. versions agree: packages/ts/package.json, packages/py/pyproject.toml, $VERSION
 #   2. npm: npm pack --dry-run in packages/ts (tarball contents, no tests, no keys)
@@ -45,8 +45,8 @@ step "release: go module + local tag"
 (cd packages/go && go mod verify && go list -m && go list ./... | head -20)
 tag="packages/go/v$VERSION"
 if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then echo "tag $tag already exists"; exit 1; fi
-git tag -a "$tag" -m "pqs Go SDK v$VERSION (dry run, never pushed)"
+git tag -a "$tag" -m "pql Go SDK v$VERSION (dry run, never pushed)"
 git tag -n -l "$tag"
 git show --no-patch --format='tag target: %H %s' "$tag^{commit}"
-if [ "${PQS_KEEP_TAG:-0}" != 1 ]; then git tag -d "$tag"; fi
+if [ "${PQL_KEEP_TAG:-0}" != 1 ]; then git tag -d "$tag"; fi
 echo "release dry-run ok: nothing published, nothing pushed"
