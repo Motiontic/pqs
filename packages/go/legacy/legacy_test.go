@@ -15,10 +15,10 @@ import (
 	"testing"
 	"time"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
-	"github.com/Motiontic/pqs/packages/go/internal/core"
-	"github.com/Motiontic/pqs/packages/go/keyset"
-	"github.com/Motiontic/pqs/packages/go/tokens"
+	pql "github.com/Motiontic/pql/packages/go"
+	"github.com/Motiontic/pql/packages/go/internal/core"
+	"github.com/Motiontic/pql/packages/go/keyset"
+	"github.com/Motiontic/pql/packages/go/tokens"
 )
 
 const iss, aud = "https://old-idp.test", "api.test"
@@ -144,17 +144,17 @@ func TestLegacy(t *testing.T) {
 		"two parts":    p[0] + "." + p[1],
 	}
 	for name, tok := range bad {
-		if _, err := VerifyJwt(tok, keys, o); !errors.Is(err, pqs.ErrVerify) {
+		if _, err := VerifyJwt(tok, keys, o); !errors.Is(err, pql.ErrVerify) {
 			t.Errorf("%s accepted", name)
 		}
 	}
-	if _, err := VerifyJwt(good, nil, o); !errors.Is(err, pqs.ErrVerify) {
+	if _, err := VerifyJwt(good, nil, o); !errors.Is(err, pql.ErrVerify) {
 		t.Error("nil keys accepted")
 	}
 	// tokens.Check never accepts a classical token
 	pqKid := core.B64(pqKS.Primary().Kid[:])
 	cl := jwt(t, map[string]any{"alg": "ES256", "kid": pqKid}, claims, ecK)
-	if _, err := tokens.Check(pqKS, cl, tokens.CheckOptions{Iss: iss, Aud: aud, Now: now}); !errors.Is(err, pqs.ErrVerify) {
+	if _, err := tokens.Check(pqKS, cl, tokens.CheckOptions{Iss: iss, Aud: aud, Now: now}); !errors.Is(err, pql.ErrVerify) {
 		t.Error("tokens.Check accepted ES256")
 	}
 }

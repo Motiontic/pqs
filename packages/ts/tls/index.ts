@@ -1,7 +1,7 @@
-// pqs.tls: hybrid post-quantum TLS 1.3 for Node (node:crypto / OpenSSL >= 3.5 does all the crypto).
+// pql.tls: hybrid post-quantum TLS 1.3 for Node (node:crypto / OpenSSL >= 3.5 does all the crypto).
 //
-//   tls.createServer(pqs.tls.serverOptions({ key, cert }))      // X25519MLKEM768 only
-//   tls.connect(pqs.tls.clientConfig({ host, ca }))             // X25519MLKEM768 only
+//   tls.createServer(pql.tls.serverOptions({ key, cert }))      // X25519MLKEM768 only
+//   tls.connect(pql.tls.clientConfig({ host, ca }))             // X25519MLKEM768 only
 //
 // Key exchange is X25519MLKEM768 (draft-ietf-tls-ecdhe-mlkem, codepoint 0x11EC) and TLS 1.3 is the
 // minimum, because hybrid groups only exist in TLS 1.3.
@@ -16,9 +16,9 @@
 // server writes (TLS 1.3 sends ServerHello in the clear; nothing is decrypted or computed).
 import tls from 'node:tls';
 import { Duplex } from 'node:stream';
-import { PQSError } from '../errors.ts';
+import { PQLError } from '../errors.ts';
 
-/** The hybrid group PQS turns on (IANA TLS Supported Groups 0x11EC). */
+/** The hybrid group PQL turns on (IANA TLS Supported Groups 0x11EC). */
 export const HYBRID_GROUP = 'X25519MLKEM768';
 /** The classical group allowed only when the fallback flag is set. */
 export const FALLBACK_GROUP = 'X25519';
@@ -45,7 +45,7 @@ const TLS13 = 'TLSv1.3';
 function fallbackOf(opts: HybridOptions): boolean {
   const f = opts.fallback;
   if (f === undefined) return false;
-  if (typeof f !== 'boolean') throw new PQSError('pqs: tls fallback must be a boolean');
+  if (typeof f !== 'boolean') throw new PQLError('pql: tls fallback must be a boolean');
   return f;
 }
 
@@ -63,7 +63,7 @@ function hybrid<T extends tls.SecureContextOptions & { minVersion?: tls.SecureVe
   opts: T & HybridOptions,
   what: string,
 ): T {
-  if (opts === null || typeof opts !== 'object') throw new PQSError(`pqs: ${what} options must be an object`);
+  if (opts === null || typeof opts !== 'object') throw new PQLError(`pql: ${what} options must be an object`);
   const { fallback: _f, ...rest } = opts;
   const g = groups(opts);
   // A prebuilt secureContext (or one handed back per-connection by SNICallback) makes Node ignore
@@ -71,14 +71,14 @@ function hybrid<T extends tls.SecureContextOptions & { minVersion?: tls.SecureVe
   // build the context from the returned options instead, e.g. tls.createSecureContext(serverOptions(...)).
   const r = rest as { secureContext?: unknown; SNICallback?: unknown };
   if (r.secureContext !== undefined) {
-    throw new PQSError(`pqs: ${what} cannot enforce the key-exchange groups of a prebuilt secureContext; build it from these options`);
+    throw new PQLError(`pql: ${what} cannot enforce the key-exchange groups of a prebuilt secureContext; build it from these options`);
   }
   if (r.SNICallback !== undefined) {
-    throw new PQSError(`pqs: ${what} cannot enforce the key-exchange groups of contexts returned by SNICallback`);
+    throw new PQLError(`pql: ${what} cannot enforce the key-exchange groups of contexts returned by SNICallback`);
   }
-  if (rest.ecdhCurve !== undefined) throw new PQSError(`pqs: ${what} sets the key-exchange groups; do not pass ecdhCurve`);
-  if (rest.minVersion !== undefined && rest.minVersion !== TLS13) throw new PQSError(`pqs: ${what} requires minVersion TLSv1.3`);
-  if (rest.maxVersion !== undefined && rest.maxVersion !== TLS13) throw new PQSError(`pqs: ${what} requires maxVersion TLSv1.3`);
+  if (rest.ecdhCurve !== undefined) throw new PQLError(`pql: ${what} sets the key-exchange groups; do not pass ecdhCurve`);
+  if (rest.minVersion !== undefined && rest.minVersion !== TLS13) throw new PQLError(`pql: ${what} requires minVersion TLSv1.3`);
+  if (rest.maxVersion !== undefined && rest.maxVersion !== TLS13) throw new PQLError(`pql: ${what} requires maxVersion TLSv1.3`);
   return { ...(rest as T), ecdhCurve: g, minVersion: TLS13 };
 }
 
@@ -90,7 +90,7 @@ export function serverOptions(opts: tls.TlsOptions & HybridOptions = {}): tls.Tl
 /** Options for tls.connect / https.request. Certificate checking stays on (Node's default). */
 export function clientConfig(opts: tls.ConnectionOptions & HybridOptions = {}): tls.ConnectionOptions {
   if (opts && (opts as tls.ConnectionOptions).rejectUnauthorized === false) {
-    throw new PQSError('pqs: tls.clientConfig does not turn off certificate checking');
+    throw new PQLError('pql: tls.clientConfig does not turn off certificate checking');
   }
   return hybrid(opts, 'tls.clientConfig');
 }
@@ -247,7 +247,7 @@ export function accept(raw: Duplex, options: AcceptOptions, head?: Buffer): tls.
   const obs = new ServerHelloObserver();
   const sock = new tls.TLSSocket(new Tap(raw, obs, head), { ...tlsOpts, isServer: true });
   observers.set(sock, obs);
-  const timer = setTimeout(() => sock.destroy(new PQSError('pqs: tls handshake timed out')), handshakeTimeoutMs);
+  const timer = setTimeout(() => sock.destroy(new PQLError('pql: tls handshake timed out')), handshakeTimeoutMs);
   timer.unref?.();
   const clear = () => clearTimeout(timer);
   sock.once('secure', clear);

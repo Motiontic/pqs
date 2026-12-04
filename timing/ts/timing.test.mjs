@@ -1,10 +1,10 @@
-// Timing tests on PQS's own compare and parse paths (TypeScript SDK on node:crypto).
+// Timing tests on PQL's own compare and parse paths (TypeScript SDK on node:crypto).
 //
 //   node --test timing/ts/timing.test.mjs
 //
 // 1. Positive control: an early-exit compare MUST be flagged, or the harness is too noisy to mean
 //    anything and the run fails.
-// 2. The commitment compare PQS uses (crypto.timingSafeEqual on 32 bytes): first vs last byte differs.
+// 2. The commitment compare PQL uses (crypto.timingSafeEqual on 32 bytes): first vs last byte differs.
 // 3. seal.open fails at the commitment check whether the commitment differs in its first or its last
 //    byte (no early-exit leak in the open path).
 // 4. seal.open with a corrupted ML-KEM ciphertext (implicit rejection) vs a corrupted commitment:
@@ -38,7 +38,7 @@ test('commitment compare (timingSafeEqual, 32 bytes): first vs last byte differs
   assert.ok(r.ok);
 });
 
-for (const suite of ['PQS-DEFAULT', 'PQS-HIGH', 'PQS-CNSA']) {
+for (const suite of ['PQL-DEFAULT', 'PQL-HIGH', 'PQL-CNSA']) {
   test(`${suite} open: commitment wrong in first vs last byte`, () => {
     const ks = keyset.create('seal', { suite });
     const env = seal.seal(ks, crypto.randomBytes(64));

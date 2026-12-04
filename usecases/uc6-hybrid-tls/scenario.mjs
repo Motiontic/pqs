@@ -1,4 +1,4 @@
-// uc6 scenario: the Go client (pqs tls.ClientConfig) against the Node server (pqs.tls.serverOptions).
+// uc6 scenario: the Go client (pql tls.ClientConfig) against the Node server (pql.tls.serverOptions).
 // Contract: usecases/harness/lib.js (run(ctx) -> { checks: [{ name, ok, detail }] }).
 const HYBRID = 'X25519MLKEM768';
 const LATENCY_N = 20;

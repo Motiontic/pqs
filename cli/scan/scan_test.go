@@ -511,7 +511,7 @@ func TestCommandLine(t *testing.T) {
 	if code := Main([]string{"--format", "json", "-o", o, dir}, &out, &errb); code != 0 {
 		t.Errorf("-o: exit %d", code)
 	}
-	if b, err := os.ReadFile(o); err != nil || !bytes.Contains(b, []byte(`"pqs-scan/v1"`)) {
+	if b, err := os.ReadFile(o); err != nil || !bytes.Contains(b, []byte(`"pql-scan/v1"`)) {
 		t.Errorf("-o file: %v", err)
 	}
 }

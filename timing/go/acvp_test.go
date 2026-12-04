@@ -1,5 +1,5 @@
 // NIST ACVP vectors (FIPS 203 ML-KEM, FIPS 204 ML-DSA) through the Go standard library, the Go
-// engine PQS wraps. Vendored subset: timing/acvp/acvp-subset.json (source URL inside).
+// engine PQL wraps. Vendored subset: timing/acvp/acvp-subset.json (source URL inside).
 //
 // Engine coverage (gaps in timing/acvp/README.md):
 //

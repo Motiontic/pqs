@@ -7,10 +7,10 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/Motiontic/pqs/packages/go/keyset"
+	"github.com/Motiontic/pql/packages/go/keyset"
 )
 
-// Regression: ISSUE-002 — concurrent `pqs keys add` on one keyset each printed a kid and exited 0,
+// Regression: ISSUE-002 — concurrent `pql keys add` on one keyset each printed a kid and exited 0,
 // but the last writer won, so the other new keys were silently lost (8 adds left 1 new key).
 // Found by /qa on 2026-12-04
 // Report: .loops/runs/pqs-l03-core-go/2026-12-03T19-39-31-499Z/proof/qa.md

@@ -5,8 +5,8 @@ import (
 	"errors"
 	"testing"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
-	"github.com/Motiontic/pqs/packages/go/keyset"
+	pql "github.com/Motiontic/pql/packages/go"
+	"github.com/Motiontic/pql/packages/go/keyset"
 )
 
 func newSealKS(t *testing.T) *keyset.Keyset {
@@ -20,7 +20,7 @@ func newSealKS(t *testing.T) *keyset.Keyset {
 
 func TestRoundTrip(t *testing.T) {
 	ks := newSealKS(t)
-	for _, pt := range [][]byte{nil, {}, []byte("x"), bytes.Repeat([]byte("pqs"), 40000)} {
+	for _, pt := range [][]byte{nil, {}, []byte("x"), bytes.Repeat([]byte("pql"), 40000)} {
 		env, err := Seal(ks, pt)
 		if err != nil {
 			t.Fatal(err)
@@ -53,7 +53,7 @@ func TestPublicKeysetSealsButCannotOpen(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Open(keyset.Public(ks), env); err != pqs.ErrOpen {
+	if _, err := Open(keyset.Public(ks), env); err != pql.ErrOpen {
 		t.Fatalf("public keyset opened: %v", err)
 	}
 	if got, err := Open(ks, env); err != nil || string(got) != "to the private holder" {
@@ -70,16 +70,16 @@ func TestEveryByteIsAuthenticated(t *testing.T) {
 	for i := range env {
 		bad := append([]byte(nil), env...)
 		bad[i] ^= 0x01
-		if pt, err := Open(ks, bad); err != pqs.ErrOpen || pt != nil {
+		if pt, err := Open(ks, bad); err != pql.ErrOpen || pt != nil {
 			t.Fatalf("flip at byte %d: want ErrOpen, got %v", i, err)
 		}
 	}
 	for _, n := range []int{0, 1, 1194, len(env) - 1} {
-		if _, err := Open(ks, env[:n]); err != pqs.ErrOpen {
+		if _, err := Open(ks, env[:n]); err != pql.ErrOpen {
 			t.Fatalf("truncated to %d: %v", n, err)
 		}
 	}
-	if _, err := Open(ks, append(append([]byte(nil), env...), 0)); err != pqs.ErrOpen {
+	if _, err := Open(ks, append(append([]byte(nil), env...), 0)); err != pql.ErrOpen {
 		t.Fatal("trailing byte accepted")
 	}
 }
@@ -106,7 +106,7 @@ func TestRotation(t *testing.T) {
 		t.Fatalf("retired key must still open: %v", err)
 	}
 	ks.Keys = ks.Keys[1:] // removing the key is the only way to stop it opening
-	if _, err := Open(ks, oldEnv); err != pqs.ErrOpen {
+	if _, err := Open(ks, oldEnv); err != pql.ErrOpen {
 		t.Fatal("removed key still opens")
 	}
 	if got, err := Open(ks, newEnv); err != nil || string(got) != "new" {
@@ -119,28 +119,28 @@ func TestWrongInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Seal(sig, []byte("x")); !errors.Is(err, pqs.ErrKeyset) {
+	if _, err := Seal(sig, []byte("x")); !errors.Is(err, pql.ErrKeyset) {
 		t.Fatalf("sign keyset sealed: %v", err)
 	}
-	if _, err := Seal(nil, []byte("x")); !errors.Is(err, pqs.ErrKeyset) {
+	if _, err := Seal(nil, []byte("x")); !errors.Is(err, pql.ErrKeyset) {
 		t.Fatalf("nil keyset sealed: %v", err)
 	}
-	if _, err := Open(nil, nil); err != pqs.ErrOpen {
+	if _, err := Open(nil, nil); err != pql.ErrOpen {
 		t.Fatal("nil keyset opened")
 	}
 	other := newSealKS(t)
 	env, _ := Seal(newSealKS(t), []byte("x"))
-	if _, err := Open(other, env); err != pqs.ErrOpen {
+	if _, err := Open(other, env); err != pql.ErrOpen {
 		t.Fatal("wrong key opened")
 	}
-	for _, s := range []string{"", "pqs1.", "pqs1.AA==", "PQS1.AAAA", "pqs1.AA AA", "pqs1.AA\nAA"} {
-		if _, err := OpenText(other, s); err != pqs.ErrOpen {
+	for _, s := range []string{"", "pql1.", "pql1.AA==", "PQL1.AAAA", "pql1.AA AA", "pql1.AA\nAA"} {
+		if _, err := OpenText(other, s); err != pql.ErrOpen {
 			t.Fatalf("text %q: %v", s, err)
 		}
 	}
 }
 
-// PQS-HIGH and PQS-CNSA envelopes: suite-specific lengths, public-keyset seal, round trip.
+// PQL-HIGH and PQL-CNSA envelopes: suite-specific lengths, public-keyset seal, round trip.
 func TestSuitesRoundTrip(t *testing.T) {
 	minLen := map[keyset.Suite]int{keyset.SuiteDefault: 1195, keyset.SuiteHigh: 1740, keyset.SuiteCNSA: 1643}
 	for s, n := range minLen {
@@ -160,7 +160,7 @@ func TestSuitesRoundTrip(t *testing.T) {
 				if got, err := Open(ks, env); err != nil || !bytes.Equal(got, pt) {
 					t.Fatalf("open: %v", err)
 				}
-				if _, err := Open(ks, env[:n-1]); err != pqs.ErrOpen {
+				if _, err := Open(ks, env[:n-1]); err != pql.ErrOpen {
 					t.Fatal("below suite minimum opened")
 				}
 			}
@@ -168,8 +168,8 @@ func TestSuitesRoundTrip(t *testing.T) {
 	}
 }
 
-// Migration DEFAULT -> HIGH: add a PQS-HIGH key, promote it. New envelopes are PQS-HIGH, old
-// PQS-DEFAULT envelopes still open. Rewriting the suite id of either never opens.
+// Migration DEFAULT -> HIGH: add a PQL-HIGH key, promote it. New envelopes are PQL-HIGH, old
+// PQL-DEFAULT envelopes still open. Rewriting the suite id of either never opens.
 func TestMixedSuiteRotation(t *testing.T) {
 	ks := newSealKS(t)
 	old, err := Seal(ks, []byte("old data"))
@@ -205,7 +205,7 @@ func TestMixedSuiteRotation(t *testing.T) {
 			}
 			bad := append([]byte(nil), env...)
 			bad[6] = sid
-			if pt, err := Open(ks, bad); err != pqs.ErrOpen || pt != nil {
+			if pt, err := Open(ks, bad); err != pql.ErrOpen || pt != nil {
 				t.Fatalf("suite 0x%02x -> 0x%02x opened", env[6], sid)
 			}
 		}

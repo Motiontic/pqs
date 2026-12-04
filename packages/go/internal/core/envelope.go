@@ -11,11 +11,11 @@ import (
 	"encoding/binary"
 	"strings"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pql/packages/go"
 )
 
-// PQS1 envelope and PQSG signature layout (spec/envelope.md). SealHeaderLen, SealMinLen and SigLen
-// are the PQS-DEFAULT values; SealHeaderLenFor, SealMinLenFor and SigLenFor give every suite's.
+// PQL1 envelope and PQLG signature layout (spec/envelope.md). SealHeaderLen, SealMinLen and SigLen
+// are the PQL-DEFAULT values; SealHeaderLenFor, SealMinLenFor and SigLenFor give every suite's.
 const (
 	Version        = 0x00
 	NonceLen       = 12
@@ -25,42 +25,42 @@ const (
 	SealMinLen     = SealHeaderLen + TagLen + CommitLen         // 1195
 	SigHeaderLen   = 4 + 1 + 2 + KidLen                         // 15
 	SigLen         = SigHeaderLen + CompositeSigLen             // 3388
-	SealTextPrefix = "pqs1."
-	SigTextPrefix  = "pqsg."
+	SealTextPrefix = "pql1."
+	SigTextPrefix  = "pqlg."
 )
 
 var (
-	magicSeal = [4]byte{'P', 'Q', 'S', '1'}
-	magicSig  = [4]byte{'P', 'Q', 'S', 'G'}
-	hkdfSalt  = []byte("PQS1 v0 seal")
+	magicSeal = [4]byte{'P', 'Q', 'L', '1'}
+	magicSig  = [4]byte{'P', 'Q', 'L', 'G'}
+	hkdfSalt  = []byte("PQL1 v0 seal")
 )
 
 // SealKeys derives (dek, commitment) from the X-Wing shared secret and the header (section 2).
 func SealKeys(ss, header []byte) (dek, commitment []byte) {
 	th := sha256.Sum256(header)
 	var err error
-	if dek, err = hkdf.Key(sha256.New, ss, hkdfSalt, "PQS1 dek"+string(th[:]), 32); err != nil {
-		panic("pqs: hkdf") // unreachable: 32 bytes is far below the HKDF-SHA256 limit
+	if dek, err = hkdf.Key(sha256.New, ss, hkdfSalt, "PQL1 dek"+string(th[:]), 32); err != nil {
+		panic("pql: hkdf") // unreachable: 32 bytes is far below the HKDF-SHA256 limit
 	}
-	if commitment, err = hkdf.Key(sha256.New, ss, hkdfSalt, "PQS1 commit"+string(th[:]), 32); err != nil {
-		panic("pqs: hkdf")
+	if commitment, err = hkdf.Key(sha256.New, ss, hkdfSalt, "PQL1 commit"+string(th[:]), 32); err != nil {
+		panic("pql: hkdf")
 	}
 	return dek, commitment
 }
 
-// SealKeysFor derives (dek, commitment) for a known suite: PQS-DEFAULT uses SHA-256 and
-// HKDF-SHA256 (SealKeys); PQS-HIGH and PQS-CNSA use SHA-384 and HKDF-SHA384, L = 32 (section 2).
+// SealKeysFor derives (dek, commitment) for a known suite: PQL-DEFAULT uses SHA-256 and
+// HKDF-SHA256 (SealKeys); PQL-HIGH and PQL-CNSA use SHA-384 and HKDF-SHA384, L = 32 (section 2).
 func SealKeysFor(s Suite, ss, header []byte) (dek, commitment []byte) {
 	if s == SuiteDefault {
 		return SealKeys(ss, header)
 	}
 	th := sha512.Sum384(header)
 	var err error
-	if dek, err = hkdf.Key(sha512.New384, ss, hkdfSalt, "PQS1 dek"+string(th[:]), 32); err != nil {
-		panic("pqs: hkdf")
+	if dek, err = hkdf.Key(sha512.New384, ss, hkdfSalt, "PQL1 dek"+string(th[:]), 32); err != nil {
+		panic("pql: hkdf")
 	}
-	if commitment, err = hkdf.Key(sha512.New384, ss, hkdfSalt, "PQS1 commit"+string(th[:]), 32); err != nil {
-		panic("pqs: hkdf")
+	if commitment, err = hkdf.Key(sha512.New384, ss, hkdfSalt, "PQL1 commit"+string(th[:]), 32); err != nil {
+		panic("pql: hkdf")
 	}
 	return dek, commitment
 }
@@ -68,11 +68,11 @@ func SealKeysFor(s Suite, ss, header []byte) (dek, commitment []byte) {
 func gcm(key []byte) cipher.AEAD {
 	blk, err := aes.NewCipher(key)
 	if err != nil {
-		panic("pqs: aes key") // unreachable: key is always 32 bytes
+		panic("pql: aes key") // unreachable: key is always 32 bytes
 	}
 	g, err := cipher.NewGCM(blk)
 	if err != nil {
-		panic("pqs: gcm")
+		panic("pql: gcm")
 	}
 	return g
 }
@@ -119,42 +119,42 @@ func SealWith(k *Key, plaintext, kemCT, ss, nonce []byte) ([]byte, error) {
 	return append(out, commitment...), nil
 }
 
-// Open opens an envelope. Every failure returns pqs.ErrOpen and no plaintext (section 3).
+// Open opens an envelope. Every failure returns pql.ErrOpen and no plaintext (section 3).
 func Open(ks *Keyset, env []byte) ([]byte, error) {
 	if ks == nil || ks.Purpose != PurposeSeal {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	if len(env) < 7 {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	if [4]byte(env[:4]) != magicSeal || env[4] != Version {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
-	// The suite is read before any length that depends on it; PQS-LEGACY and unknown ids fail.
+	// The suite is read before any length that depends on it; PQL-LEGACY and unknown ids fail.
 	suite := Suite(binary.BigEndian.Uint16(env[5:7]))
 	if !suite.Known() || len(env) < SealMinLenFor(suite) {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	// The key found by kid must carry the envelope's suite, so a rewritten suite id cannot
 	// re-interpret the envelope under another composition.
 	k := ks.Find(env[7 : 7+KidLen])
 	if k == nil || k.Suite != suite || k.SealPriv == nil {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	hlen := SealHeaderLenFor(suite)
 	header := env[:hlen]
 	ss, err := k.SealPriv.Decaps(env[7+KidLen : hlen-NonceLen])
 	if err != nil {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	dek, commitment := SealKeysFor(suite, ss, header)
 	if subtle.ConstantTimeCompare(commitment, env[len(env)-CommitLen:]) != 1 {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	nonce := header[hlen-NonceLen:]
 	pt, err := gcm(dek).Open(nil, nonce, env[hlen:len(env)-CommitLen], header)
 	if err != nil {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	if pt == nil {
 		pt = []byte{}
@@ -162,7 +162,7 @@ func Open(ks *Keyset, env []byte) ([]byte, error) {
 	return pt, nil
 }
 
-// Sign produces a PQSG detached signature with the keyset's primary key.
+// Sign produces a PQLG detached signature with the keyset's primary key.
 func Sign(ks *Keyset, msg []byte) ([]byte, error) {
 	if ks == nil || ks.Purpose != PurposeSign {
 		return nil, errf("sign needs a sign keyset")
@@ -186,24 +186,24 @@ func Sign(ks *Keyset, msg []byte) ([]byte, error) {
 	return append(header, sig...), nil
 }
 
-// Verify checks a PQSG signature. Every failure returns pqs.ErrVerify (section 5).
+// Verify checks a PQLG signature. Every failure returns pql.ErrVerify (section 5).
 func Verify(ks *Keyset, msg, sig []byte) error {
 	if ks == nil || ks.Purpose != PurposeSign || len(sig) < SigHeaderLen {
-		return pqs.ErrVerify
+		return pql.ErrVerify
 	}
 	if [4]byte(sig[:4]) != magicSig || sig[4] != Version {
-		return pqs.ErrVerify
+		return pql.ErrVerify
 	}
 	suite := Suite(binary.BigEndian.Uint16(sig[5:7]))
 	if !suite.Known() || len(sig) != SigLenFor(suite) {
-		return pqs.ErrVerify
+		return pql.ErrVerify
 	}
 	k := ks.Find(sig[7:SigHeaderLen])
 	if k == nil || k.Suite != suite || k.SignPub == nil {
-		return pqs.ErrVerify
+		return pql.ErrVerify
 	}
 	if !k.SignPub.Verify(sig[:SigHeaderLen], msg, sig[SigHeaderLen:]) {
-		return pqs.ErrVerify
+		return pql.ErrVerify
 	}
 	return nil
 }

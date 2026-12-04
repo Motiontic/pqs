@@ -7,12 +7,12 @@ import (
 	"testing"
 	"time"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pql/packages/go"
 )
 
 func TestLoadExample(t *testing.T) {
-	src := `# pqs.policy.yaml: one file controls the whole app
-suite: PQS-DEFAULT       # hybrid: X25519+ML-KEM-768, Ed25519+ML-DSA-65, AES-256-GCM
+	src := `# pql.policy.yaml: one file controls the whole app
+suite: PQL-DEFAULT       # hybrid: X25519+ML-KEM-768, Ed25519+ML-DSA-65, AES-256-GCM
 fips: false              # true = only the FIPS-validated engine may run
 legacy: verify-only      # old RSA/ECC data can be read, never created
 rotate_every: 90d
@@ -22,7 +22,7 @@ cbom: "./cbom.json"      # every key and algorithm in use
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := Policy{Suite: "PQS-DEFAULT", FIPS: false, Legacy: LegacyVerifyOnly, RotateEvery: 90 * 24 * time.Hour, CBOM: "./cbom.json"}
+	want := Policy{Suite: "PQL-DEFAULT", FIPS: false, Legacy: LegacyVerifyOnly, RotateEvery: 90 * 24 * time.Hour, CBOM: "./cbom.json"}
 	if *p != want {
 		t.Fatalf("got %+v, want %+v", *p, want)
 	}
@@ -42,7 +42,7 @@ func TestDefaults(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", src, err)
 		}
-		if p.Suite != "PQS-DEFAULT" || p.Legacy != LegacyDeny {
+		if p.Suite != "PQL-DEFAULT" || p.Legacy != LegacyDeny {
 			t.Fatalf("%q: defaults %+v", src, p)
 		}
 	}
@@ -51,9 +51,9 @@ func TestDefaults(t *testing.T) {
 	}
 }
 
-// PQS-HIGH and PQS-CNSA are implemented since v0.1 (spec/suites.md sections 6-7).
+// PQL-HIGH and PQL-CNSA are implemented since v0.1 (spec/suites.md sections 6-7).
 func TestSuites(t *testing.T) {
-	for _, name := range []string{"PQS-DEFAULT", "PQS-HIGH", "PQS-CNSA"} {
+	for _, name := range []string{"PQL-DEFAULT", "PQL-HIGH", "PQL-CNSA"} {
 		p, err := Load([]byte("suite: " + name + "\n"))
 		if err != nil || p.Suite != name {
 			t.Errorf("%s: %v %+v", name, err, p)
@@ -63,10 +63,10 @@ func TestSuites(t *testing.T) {
 
 func TestRejects(t *testing.T) {
 	for _, src := range []string{
-		"suite: PQS-LEGACY",
-		"suite: pqs-high",
-		"suite: PQS-UNKNOWN",
-		"suite: pqs-default",
+		"suite: PQL-LEGACY",
+		"suite: pql-high",
+		"suite: PQL-UNKNOWN",
+		"suite: pql-default",
 		"fips: yes",
 		"fips: 1",
 		"legacy: allow",
@@ -76,23 +76,23 @@ func TestRejects(t *testing.T) {
 		"rotate_every: 1w",
 		"rotate_every: 99999999999999d",
 		"unknown: x",
-		"suite: PQS-DEFAULT\nsuite: PQS-DEFAULT",
-		"  suite: PQS-DEFAULT",
+		"suite: PQL-DEFAULT\nsuite: PQL-DEFAULT",
+		"  suite: PQL-DEFAULT",
 		"suite:",
 		"suite: # nothing",
-		"suite PQS-DEFAULT",
+		"suite PQL-DEFAULT",
 		"cbom: [a, b]",
 		"cbom: \"unterminated",
 		"cbom: \"a\" b",
 		"cbom: \"a\\nb\"",
 		"cbom: &anchor x",
-		"- suite: PQS-DEFAULT",
+		"- suite: PQL-DEFAULT",
 	} {
-		if _, err := Load([]byte(src)); !errors.Is(err, pqs.ErrPolicy) {
+		if _, err := Load([]byte(src)); !errors.Is(err, pql.ErrPolicy) {
 			t.Errorf("%q: want ErrPolicy, got %v", src, err)
 		}
 	}
-	if _, err := LoadFile(filepath.Join(t.TempDir(), "missing.yaml")); !errors.Is(err, pqs.ErrPolicy) {
+	if _, err := LoadFile(filepath.Join(t.TempDir(), "missing.yaml")); !errors.Is(err, pql.ErrPolicy) {
 		t.Errorf("missing file: %v", err)
 	}
 }

@@ -1,5 +1,5 @@
 // uc5 scenario: the Go sender signs webhooks (ML-DSA-44, packages/go/webhooks) and the Python
-// receiver verifies them (packages/py pqs.webhooks). The scenario plays the attacker: it replays,
+// receiver verifies them (packages/py pql.webhooks). The scenario plays the attacker: it replays,
 // edits and re-times deliveries. Contract: usecases/harness/lib.js (run(ctx) -> { checks }).
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -20,7 +20,7 @@ export async function run(ctx) {
   const post = async (body, signature) =>
     json(await ctx.fetch(new URL('/webhook', receiver), {
       method: 'POST',
-      headers: { 'content-type': 'application/json', ...(signature !== undefined ? { 'PQS-Webhook-Signature': signature } : {}) },
+      headers: { 'content-type': 'application/json', ...(signature !== undefined ? { 'PQL-Webhook-Signature': signature } : {}) },
       body,
       signal: ctx.signal,
     }));

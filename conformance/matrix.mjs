@@ -7,7 +7,7 @@
 // PRIVATE sign keyset, in binary and text form. For each consumer C in {ts, py, go}: C loads P's
 // keyset files, opens every envelope with the private seal keyset and verifies every signature with
 // the public sign keyset. That is 9 seal/open pairs and 9 sign/verify pairs per suite; the whole
-// matrix runs once for each of PQS-DEFAULT, PQS-HIGH and PQS-CNSA (v0.1), 54 pairs in total.
+// matrix runs once for each of PQL-DEFAULT, PQL-HIGH and PQL-CNSA (v0.1), 54 pairs in total.
 //
 // A pair passes only if:
 //   - every envelope and signature has the exact length and header bytes of spec/envelope.md;
@@ -42,19 +42,19 @@ const keep = opts.keep === true;
 const reportPath = opts.report !== undefined ? path.resolve(opts.report) : null;
 
 // spec/envelope.md §1 and §5, spec/suites.md §8. `classicKem`/`classicSig` are the offsets of the
-// classical half (X25519 / P-384 point, Ed25519 / ECDSA), null for PQS-CNSA (PQ only).
+// classical half (X25519 / P-384 point, Ed25519 / ECDSA), null for PQL-CNSA (PQ only).
 const SUITES = {
-  'PQS-DEFAULT': { id: 0x0001, kemCt: 1120, pqKemCt: 1088, sigLen: 3388, pqSig: 3309 },
-  'PQS-HIGH': { id: 0x0002, kemCt: 1665, pqKemCt: 1568, sigLen: 4738, pqSig: 4627 },
-  'PQS-CNSA': { id: 0x0003, kemCt: 1568, pqKemCt: null, sigLen: 4642, pqSig: 4627 },
+  'PQL-DEFAULT': { id: 0x0001, kemCt: 1120, pqKemCt: 1088, sigLen: 3388, pqLig: 3309 },
+  'PQL-HIGH': { id: 0x0002, kemCt: 1665, pqKemCt: 1568, sigLen: 4738, pqLig: 4627 },
+  'PQL-CNSA': { id: 0x0003, kemCt: 1568, pqKemCt: null, sigLen: 4642, pqLig: 4627 },
 };
 function layout(name) {
   const s = SUITES[name];
   const headerLen = 15 + s.kemCt + 12;
   return {
     suite: s.id,
-    SEAL: { magic: Buffer.from('PQS1'), headerLen, overhead: headerLen + 48, kid: 7, kem: 15, classicKem: s.pqKemCt === null ? null : 15 + s.pqKemCt, nonce: 15 + s.kemCt, aead: headerLen },
-    SIG: { magic: Buffer.from('PQSG'), len: s.sigLen, kid: 7, mldsa: 15, classic: s.sigLen === 15 + s.pqSig ? null : 15 + s.pqSig },
+    SEAL: { magic: Buffer.from('PQL1'), headerLen, overhead: headerLen + 48, kid: 7, kem: 15, classicKem: s.pqKemCt === null ? null : 15 + s.pqKemCt, nonce: 15 + s.kemCt, aead: headerLen },
+    SIG: { magic: Buffer.from('PQLG'), len: s.sigLen, kid: 7, mldsa: 15, classic: s.sigLen === 15 + s.pqLig ? null : 15 + s.pqLig },
   };
 }
 const VERSION = 0x00;
@@ -68,13 +68,13 @@ const FIXTURES = [
   ['b15', crypto.randomBytes(15)],
   ['b16', crypto.randomBytes(16)],
   ['b17', crypto.randomBytes(17)],
-  ['utf8', Buffer.from('PQS conformance — ключ 鍵 🔑\n', 'utf8')],
+  ['utf8', Buffer.from('PQL conformance — ключ 鍵 🔑\n', 'utf8')],
   ['k1', crypto.randomBytes(1024)],
   ['k64', crypto.randomBytes(65537)],
 ];
 const TAMPER_FIXTURE = 'k1';
 
-const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pqs-conformance-'));
+const work = fs.mkdtempSync(path.join(os.tmpdir(), 'pql-conformance-'));
 let cleaned = false;
 function cleanup() {
   if (cleaned) return;
@@ -194,10 +194,10 @@ async function main() {
     for (const [n, data] of FIXTURES) {
       const env = fs.readFileSync(out('seal', n, 'bin'));
       for (const e of checkEnvelope(env, data.length, sealKid)) structural.seal.push(`${n}: ${e}`);
-      if (fs.readFileSync(out('seal', n, 'txt'), 'utf8') !== `pqs1.${b64u(env)}`) structural.seal.push(`${n}: text form`);
+      if (fs.readFileSync(out('seal', n, 'txt'), 'utf8') !== `pql1.${b64u(env)}`) structural.seal.push(`${n}: text form`);
       const sig = fs.readFileSync(out('sign', n, 'bin'));
       for (const e of checkSignature(sig, signKid)) structural.sign.push(`${n}: ${e}`);
-      if (fs.readFileSync(out('sign', n, 'txt'), 'utf8') !== `pqsg.${b64u(sig)}`) structural.sign.push(`${n}: text form`);
+      if (fs.readFileSync(out('sign', n, 'txt'), 'utf8') !== `pqlg.${b64u(sig)}`) structural.sign.push(`${n}: text form`);
     }
 
     // Tampered variants of the k1 envelope and signature.

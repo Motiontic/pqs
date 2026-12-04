@@ -20,7 +20,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Motiontic/pqs/cli/scan"
+	"github.com/Motiontic/pql/cli/scan"
 )
 
 // fixture writes a small project with every kind of finding the scanner produces.
@@ -106,7 +106,7 @@ func TestBuildStructure(t *testing.T) {
 	if !regexp.MustCompile(`^urn:uuid:[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`).MatchString(bom.SerialNumber) {
 		t.Errorf("serial %q", bom.SerialNumber)
 	}
-	if bom.Metadata.Component.Name != "shop" || bom.Metadata.Tools.Components[0].Name != "pqs" {
+	if bom.Metadata.Component.Name != "shop" || bom.Metadata.Tools.Components[0].Name != "pql" {
 		t.Errorf("metadata: %+v", bom.Metadata)
 	}
 	if _, err := time.Parse(time.RFC3339, bom.Metadata.Timestamp); err != nil {
@@ -118,8 +118,8 @@ func TestBuildStructure(t *testing.T) {
 			t.Errorf("duplicate bom-ref %s", c.BomRef)
 		}
 		refs[c.BomRef] = true
-		if v := prop(&c, "pqs:quantumVulnerable"); v != "true" && v != "false" {
-			t.Errorf("%s: pqs:quantumVulnerable=%q", c.Name, v)
+		if v := prop(&c, "pql:quantumVulnerable"); v != "true" && v != "false" {
+			t.Errorf("%s: pql:quantumVulnerable=%q", c.Name, v)
 		}
 	}
 	check := func(ref string) {
@@ -153,7 +153,7 @@ func TestBuildStructure(t *testing.T) {
 
 	rsa := find(bom, "RSA-2048")
 	if rsa == nil || rsa.CryptoProperties.AssetType != "algorithm" || *rsa.CryptoProperties.AlgorithmProperties.NISTQuantumSecurityLevel != 0 ||
-		*rsa.CryptoProperties.AlgorithmProperties.ClassicalSecurityLevel != 112 || prop(rsa, "pqs:quantumVulnerable") != "true" || len(rsa.Evidence.Occurrences) == 0 {
+		*rsa.CryptoProperties.AlgorithmProperties.ClassicalSecurityLevel != 112 || prop(rsa, "pql:quantumVulnerable") != "true" || len(rsa.Evidence.Occurrences) == 0 {
 		t.Errorf("RSA-2048: %+v", rsa)
 	}
 	if occ := rsa.Evidence.Occurrences[0]; occ.Location != "src/auth.js" || occ.Line != 1 {
@@ -168,7 +168,7 @@ func TestBuildStructure(t *testing.T) {
 		t.Errorf("ECDH-P256: %+v", ecdh)
 	}
 	kem := find(bom, "ML-KEM-768")
-	if kem == nil || *kem.CryptoProperties.AlgorithmProperties.NISTQuantumSecurityLevel != 3 || prop(kem, "pqs:quantumVulnerable") != "false" {
+	if kem == nil || *kem.CryptoProperties.AlgorithmProperties.NISTQuantumSecurityLevel != 3 || prop(kem, "pql:quantumVulnerable") != "false" {
 		t.Errorf("ML-KEM-768: %+v", kem)
 	}
 	cert := find(bom, "CN=shop.example.test")
@@ -196,14 +196,14 @@ func TestBuildStructure(t *testing.T) {
 	}
 	tls := find(bom, "TLS (conf/nginx.conf)")
 	if tls == nil || tls.CryptoProperties.ProtocolProperties.Type != "tls" || tls.CryptoProperties.ProtocolProperties.Version != "1.2" ||
-		len(tls.CryptoProperties.ProtocolProperties.CipherSuites) != 2 || prop(tls, "pqs:quantumVulnerable") != "true" {
+		len(tls.CryptoProperties.ProtocolProperties.CipherSuites) != 2 || prop(tls, "pql:quantumVulnerable") != "true" {
 		t.Errorf("tls protocol: %+v", tls)
 	}
 	if ssh := find(bom, "SSH (conf/sshd_config)"); ssh == nil || ssh.CryptoProperties.ProtocolProperties.Type != "ssh" {
 		t.Errorf("ssh protocol: %+v", ssh)
 	}
 	jwt := find(bom, "jsonwebtoken")
-	if jwt == nil || jwt.Type != "library" || jwt.Purl != "pkg:npm/jsonwebtoken@9.0.2" || prop(jwt, "pqs:quantumVulnerable") != "true" {
+	if jwt == nil || jwt.Type != "library" || jwt.Purl != "pkg:npm/jsonwebtoken@9.0.2" || prop(jwt, "pql:quantumVulnerable") != "true" {
 		t.Errorf("library: %+v", jwt)
 	}
 	if noble := find(bom, "@noble/curves"); noble == nil || noble.Purl != "" {

@@ -1,11 +1,11 @@
 """uc1-api: the Python API. Verifies the PQ login tokens the Node login service issues.
 
 Auth, in order:
-  1. Cookie ``pqs_session=pqsr.<id>`` (reference mode): the stored token is fetched from the login
-     service by SHA-256(id) and fully checked here with pqs.tokens.check (storage is never trusted).
-  2. ``Authorization: Bearer <ML-DSA-65 JWS>``: pqs.tokens.check.
-  3. ``Authorization: Bearer <RS256/ES256 JWT>`` from the old IdP: pqs.legacy.verify_jwt, and the
-     session is read-only (migration window). Classical tokens never reach pqs.tokens.check's
+  1. Cookie ``pql_session=pqlr.<id>`` (reference mode): the stored token is fetched from the login
+     service by SHA-256(id) and fully checked here with pql.tokens.check (storage is never trusted).
+  2. ``Authorization: Bearer <ML-DSA-65 JWS>``: pql.tokens.check.
+  3. ``Authorization: Bearer <RS256/ES256 JWT>`` from the old IdP: pql.legacy.verify_jwt, and the
+     session is read-only (migration window). Classical tokens never reach pql.tokens.check's
      success path, and PQ tokens never reach legacy.
 
 Routes:
@@ -28,15 +28,15 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "py"))
 
-from pqs import keyset, legacy, tokens  # noqa: E402
-from pqs.errors import PQSError, VerifyError  # noqa: E402
+from pql import keyset, legacy, tokens  # noqa: E402
+from pql.errors import PQLError, VerifyError  # noqa: E402
 
 SERVICE = "uc1-api"
-ISS = "pqs-uc1-login"
-AUD = "pqs-uc1-api"
-LEGACY_ISS = "pqs-uc1-legacy-idp"
-COOKIE = "pqs_session"
-LOGIN_URL = (os.environ.get("PQS_UC1_LOGIN_URL") or "http://127.0.0.1:8101").rstrip("/")
+ISS = "pql-uc1-login"
+AUD = "pql-uc1-api"
+LEGACY_ISS = "pql-uc1-legacy-idp"
+COOKIE = "pql_session"
+LOGIN_URL = (os.environ.get("PQL_UC1_LOGIN_URL") or "http://127.0.0.1:8101").rstrip("/")
 KEYS_TTL = 60.0
 MAX_BODY = 4096
 
@@ -139,7 +139,7 @@ class Handler(BaseHTTPRequestHandler):
     def _session(self) -> dict | None:
         try:
             return authenticate(self.headers)
-        except (OSError, PQSError, ValueError):
+        except (OSError, PQLError, ValueError):
             self._send(503, {"error": "auth backend unavailable"})
             return {}
 

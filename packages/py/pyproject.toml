@@ -3,12 +3,12 @@ requires = ["setuptools>=69"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "pqs"
+name = "pql"
 version = "0.1.0"
-description = "PQS post-quantum seal SDK for Python"
+description = "PQL post-quantum lock SDK for Python"
 requires-python = ">=3.12"
 dependencies = ["cryptography>=47"]
 
 [tool.setuptools.packages.find]
-include = ["pqs*"]
+include = ["pql*"]
 exclude = ["tests*"]

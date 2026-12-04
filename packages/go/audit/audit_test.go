@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Motiontic/pqs/packages/go/keyset"
+	"github.com/Motiontic/pql/packages/go/keyset"
 )
 
 var (
@@ -97,8 +97,8 @@ func TestCallRoundTripAndRefusals(t *testing.T) {
 		"edited nonce":        {func(c *Call) { c.Nonce = strings.Repeat("a", 32) }, ReasonSignature},
 		"unknown agent":       {func(c *Call) { c.Agent = "agent-2" }, ReasonAgent},
 		"no signature":        {func(c *Call) { c.Sig = "" }, ReasonMalformed},
-		"garbage signature":   {func(c *Call) { c.Sig = "pqsg.AAAA" }, ReasonSignature},
-		"bad version":         {func(c *Call) { c.V = "pqs-call/v1" }, ReasonMalformed},
+		"garbage signature":   {func(c *Call) { c.Sig = "pqlg.AAAA" }, ReasonSignature},
+		"bad version":         {func(c *Call) { c.V = "pql-call/v1" }, ReasonMalformed},
 		"newline in tool":     {func(c *Call) { c.Tool = "add\nx" }, ReasonMalformed},
 		"uppercase args hash": {func(c *Call) { c.ArgsSHA256 = strings.ToUpper(c.ArgsSHA256) }, ReasonMalformed},
 	}

@@ -1,8 +1,8 @@
 // Spec vector runner for the Go SDK (conformance/run.sh runs `go test -run Vectors .`).
 // It checks keys.json, seal.json, seal-negative.json, sign.json, sign-negative.json and suites.json
-// (PQS-HIGH and PQS-CNSA).
+// (PQL-HIGH and PQL-CNSA).
 // tokens.json belongs to the tokens module (L05); here only the token key derivation is checked.
-package pqs_test
+package pql_test
 
 import (
 	"bytes"
@@ -15,11 +15,11 @@ import (
 	"testing"
 	"time"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
-	"github.com/Motiontic/pqs/packages/go/internal/core"
-	"github.com/Motiontic/pqs/packages/go/keyset"
-	"github.com/Motiontic/pqs/packages/go/seal"
-	"github.com/Motiontic/pqs/packages/go/sign"
+	pql "github.com/Motiontic/pql/packages/go"
+	"github.com/Motiontic/pql/packages/go/internal/core"
+	"github.com/Motiontic/pql/packages/go/keyset"
+	"github.com/Motiontic/pql/packages/go/seal"
+	"github.com/Motiontic/pql/packages/go/sign"
 )
 
 const vecDir = "../../spec/vectors"
@@ -208,8 +208,8 @@ func TestVectorsSealNegative(t *testing.T) {
 			} else {
 				pt, err = seal.Open(ks, unhex(t, v.Envelope))
 			}
-			if err != pqs.ErrOpen || pt != nil {
-				t.Fatalf("want exactly pqs.ErrOpen and no plaintext, got %v, %d bytes", err, len(pt))
+			if err != pql.ErrOpen || pt != nil {
+				t.Fatalf("want exactly pql.ErrOpen and no plaintext, got %v, %d bytes", err, len(pt))
 			}
 		})
 	}
@@ -283,8 +283,8 @@ func TestVectorsSignNegative(t *testing.T) {
 	for _, v := range f.Vectors {
 		t.Run(v.Name, func(t *testing.T) {
 			ks := keys.keyset(t, v.Keyset)
-			if err := sign.Verify(ks, unhex(t, v.Message), unhex(t, v.Signature)); err != pqs.ErrVerify {
-				t.Fatalf("want exactly pqs.ErrVerify, got %v", err)
+			if err := sign.Verify(ks, unhex(t, v.Message), unhex(t, v.Signature)); err != pql.ErrVerify {
+				t.Fatalf("want exactly pql.ErrVerify, got %v", err)
 			}
 		})
 	}
@@ -308,24 +308,24 @@ func TestVectorsWrongPurpose(t *testing.T) {
 	env := unhex(t, sf.Vectors[0].Envelope)
 	msg, sig := unhex(t, gf.Vectors[0].Message), unhex(t, gf.Vectors[0].Signature)
 	for name, ks := range map[string]*core.Keyset{"sign": signKS, "token": tokKS} {
-		if _, err := seal.Open(ks, env); err != pqs.ErrOpen {
+		if _, err := seal.Open(ks, env); err != pql.ErrOpen {
 			t.Errorf("%s keyset opened: %v", name, err)
 		}
-		if _, err := seal.Seal(ks, []byte("x")); !errors.Is(err, pqs.ErrKeyset) {
+		if _, err := seal.Seal(ks, []byte("x")); !errors.Is(err, pql.ErrKeyset) {
 			t.Errorf("%s keyset sealed: %v", name, err)
 		}
 	}
 	for name, ks := range map[string]*core.Keyset{"seal": sealKS, "token": tokKS} {
-		if err := sign.Verify(ks, msg, sig); err != pqs.ErrVerify {
+		if err := sign.Verify(ks, msg, sig); err != pql.ErrVerify {
 			t.Errorf("%s keyset verified: %v", name, err)
 		}
-		if _, err := sign.Sign(ks, msg); !errors.Is(err, pqs.ErrKeyset) {
+		if _, err := sign.Sign(ks, msg); !errors.Is(err, pql.ErrKeyset) {
 			t.Errorf("%s keyset signed: %v", name, err)
 		}
 	}
 }
 
-// ---------- suites.json: PQS-HIGH (0x0002) and PQS-CNSA (0x0003) ----------
+// ---------- suites.json: PQL-HIGH (0x0002) and PQL-CNSA (0x0003) ----------
 
 type suitesFile struct {
 	Keys       []vecKey
@@ -493,8 +493,8 @@ func TestVectorsSuitesSealNegative(t *testing.T) {
 			} else {
 				pt, err = seal.Open(ks, unhex(t, v.Envelope))
 			}
-			if err != pqs.ErrOpen || pt != nil {
-				t.Fatalf("want exactly pqs.ErrOpen and no plaintext, got %v, %d bytes", err, len(pt))
+			if err != pql.ErrOpen || pt != nil {
+				t.Fatalf("want exactly pql.ErrOpen and no plaintext, got %v, %d bytes", err, len(pt))
 			}
 		})
 	}
@@ -563,8 +563,8 @@ func TestVectorsSuitesSignNegative(t *testing.T) {
 	for _, v := range f.SignNegative {
 		t.Run(v.Name, func(t *testing.T) {
 			ks := keys.keyset(t, v.Keyset)
-			if err := sign.Verify(ks, unhex(t, v.Message), unhex(t, v.Signature)); err != pqs.ErrVerify {
-				t.Fatalf("want exactly pqs.ErrVerify, got %v", err)
+			if err := sign.Verify(ks, unhex(t, v.Message), unhex(t, v.Signature)); err != pql.ErrVerify {
+				t.Fatalf("want exactly pql.ErrVerify, got %v", err)
 			}
 		})
 	}
@@ -577,13 +577,13 @@ func TestVectorsSuitesKeysetNegative(t *testing.T) {
 	}
 	for _, v := range f.KeysetNegative {
 		t.Run(v.Name, func(t *testing.T) {
-			if _, err := keyset.Load(v.Keyset); !errors.Is(err, pqs.ErrKeyset) {
+			if _, err := keyset.Load(v.Keyset); !errors.Is(err, pql.ErrKeyset) {
 				t.Fatalf("want ErrKeyset, got %v", err)
 			}
 		})
 	}
 	// The same file shape with real vector keys loads: the negatives fail for their stated
-	// reason, not because the loader rejects PQS-HIGH / PQS-CNSA files.
+	// reason, not because the loader rejects PQL-HIGH / PQL-CNSA files.
 	_, keys := loadSuites(t)
 	for _, labels := range [][]string{f.SealKeyset, f.SignKeyset} {
 		b, err := keys.keyset(t, labels).Marshal()

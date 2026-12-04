@@ -6,22 +6,22 @@ import (
 	"io"
 	"os"
 
-	"github.com/Motiontic/pqs/packages/go/keyset"
+	"github.com/Motiontic/pql/packages/go/keyset"
 )
 
 const cliUsage = `Usage:
-  pqs audit verify -k PUBLIC_SIGN_KEYSET [--length N] [--head HEX] [LOG]
+  pql audit verify -k PUBLIC_SIGN_KEYSET [--length N] [--head HEX] [LOG]
 
-Checks a pqs-audit/v0 log (JSON Lines; LOG defaults to stdin). Prints "ok <entries> <head>" and
+Checks a pql-audit/v0 log (JSON Lines; LOG defaults to stdin). Prints "ok <entries> <head>" and
 exits 0, or prints "bad entry <index>: <reason>" for the first bad entry and exits 1.
 --length and --head are an anchor kept elsewhere; with them a truncated log is detected too.
 Exit status: 0 ok, 1 bad log / keyset / I/O, 2 usage error.
 `
 
-// RunCLI runs "pqs audit ARGS" and returns the exit code (0 ok, 1 failed, 2 usage).
+// RunCLI runs "pql audit ARGS" and returns the exit code (0 ok, 1 failed, 2 usage).
 func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	usageErr := func(msg string) int {
-		fmt.Fprintf(stderr, "pqs: audit: %s\n%s", msg, cliUsage)
+		fmt.Fprintf(stderr, "pql: audit: %s\n%s", msg, cliUsage)
 		return 2
 	}
 	if len(args) == 0 {
@@ -73,7 +73,7 @@ func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return 1
 	}
 	if ks.Purpose != keyset.Sign {
-		fmt.Fprintf(stderr, "pqs: audit: -k must be a sign keyset, not %q\n", ks.Purpose)
+		fmt.Fprintf(stderr, "pql: audit: -k must be a sign keyset, not %q\n", ks.Purpose)
 		return 1
 	}
 	var log []byte
@@ -83,7 +83,7 @@ func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		log, err = os.ReadFile(pos[0])
 	}
 	if err != nil {
-		fmt.Fprintf(stderr, "pqs: %v\n", err)
+		fmt.Fprintf(stderr, "pql: %v\n", err)
 		return 1
 	}
 	r := Verify(ks, log, Anchor{Length: *length, Head: *head})

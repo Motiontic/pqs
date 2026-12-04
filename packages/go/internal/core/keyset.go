@@ -11,7 +11,7 @@ import (
 	"io"
 	"time"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
+	pql "github.com/Motiontic/pql/packages/go"
 )
 
 // Keyset constants (spec/keyset.md).
@@ -57,10 +57,10 @@ func (s Status) valid() bool {
 	return s == StatusPrimary || s == StatusActive || s == StatusRetired
 }
 
-// Kid computes SHA-256("PQS1 kid" || u16(suite) || u8(purpose code) || public key)[0:8].
+// Kid computes SHA-256("PQL1 kid" || u16(suite) || u8(purpose code) || public key)[0:8].
 func Kid(suite Suite, purpose Purpose, public []byte) [KidLen]byte {
 	h := sha256.New()
-	h.Write([]byte("PQS1 kid"))
+	h.Write([]byte("PQL1 kid"))
 	h.Write([]byte{byte(suite >> 8), byte(suite), purpose.Code()})
 	h.Write(public)
 	var k [KidLen]byte
@@ -79,7 +79,7 @@ type KEMPrivate interface {
 	Decaps(ct []byte) ([]byte, error)
 }
 
-// SignerPublic is a sign public key of any suite; ctx is the 15-byte PQSG header.
+// SignerPublic is a sign public key of any suite; ctx is the 15-byte PQLG header.
 type SignerPublic interface {
 	Verify(ctx, msg, sig []byte) bool
 	Bytes() []byte
@@ -125,11 +125,11 @@ type Keyset struct {
 }
 
 func errf(format string, a ...any) error {
-	return fmt.Errorf("%w: "+format, append([]any{pqs.ErrKeyset}, a...)...)
+	return fmt.Errorf("%w: "+format, append([]any{pql.ErrKeyset}, a...)...)
 }
 
 // suiteFor checks that suite s is implemented for purpose p. Token keys exist only for
-// PQS-DEFAULT in v0.1 (spec/suites.md).
+// PQL-DEFAULT in v0.1 (spec/suites.md).
 func suiteFor(p Purpose, s Suite) error {
 	if p.Code() == 0 {
 		return errf("unknown purpose %q", p)
@@ -155,7 +155,7 @@ func secretLen(p Purpose, s Suite) int {
 	return 0
 }
 
-// KeyFromSecret builds a PQS-DEFAULT key of the given purpose from its secret.
+// KeyFromSecret builds a PQL-DEFAULT key of the given purpose from its secret.
 func KeyFromSecret(p Purpose, secret []byte, status Status, created time.Time) (*Key, error) {
 	return KeyFromSecretSuite(p, SuiteDefault, secret, status, created)
 }
@@ -220,7 +220,7 @@ func KeyFromSecretSuite(p Purpose, s Suite, secret []byte, status Status, create
 	return k, nil
 }
 
-// KeyFromPublic builds a public-only PQS-DEFAULT key of the given purpose.
+// KeyFromPublic builds a public-only PQL-DEFAULT key of the given purpose.
 func KeyFromPublic(p Purpose, public []byte, status Status, created time.Time) (*Key, error) {
 	return KeyFromPublicSuite(p, SuiteDefault, public, status, created)
 }
@@ -292,7 +292,7 @@ func newKey(p Purpose, s Suite, status Status) (*Key, error) {
 	return nil, errf("could not draw a key")
 }
 
-// Create returns a new private keyset of the given purpose with one primary PQS-DEFAULT key.
+// Create returns a new private keyset of the given purpose with one primary PQL-DEFAULT key.
 func Create(p Purpose) (*Keyset, error) { return CreateSuite(p, SuiteDefault) }
 
 // CreateSuite returns a new private keyset of the given purpose with one primary key of suite s.
@@ -352,7 +352,7 @@ func (ks *Keyset) IsPrivate() bool {
 	return true
 }
 
-// Add appends a new active PQS-DEFAULT key and returns it. Only private keysets can grow.
+// Add appends a new active PQL-DEFAULT key and returns it. Only private keysets can grow.
 func (ks *Keyset) Add() (*Key, error) { return ks.AddSuite(SuiteDefault) }
 
 // AddSuite appends a new active key of suite s and returns it. Only private keysets can grow.
@@ -424,7 +424,7 @@ type fileKey struct {
 }
 
 type fileKeyset struct {
-	Format  *int      `json:"pqs_keyset"`
+	Format  *int      `json:"pql_keyset"`
 	Purpose string    `json:"purpose"`
 	Keys    []fileKey `json:"keys"`
 }
@@ -490,7 +490,7 @@ func (ks *Keyset) validate() error {
 
 // Load parses and fully validates a keyset file: it recomputes public from secret and kid from
 // public, and rejects any mismatch, unknown fields, duplicate kids, zero or several primaries,
-// and any suite other than PQS-DEFAULT, PQS-HIGH or PQS-CNSA (token keys: PQS-DEFAULT only).
+// and any suite other than PQL-DEFAULT, PQL-HIGH or PQL-CNSA (token keys: PQL-DEFAULT only).
 func Load(data []byte) (*Keyset, error) {
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -502,7 +502,7 @@ func Load(data []byte) (*Keyset, error) {
 		return nil, errf("trailing data after keyset json")
 	}
 	if f.Format == nil || *f.Format != KeysetFormat {
-		return nil, errf("unsupported pqs_keyset version")
+		return nil, errf("unsupported pql_keyset version")
 	}
 	p := Purpose(f.Purpose)
 	if p.Code() == 0 {

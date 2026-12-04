@@ -1,7 +1,7 @@
 // uc7 scenario: a Python agent signs AI tool calls, a Node JSON-RPC tool server runs only valid
 // ones and logs every decision to a hash-chained, signed audit log. Unsigned, forged, tampered and
-// replayed calls must be refused; one edited log entry must be found by `pqs audit verify` (Go,
-// usecases/uc7-agent-tools/bin/pqs) and by the tool server's own verifier (TypeScript).
+// replayed calls must be refused; one edited log entry must be found by `pql audit verify` (Go,
+// usecases/uc7-agent-tools/bin/pql) and by the tool server's own verifier (TypeScript).
 // Contract: usecases/harness/lib.js (run(ctx) -> { checks: [{ name, ok, detail }] }).
 import { execFile } from 'node:child_process';
 import fs from 'node:fs/promises';
@@ -69,21 +69,21 @@ export async function run(ctx) {
   const replayed = await rpcCall({ call: signed });
   check('replayed call refused', refusedWith(replayed, 'replay'), short(replayed));
 
-  // 6. The audit log verifies with Go (`pqs audit verify`) and records accepted and refused calls.
+  // 6. The audit log verifies with Go (`pql audit verify`) and records accepted and refused calls.
   const logText = (await get(tools, '/audit/log', true)).body;
   const pub = (await get(tools, '/keys/audit-public')).body;
   const head = (await get(tools, '/audit/head')).body;
   const entries = logText.trimEnd().split('\n').filter(Boolean).map((l) => JSON.parse(l));
   const events = entries.map((e) => JSON.parse(e.event));
   const replaySeq = replayed.body.error?.data?.audit_seq;
-  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pqs-uc7-'));
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'pql-uc7-'));
   try {
     const pubPath = path.join(dir, 'audit-public.json');
     const logPath = path.join(dir, 'audit.jsonl');
     const badPath = path.join(dir, 'audit-edited.jsonl');
     await fs.writeFile(pubPath, JSON.stringify(pub));
     await fs.writeFile(logPath, logText);
-    const good = await pqs(ctx, ['audit', 'verify', '-k', pubPath, '--length', String(head.entries), '--head', head.head, logPath]);
+    const good = await pql(ctx, ['audit', 'verify', '-k', pubPath, '--length', String(head.entries), '--head', head.head, logPath]);
     const decisions = new Set(events.map((e) => `${e.decision}:${e.reason ?? ''}`));
     // Regression: ISSUE-002 (found by /qa on 2026-12-04): the tool server's verifier refused logs
     // over 256 KiB (about 50 entries) with 413. The live log repeated past that size must get a
@@ -95,7 +95,7 @@ export async function run(ctx) {
     check(
       'audit log verifies and records every decision',
       good.code === 0 && good.stdout === `ok ${head.entries} ${head.head}\n` && recorded && entries.length === head.entries && bigOk,
-      `pqs: exit ${good.code} ${JSON.stringify(good.stdout + good.stderr)}; ${entries.length} entries; decisions ${[...decisions].join(', ')}; ` +
+      `pql: exit ${good.code} ${JSON.stringify(good.stdout + good.stderr)}; ${entries.length} entries; decisions ${[...decisions].join(', ')}; ` +
         `${logText.length * reps}-byte log: ${short(big)}`,
     );
 
@@ -116,12 +116,12 @@ export async function run(ctx) {
       check('edited log entry detected', false, `no audit_seq for the replayed call: ${short(replayed)}`);
     } else {
       await fs.writeFile(badPath, edited);
-      const bad = await pqs(ctx, ['audit', 'verify', '-k', pubPath, badPath]);
+      const bad = await pql(ctx, ['audit', 'verify', '-k', pubPath, badPath]);
       const server = await post(tools, '/audit/verify', edited, true);
       check(
         'edited log entry detected',
         bad.code === 1 && bad.stdout === `bad entry ${replaySeq}: hash\n` && server.body.ok === false && server.body.firstBad === replaySeq && server.body.reason === 'hash',
-        `edited entry ${replaySeq}; pqs: exit ${bad.code} ${JSON.stringify(bad.stdout + bad.stderr)}; tools: ${short(server)}`,
+        `edited entry ${replaySeq}; pql: exit ${bad.code} ${JSON.stringify(bad.stdout + bad.stderr)}; tools: ${short(server)}`,
       );
     }
   } finally {
@@ -130,9 +130,9 @@ export async function run(ctx) {
   return { checks };
 }
 
-// Runs usecases/uc7-agent-tools/bin/pqs (built by `make build` from cmd/pqs).
-function pqs(ctx, args) {
-  const bin = path.join(ctx.dir, 'bin', 'pqs');
+// Runs usecases/uc7-agent-tools/bin/pql (built by `make build` from cmd/pql).
+function pql(ctx, args) {
+  const bin = path.join(ctx.dir, 'bin', 'pql');
   return new Promise((resolve) => {
     execFile(bin, args, { timeout: 30000, signal: ctx.signal }, (err, stdout, stderr) => {
       resolve({ code: err ? (typeof err.code === 'number' ? err.code : -1) : 0, stdout, stderr: stderr || (err && typeof err.code !== 'number' ? String(err.message) : '') });

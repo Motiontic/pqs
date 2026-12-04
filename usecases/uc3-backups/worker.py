@@ -1,8 +1,8 @@
-"""uc3-backup: streamed, sealed backups in S3-compatible object storage (PQS stream format).
+"""uc3-backup: streamed, sealed backups in S3-compatible object storage (PQL stream format).
 
-A backup is generated, sealed chunk by chunk with ``pqs.stream`` (64 KiB chunks, index + final
+A backup is generated, sealed chunk by chunk with ``pql.stream`` (64 KiB chunks, index + final
 flag in the nonce) and uploaded as a multipart upload: memory stays bounded whatever the size.
-A restore streams the object back through ``pqs.stream.open_iter`` into a temporary file that is
+A restore streams the object back through ``pql.stream.open_iter`` into a temporary file that is
 kept only if the whole stream verifies.
 
 Object storage: ``S3_ENDPOINT`` (+ ``AWS_ACCESS_KEY_ID`` / ``AWS_SECRET_ACCESS_KEY``,
@@ -42,9 +42,9 @@ sys.path.insert(0, str(ROOT / "packages" / "py"))
 import boto3  # noqa: E402
 from botocore.config import Config  # noqa: E402
 
-from pqs import keyset, stream  # noqa: E402
+from pql import keyset, stream  # noqa: E402
 from botocore.exceptions import ClientError  # noqa: E402
-from pqs.errors import OpenError, PQSError  # noqa: E402
+from pql.errors import OpenError, PQLError  # noqa: E402
 
 SERVICE = "uc3-backup"
 NAME_RE = re.compile(r"^[A-Za-z0-9_.-]{1,128}$")
@@ -61,7 +61,7 @@ KEYSET = keyset.create("seal")
 def start_storage() -> None:
     try:
         endpoint = os.environ.get("S3_ENDPOINT")
-        bucket = os.environ.get("S3_BUCKET", "pqs-uc3-backups")
+        bucket = os.environ.get("S3_BUCKET", "pql-uc3-backups")
         if endpoint:
             mode = "external"
             creds = {}
@@ -291,7 +291,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"error": "not found"})
         except ClientError:
             return self._send(404, {"error": "no such backup"})
-        except (ValueError, KeyError, PQSError, json.JSONDecodeError) as e:
+        except (ValueError, KeyError, PQLError, json.JSONDecodeError) as e:
             return self._send(400, {"error": str(e)[:200]})
         except Exception as e:
             log.exception("request failed")

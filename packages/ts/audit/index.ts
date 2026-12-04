@@ -1,14 +1,14 @@
-// pqs.audit: signed agent tool calls (pqs-call/v0) and the hash-chained, signed audit log
-// (pqs-audit/v0). Format: packages/go/audit/FORMAT.md. Signatures are PQSG composite
+// pql.audit: signed agent tool calls (pql-call/v0) and the hash-chained, signed audit log
+// (pql-audit/v0). Format: packages/go/audit/FORMAT.md. Signatures are PQLG composite
 // ML-DSA-65 + Ed25519 (../sign); hashes are SHA-256 from node:crypto. No new primitives.
 import crypto from 'node:crypto';
-import { PQSError, PQSVerifyError } from '../errors.ts';
+import { PQLError, PQLVerifyError } from '../errors.ts';
 import type { Keyset } from '../keyset/index.ts';
 import { requirePurpose } from '../keyset/index.ts';
 import * as sign from '../sign/index.ts';
 
-export const CALL_VERSION = 'pqs-call/v0';
-export const LOG_VERSION = 'pqs-audit/v0';
+export const CALL_VERSION = 'pql-call/v0';
+export const LOG_VERSION = 'pql-audit/v0';
 export const MAX_ARGS_BYTES = 65536;
 export const DEFAULT_MAX_SKEW_MS = 120_000;
 export const ZERO_HASH = '0'.repeat(64);
@@ -39,17 +39,17 @@ export interface Call {
 export type Reason = 'malformed' | 'args' | 'agent' | 'signature' | 'stale' | 'replay';
 
 /** Thrown by verifyCall when a call is refused; `reason` names the first failed check. */
-export class CallError extends PQSVerifyError {
+export class CallError extends PQLVerifyError {
   readonly reason: Reason;
   constructor(reason: Reason) {
-    super(`pqs: call refused: ${reason}`);
+    super(`pql: call refused: ${reason}`);
     this.reason = reason;
   }
 }
 
 /** The bytes a call signature covers (FORMAT.md §1). */
 export function callMessage(agent: string, tool: string, argsSha256: string, nonce: string, ts: number): Buffer {
-  return utf8(`PQS-CALL v0\n${agent}\n${tool}\n${argsSha256}\n${nonce}\n${ts}\n`);
+  return utf8(`PQL-CALL v0\n${agent}\n${tool}\n${argsSha256}\n${nonce}\n${ts}\n`);
 }
 
 export interface SignCallInput {
@@ -66,14 +66,14 @@ export function signCall(keyset: Keyset, input: SignCallInput): Call {
   requirePurpose(keyset, 'sign');
   const { agent, tool } = input;
   if (typeof agent !== 'string' || !ID_RE.test(agent) || typeof tool !== 'string' || !ID_RE.test(tool)) {
-    throw new PQSError('pqs: audit: bad agent or tool id');
+    throw new PQLError('pql: audit: bad agent or tool id');
   }
   const args = typeof input.args === 'string' ? input.args : JSON.stringify(input.args);
   if (typeof args !== 'string' || !args.isWellFormed() || utf8(args).length > MAX_ARGS_BYTES) {
-    throw new PQSError('pqs: audit: args must be well-formed text of at most 65536 UTF-8 bytes');
+    throw new PQLError('pql: audit: args must be well-formed text of at most 65536 UTF-8 bytes');
   }
   const ts = input.now ?? Date.now();
-  if (!isSafeInt(ts)) throw new PQSError('pqs: audit: bad timestamp');
+  if (!isSafeInt(ts)) throw new PQLError('pql: audit: bad timestamp');
   const argsSha256 = sha256Hex(utf8(args));
   const nonce = crypto.randomBytes(16).toString('hex');
   const sig = sign.toText(sign.sign(keyset, callMessage(agent, tool, argsSha256, nonce, ts)));
@@ -132,7 +132,7 @@ export function verifyCall(call: unknown, opts: VerifyCallOptions): Call {
     typeof c.tool !== 'string' || !ID_RE.test(c.tool) || typeof c.args !== 'string' || !c.args.isWellFormed() ||
     utf8(c.args).length > MAX_ARGS_BYTES || typeof c.args_sha256 !== 'string' || !HEX64_RE.test(c.args_sha256) ||
     typeof c.nonce !== 'string' || !NONCE_RE.test(c.nonce) || !isSafeInt(c.ts) ||
-    typeof c.sig !== 'string' || !c.sig.startsWith('pqsg.')
+    typeof c.sig !== 'string' || !c.sig.startsWith('pqlg.')
   ) {
     throw new CallError('malformed');
   }
@@ -166,17 +166,17 @@ export interface Entry {
 
 /** The bytes an entry's hash and signature cover (FORMAT.md §2). */
 export function entryMessage(seq: number, ts: number, prev: string, event: string): Buffer {
-  return utf8(`PQS-AUDIT v0\n${seq}\n${ts}\n${prev}\n${sha256Hex(utf8(event))}\n`);
+  return utf8(`PQL-AUDIT v0\n${seq}\n${ts}\n${prev}\n${sha256Hex(utf8(event))}\n`);
 }
 
 function eventText(event: unknown): string {
   const ev = typeof event === 'string' ? event : JSON.stringify(event);
-  if (typeof ev !== 'string' || !ev.isWellFormed()) throw new PQSError('pqs: audit: event must be well-formed text');
+  if (typeof ev !== 'string' || !ev.isWellFormed()) throw new PQLError('pql: audit: event must be well-formed text');
   return ev;
 }
 
 function buildEntry(keyset: Keyset, seq: number, ts: number, prev: string, event: string): Entry {
-  if (!isSafeInt(ts)) throw new PQSError('pqs: audit: bad timestamp');
+  if (!isSafeInt(ts)) throw new PQLError('pql: audit: bad timestamp');
   const msg = entryMessage(seq, ts, prev, event);
   return { v: LOG_VERSION, seq, ts, prev, event, hash: sha256Hex(msg), sig: sign.toText(sign.sign(keyset, msg)) };
 }
@@ -225,7 +225,7 @@ export function append(keyset: Keyset, logText: string, event: unknown, now: num
   if (lines.length) {
     const last = strictParse(lines[lines.length - 1], ENTRY_KEYS, ['seq', 'ts']);
     if (!last || last.seq !== lines.length - 1 || typeof last.hash !== 'string' || !HEX64_RE.test(last.hash)) {
-      throw new PQSError('pqs: audit: the last entry is malformed');
+      throw new PQLError('pql: audit: the last entry is malformed');
     }
     prev = last.hash;
     lastTs = last.ts as number;

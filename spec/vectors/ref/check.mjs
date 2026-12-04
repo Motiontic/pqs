@@ -2,7 +2,7 @@
 // Exit 0 only if every positive vector reproduces and every negative vector fails.
 import fs from 'node:fs';
 import path from 'node:path';
-import * as R from './pqs-ref.mjs';
+import * as R from './pql-ref.mjs';
 
 const DIR = path.resolve(path.dirname(new URL(import.meta.url).pathname), '..');
 const load = (n) => JSON.parse(fs.readFileSync(path.join(DIR, n), 'utf8'));
@@ -13,11 +13,11 @@ function check(name, fn) {
   try { fn(); pass++; } catch (e) { fails.push(`${name}: ${e.message}`); }
 }
 function eq(a, b, what) { if (!Buffer.from(a).equals(Buffer.from(b))) throw new Error(what + ' mismatch'); }
-function mustFail(fn) { let threw = false; try { fn(); } catch (e) { if (!(e instanceof R.PQSError) && !(e instanceof TypeError)) throw e; threw = true; } if (!threw) throw new Error('negative vector was accepted'); }
+function mustFail(fn) { let threw = false; try { fn(); } catch (e) { if (!(e instanceof R.PQLError) && !(e instanceof TypeError)) throw e; threw = true; } if (!threw) throw new Error('negative vector was accepted'); }
 
 for (const f of ['keys.json', 'seal.json', 'seal-negative.json', 'sign.json', 'sign-negative.json', 'tokens.json', 'suites.json']) {
   const j = load(f);
-  if (j.format !== 'pqs-vectors/v0') fails.push(`${f}: bad format tag`);
+  if (j.format !== 'pql-vectors/v0') fails.push(`${f}: bad format tag`);
   if (!/TEST ONLY/.test(j.note ?? '')) fails.push(`${f}: missing TEST ONLY note`);
 }
 
@@ -85,8 +85,8 @@ for (const v of tok.valid) {
 }
 for (const v of tok.negative) check(`tokens-negative/${v.name}`, () => mustFail(() => R.tokenCheck(ks(tok.keyset), v.token, v)));
 
-// PQS-HIGH / PQS-CNSA (suites.json, spec/suites.md §6-§8)
-const SUITE_ID = { 'PQS-DEFAULT': R.SUITE_DEFAULT, 'PQS-HIGH': R.SUITE_HIGH, 'PQS-CNSA': R.SUITE_CNSA };
+// PQL-HIGH / PQL-CNSA (suites.json, spec/suites.md §6-§8)
+const SUITE_ID = { 'PQL-DEFAULT': R.SUITE_DEFAULT, 'PQL-HIGH': R.SUITE_HIGH, 'PQL-CNSA': R.SUITE_CNSA };
 const S = load('suites.json');
 const skeys = {};
 for (const k of S.keys) {
@@ -127,22 +127,22 @@ for (const v of S.sign) {
   });
 }
 for (const v of S.sign_negative) check(`suites/sign-negative/${v.name}`, () => mustFail(() => R.verifySuite(sks(v.keyset), H(v.message), H(v.signature))));
-// Reference loader for one key of a keyset file: suite known, token only PQS-DEFAULT, sizes, P-384 point form, secret -> public, public -> kid.
+// Reference loader for one key of a keyset file: suite known, token only PQL-DEFAULT, sizes, P-384 point form, secret -> public, public -> kid.
 function refLoad(file) {
   for (const k of file.keys) {
     const suite = SUITE_ID[k.suite];
-    if (suite === undefined) throw new R.PQSError('unknown suite');
-    if (file.purpose === 'token' && suite !== R.SUITE_DEFAULT) throw new R.PQSError('token keysets are PQS-DEFAULT only');
+    if (suite === undefined) throw new R.PQLError('unknown suite');
+    if (file.purpose === 'token' && suite !== R.SUITE_DEFAULT) throw new R.PQLError('token keysets are PQL-DEFAULT only');
     const pub = R.fromB64u(k.public);
     const want = file.purpose === 'seal' ? R.SIZES[suite].sealPublic : R.SIZES[suite].signPublic;
-    if (pub.length !== want) throw new R.PQSError('bad public length');
+    if (pub.length !== want) throw new R.PQLError('bad public length');
     if (suite === R.SUITE_HIGH) R.p384Public(pub.subarray(pub.length - R.P384_PK_LEN));
     if (k.secret !== undefined) {
       const sec = R.fromB64u(k.secret);
       const derived = file.purpose === 'seal' ? R.sealPublicOf(suite, sec) : R.signPublicOf(suite, sec);
-      if (!derived.equals(pub)) throw new R.PQSError('public does not match secret');
+      if (!derived.equals(pub)) throw new R.PQLError('public does not match secret');
     }
-    if (!R.kid(suite, R.PURPOSE[file.purpose], pub).equals(H(k.kid))) throw new R.PQSError('kid mismatch');
+    if (!R.kid(suite, R.PURPOSE[file.purpose], pub).equals(H(k.kid))) throw new R.PQLError('kid mismatch');
   }
 }
 for (const k of S.keys) check(`suites/keyset-positive/${k.label}`, () => refLoad({ purpose: k.purpose, keys: [{ kid: k.kid, suite: k.suite, public: R.b64u(H(k.public)), secret: R.b64u(H(k.seed)) }] }));

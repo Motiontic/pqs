@@ -1,7 +1,7 @@
-// pqs.webhooks: ML-DSA-44 webhook signatures, 5-minute window and replay cache.
+// pql.webhooks: ML-DSA-44 webhook signatures, 5-minute window and replay cache.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { PQSError, PQSVerifyError } from '../errors.ts';
+import { PQLError, PQLVerifyError } from '../errors.ts';
 import { b64u, fromB64uOrNull } from '../internal/bytes.ts';
 import * as W from './index.ts';
 
@@ -15,7 +15,7 @@ function pair(cacheSize?: number) {
 }
 
 function rejects(fn: () => unknown, reason: W.Reason) {
-  assert.throws(fn, (e: unknown) => e instanceof W.WebhookError && e instanceof PQSVerifyError && e.reason === reason);
+  assert.throws(fn, (e: unknown) => e instanceof W.WebhookError && e instanceof PQLVerifyError && e.reason === reason);
 }
 
 const enc = (s: string) => Buffer.from(s);
@@ -36,9 +36,9 @@ test('key from seed, sizes, secret not enumerable', () => {
   assert.equal(key.public.length, 1312);
   assert.match(key.kid, /^[0-9a-f]{16}$/);
   assert.ok(!JSON.stringify(key).includes('seed'));
-  assert.throws(() => W.keyFromSeed(Buffer.alloc(31)), PQSError);
-  assert.throws(() => new W.Verifier([]), PQSError);
-  assert.throws(() => new W.Verifier([Buffer.alloc(10)]), PQSError);
+  assert.throws(() => W.keyFromSeed(Buffer.alloc(31)), PQLError);
+  assert.throws(() => new W.Verifier([]), PQLError);
+  assert.throws(() => new W.Verifier([Buffer.alloc(10)]), PQLError);
 });
 
 test('replay rejected', () => {
@@ -111,12 +111,12 @@ test('one-shot verify needs a shared cache', () => {
   const h = W.sign(key, enc('x'));
   assert.equal(W.verify([key.public], h, enc('x'), { cache }), key.kid);
   rejects(() => W.verify([key.public], h, enc('x'), { cache }), 'replay');
-  assert.throws(() => W.verify([key.public], h, enc('x'), {} as never), PQSError);
+  assert.throws(() => W.verify([key.public], h, enc('x'), {} as never), PQLError);
 });
 
 test('bad arguments', () => {
   const { key } = pair();
-  assert.throws(() => new W.Verifier([key.public], { tolerance: 0 }), PQSError);
-  assert.throws(() => W.sign(key, enc('x'), -1), PQSError);
-  assert.throws(() => W.sign(key, 'text' as never), PQSError);
+  assert.throws(() => new W.Verifier([key.public], { tolerance: 0 }), PQLError);
+  assert.throws(() => W.sign(key, enc('x'), -1), PQLError);
+  assert.throws(() => W.sign(key, 'text' as never), PQLError);
 });

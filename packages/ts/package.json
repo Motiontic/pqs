@@ -1,9 +1,9 @@
 {
-  "name": "@pqs/sdk",
+  "name": "@motiontic/pql",
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "PQS post-quantum seal SDK for Node (TypeScript, run with Node >= 26 type stripping)",
+  "description": "PQL post-quantum lock SDK for Node (TypeScript, run with Node >= 26 type stripping)",
   "engines": {
     "node": ">=26"
   },

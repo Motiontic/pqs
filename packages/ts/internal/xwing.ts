@@ -2,7 +2,7 @@
 // Every primitive (SHAKE256, ML-KEM-768, X25519, SHA3-256) is node:crypto; this file only composes.
 // Not exported from the package entry point.
 import crypto from 'node:crypto';
-import { PQSError } from '../errors.ts';
+import { PQLError } from '../errors.ts';
 import { sha3_256, shake256 } from './bytes.ts';
 import { MLKEM768_CT_LEN, MLKEM768_PK_LEN, XWING_CT_LEN, XWING_PK_LEN, XWING_SEED_LEN } from './suite.ts';
 
@@ -28,7 +28,7 @@ const rawPublic = (k: crypto.KeyObject): Buffer => k.export({ format: 'raw-publi
 
 /** KeyGen(seed): expand the 32-byte seed and derive both component keys. */
 export function xwingFromSeed(seed: Uint8Array): XWingPrivate {
-  if (seed.length !== XWING_SEED_LEN) throw new PQSError('pqs: x-wing seed must be 32 bytes');
+  if (seed.length !== XWING_SEED_LEN) throw new PQLError('pql: x-wing seed must be 32 bytes');
   const expanded = shake256(seed, 96);
   const skM = crypto.createPrivateKey({
     key: expanded.subarray(0, 64), // d || z, FIPS 203 64-byte seed
@@ -48,7 +48,7 @@ export function xwingCombiner(ssM: Uint8Array, ssX: Uint8Array, ctX: Uint8Array,
 
 /** Encaps(pk). Randomness comes from the engine (ML-KEM) and node:crypto's CSPRNG (X25519). */
 export function xwingEncaps(publicKey: Uint8Array): Encapsulation {
-  if (publicKey.length !== XWING_PK_LEN) throw new PQSError('pqs: bad x-wing public key');
+  if (publicKey.length !== XWING_PK_LEN) throw new PQLError('pql: bad x-wing public key');
   const pk = Buffer.from(publicKey);
   const pkM = pk.subarray(0, MLKEM768_PK_LEN);
   const pkX = pk.subarray(MLKEM768_PK_LEN);
@@ -67,7 +67,7 @@ export function xwingEncaps(publicKey: Uint8Array): Encapsulation {
 
 /** Decaps(sk, ct). ML-KEM decapsulation uses implicit rejection; X25519 may throw on a low-order point. */
 export function xwingDecaps(sk: XWingPrivate, ciphertext: Uint8Array): Buffer {
-  if (ciphertext.length !== XWING_CT_LEN) throw new PQSError('pqs: bad x-wing ciphertext');
+  if (ciphertext.length !== XWING_CT_LEN) throw new PQLError('pql: bad x-wing ciphertext');
   const ct = Buffer.from(ciphertext);
   const ctM = ct.subarray(0, MLKEM768_CT_LEN);
   const ctX = ct.subarray(MLKEM768_CT_LEN);

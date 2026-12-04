@@ -13,8 +13,8 @@ const job = JSON.parse(fs.readFileSync(jobPath, 'utf8'));
 const read = (p: string): Buffer => fs.readFileSync(p);
 
 if (cmd === 'produce') {
-  // job.suite (v0.1): PQS-DEFAULT when absent, else PQS-HIGH / PQS-CNSA.
-  const suite = job.suite ?? 'PQS-DEFAULT';
+  // job.suite (v0.1): PQL-DEFAULT when absent, else PQL-HIGH / PQL-CNSA.
+  const suite = job.suite ?? 'PQL-DEFAULT';
   const sealKs = keyset.create('seal', { suite });
   const signKs = keyset.create('sign', { suite });
   fs.writeFileSync(job.keysets.seal_private, keyset.serialize(sealKs, { secret: true }), { mode: 0o600 });

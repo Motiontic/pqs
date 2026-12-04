@@ -32,7 +32,7 @@ test('the repo has exactly uc1..uc8, all valid', () => {
 });
 
 test('every scenario service is in the Witness config with a matching wiring variable', () => {
-  const cfg = JSON.parse(fs.readFileSync(path.resolve(USECASES, '../witness/pqs.config.json'), 'utf8'));
+  const cfg = JSON.parse(fs.readFileSync(path.resolve(USECASES, '../witness/pql.config.json'), 'utf8'));
   const names = new Set(cfg.services.map((s) => s.name));
   for (const u of discover(USECASES)) {
     for (const s of u.services) {
@@ -88,7 +88,7 @@ test('HTTP API against the real use cases', async (t) => {
 });
 
 function fixture(t, ucs) {
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pqs-harness-'));
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pql-harness-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   for (const [folder, scenario, runner] of ucs) {
     fs.mkdirSync(path.join(dir, folder));
@@ -140,7 +140,7 @@ test('active scenarios check their services first', async (t) => {
     ['uc2-down', sc('uc2', { services: ['uc2-b'] }), runner],
     ['uc3-unwired', sc('uc3', { services: ['uc3-c'] }), runner],
   ]);
-  const env = { PQS_UC1_A_URL: svcUrl, PQS_UC2_B_URL: 'http://127.0.0.1:1' };
+  const env = { PQL_UC1_A_URL: svcUrl, PQL_UC2_B_URL: 'http://127.0.0.1:1' };
   const server = createHarness({ usecasesDir: dir, env });
   const base = await listen(server);
   t.after(() => server.close());
@@ -148,7 +148,7 @@ test('active scenarios check their services first', async (t) => {
   const down = (await get(base, '/run/uc2')).body;
   assert.equal(down.status, 'fail');
   assert.deepEqual(down.checks, [{ name: 'service uc2-b healthy', ok: false }]);
-  assert.match((await get(base, '/run/uc3')).body.checks[0].detail, /PQS_UC3_C_URL not set/);
+  assert.match((await get(base, '/run/uc3')).body.checks[0].detail, /PQL_UC3_C_URL not set/);
 });
 
 test('invalid scenarios are reported as errors, never run', async (t) => {
@@ -180,5 +180,5 @@ test('validateScenario and overall', () => {
   assert.equal(overall(['pending', 'pass']), 'pass');
   assert.equal(overall(['pending']), 'pending');
   assert.equal(overall(['pass', 'error']), 'fail');
-  assert.equal(serviceEnvName('uc6-tls-server'), 'PQS_UC6_TLS_SERVER_URL');
+  assert.equal(serviceEnvName('uc6-tls-server'), 'PQL_UC6_TLS_SERVER_URL');
 });

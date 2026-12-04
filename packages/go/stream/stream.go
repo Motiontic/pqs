@@ -1,12 +1,12 @@
 // Package stream seals and opens large data as a chunked AEAD stream.
 //
-// Stream v0 ("PQSS" construction), integers big-endian:
+// Stream v0 ("PQLS" construction), integers big-endian:
 //
 //	stream  = record || chunk_0 || ... || chunk_last
 //	record  = data-key record of kind stream (packages/go/rotate, 1271 bytes)
 //	chunk_i = AES-256-GCM(data key, nonce_i, aad, plaintext_i) || tag (16)
 //	nonce_i = 0x00 * 7 || u32(i) || final   (final = 0x01 on the last chunk, else 0x00)
-//	aad     = record[0:22]  ("PQSK" || version || kind || stream id)
+//	aad     = record[0:22]  ("PQLK" || version || kind || stream id)
 //
 // Every chunk except the last carries exactly ChunkSize (64 KiB) of plaintext; the last carries
 // 0..ChunkSize-1 bytes (an exact multiple of 64 KiB ends with an empty final chunk). The chunk
@@ -15,7 +15,7 @@
 // first rotate.RecordLen bytes); the chunks never change.
 //
 // A reader releases a chunk's plaintext only after its tag verifies, but a stream is only complete
-// when Read returns io.EOF: on pqs.ErrOpen discard everything already read (write to a temporary
+// when Read returns io.EOF: on pql.ErrOpen discard everything already read (write to a temporary
 // file and rename it on success).
 package stream
 
@@ -28,9 +28,9 @@ import (
 	"io"
 	"math"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
-	"github.com/Motiontic/pqs/packages/go/keyset"
-	"github.com/Motiontic/pqs/packages/go/rotate"
+	pql "github.com/Motiontic/pql/packages/go"
+	"github.com/Motiontic/pql/packages/go/keyset"
+	"github.com/Motiontic/pql/packages/go/rotate"
 )
 
 // Layout.
@@ -46,11 +46,11 @@ const (
 func newAEAD(dk []byte) cipher.AEAD {
 	blk, err := aes.NewCipher(dk)
 	if err != nil {
-		panic("pqs: stream: aes key") // unreachable: data keys are 32 bytes
+		panic("pql: stream: aes key") // unreachable: data keys are 32 bytes
 	}
 	g, err := cipher.NewGCM(blk)
 	if err != nil {
-		panic("pqs: stream: gcm")
+		panic("pql: stream: gcm")
 	}
 	return g
 }
@@ -95,7 +95,7 @@ func NewWriter(ks *keyset.Keyset, w io.Writer) (*Writer, error) {
 
 func (sw *Writer) flush(final bool) error {
 	if sw.index >= maxChunks {
-		return fmt.Errorf("%w: stream: too many chunks", pqs.ErrKeyset)
+		return fmt.Errorf("%w: stream: too many chunks", pql.ErrKeyset)
 	}
 	sw.out = sw.aead.Seal(sw.out[:0], nonce(sw.index, final), sw.buf, sw.aad)
 	clear(sw.buf)
@@ -112,7 +112,7 @@ func (sw *Writer) Write(p []byte) (int, error) {
 		return 0, sw.err
 	}
 	if sw.closed {
-		return 0, errors.New("pqs: stream: write after close")
+		return 0, errors.New("pql: stream: write after close")
 	}
 	n := 0
 	for len(p) > 0 {
@@ -147,7 +147,7 @@ func (sw *Writer) Close() error {
 	return sw.err
 }
 
-// Reader opens a stream. Read returns pqs.ErrOpen on any failure (truncation, reorder, swap, bit
+// Reader opens a stream. Read returns pql.ErrOpen on any failure (truncation, reorder, swap, bit
 // flip, trailing data) and io.EOF only after the final chunk verified.
 type Reader struct {
 	r     io.Reader
@@ -162,15 +162,15 @@ type Reader struct {
 }
 
 // NewReader reads and unwraps the stream's data-key record. A record that does not open returns
-// pqs.ErrOpen.
+// pql.ErrOpen.
 func NewReader(ks *keyset.Keyset, r io.Reader) (*Reader, error) {
 	rec := make([]byte, rotate.RecordLen)
 	if _, err := io.ReadFull(r, rec); err != nil {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	dk, _, err := rotate.OpenDataKey(ks, rec, rotate.KindStream)
 	if err != nil {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	defer clear(dk)
 	return &Reader{r: r, aead: newAEAD(dk), aad: rec[:rotate.PrefixLen], wire: make([]byte, maxChunkWire), pbuf: make([]byte, 0, ChunkSize)}, nil
@@ -178,7 +178,7 @@ func NewReader(ks *keyset.Keyset, r io.Reader) (*Reader, error) {
 
 func (sr *Reader) next() error {
 	if sr.index >= maxChunks {
-		return pqs.ErrOpen
+		return pql.ErrOpen
 	}
 	n, err := io.ReadFull(sr.r, sr.wire[:maxChunkWire])
 	final := false
@@ -187,18 +187,18 @@ func (sr *Reader) next() error {
 	case errors.Is(err, io.ErrUnexpectedEOF):
 		final = true
 	case errors.Is(err, io.EOF):
-		return pqs.ErrOpen // cut at a chunk boundary: no final chunk
+		return pql.ErrOpen // cut at a chunk boundary: no final chunk
 	default:
-		return pqs.ErrOpen
+		return pql.ErrOpen
 	}
 	if n < TagLen {
-		return pqs.ErrOpen
+		return pql.ErrOpen
 	}
 	pt, err := sr.aead.Open(sr.pbuf[:0], nonce(sr.index, final), sr.wire[:n], sr.aad)
 	if err != nil {
 		// A full-size final chunk is never valid; a full chunk that fails as non-final is an error
 		// either way.
-		return pqs.ErrOpen
+		return pql.ErrOpen
 	}
 	sr.index++
 	if final {
@@ -218,7 +218,7 @@ func (sr *Reader) Read(p []byte) (int, error) {
 			return 0, io.EOF
 		}
 		if err := sr.next(); err != nil {
-			sr.err = pqs.ErrOpen
+			sr.err = pql.ErrOpen
 			return 0, sr.err
 		}
 	}
@@ -241,7 +241,7 @@ func SealStream(ks *keyset.Keyset, dst io.Writer, src io.Reader) (int64, error) 
 }
 
 // OpenStream opens all of src to dst and returns the number of plaintext bytes written. On
-// pqs.ErrOpen the bytes already written to dst must be discarded.
+// pql.ErrOpen the bytes already written to dst must be discarded.
 func OpenStream(ks *keyset.Keyset, dst io.Writer, src io.Reader) (int64, error) {
 	r, err := NewReader(ks, src)
 	if err != nil {

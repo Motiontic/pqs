@@ -1,5 +1,5 @@
-// Package audit implements PQS signed agent tool calls and the hash-chained, signed audit log
-// (pqs-call/v0 and pqs-audit/v0, see FORMAT.md in this folder). Signatures are PQSG composite
+// Package audit implements PQL signed agent tool calls and the hash-chained, signed audit log
+// (pql-call/v0 and pql-audit/v0, see FORMAT.md in this folder). Signatures are PQLG composite
 // ML-DSA-65 + Ed25519 from the sign package; hashes are SHA-256. No new primitives.
 package audit
 
@@ -18,14 +18,14 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/Motiontic/pqs/packages/go/keyset"
-	"github.com/Motiontic/pqs/packages/go/sign"
+	"github.com/Motiontic/pql/packages/go/keyset"
+	"github.com/Motiontic/pql/packages/go/sign"
 )
 
 // Format identifiers.
 const (
-	CallVersion = "pqs-call/v0"
-	LogVersion  = "pqs-audit/v0"
+	CallVersion = "pql-call/v0"
+	LogVersion  = "pql-audit/v0"
 
 	// MaxArgsBytes is the largest args text a call may carry.
 	MaxArgsBytes = 65536
@@ -63,17 +63,17 @@ type Call struct {
 
 // CallMessage returns the bytes a call signature covers.
 func CallMessage(agent, tool, argsSHA256, nonce string, ts int64) []byte {
-	return []byte("PQS-CALL v0\n" + agent + "\n" + tool + "\n" + argsSHA256 + "\n" + nonce + "\n" + strconv.FormatInt(ts, 10) + "\n")
+	return []byte("PQL-CALL v0\n" + agent + "\n" + tool + "\n" + argsSHA256 + "\n" + nonce + "\n" + strconv.FormatInt(ts, 10) + "\n")
 }
 
 // SignCall signs a call to tool with args (JSON text) as agent, using the primary key of a private
 // sign keyset. now is the signing time (time.Now() when zero).
 func SignCall(ks *keyset.Keyset, agent, tool, args string, now time.Time) (*Call, error) {
 	if !idRE.MatchString(agent) || !idRE.MatchString(tool) {
-		return nil, errors.New("pqs: audit: bad agent or tool id")
+		return nil, errors.New("pql: audit: bad agent or tool id")
 	}
 	if len(args) > MaxArgsBytes || !utf8.ValidString(args) {
-		return nil, errors.New("pqs: audit: args must be valid UTF-8 of at most 65536 bytes")
+		return nil, errors.New("pql: audit: args must be valid UTF-8 of at most 65536 bytes")
 	}
 	if now.IsZero() {
 		now = time.Now()
@@ -105,7 +105,7 @@ const (
 // CallError is returned by VerifyCall when a call is refused.
 type CallError struct{ Reason string }
 
-func (e *CallError) Error() string { return "pqs: call refused: " + e.Reason }
+func (e *CallError) Error() string { return "pql: call refused: " + e.Reason }
 
 // ReplayCache remembers accepted (agent, nonce) pairs for the freshness window. Safe for
 // concurrent use.
@@ -222,7 +222,7 @@ type Entry struct {
 
 // EntryMessage returns the bytes an entry's hash and signature cover.
 func EntryMessage(seq, ts int64, prev, event string) []byte {
-	return []byte("PQS-AUDIT v0\n" + strconv.FormatInt(seq, 10) + "\n" + strconv.FormatInt(ts, 10) + "\n" + prev + "\n" + sha256Hex([]byte(event)) + "\n")
+	return []byte("PQL-AUDIT v0\n" + strconv.FormatInt(seq, 10) + "\n" + strconv.FormatInt(ts, 10) + "\n" + prev + "\n" + sha256Hex([]byte(event)) + "\n")
 }
 
 // Log is an append-only audit log writer held in memory. Safe for concurrent use.
@@ -240,7 +240,7 @@ func NewLog(ks *keyset.Keyset) *Log { return &Log{ks: ks, head: zeroHash} }
 // Append signs and chains event (usually JSON text) and returns the new entry.
 func (l *Log) Append(event string, now time.Time) (*Entry, error) {
 	if !utf8.ValidString(event) {
-		return nil, errors.New("pqs: audit: event must be valid UTF-8")
+		return nil, errors.New("pql: audit: event must be valid UTF-8")
 	}
 	if now.IsZero() {
 		now = time.Now()
@@ -368,7 +368,7 @@ func parseEntry(line []byte) (*Entry, error) {
 	return e, nil
 }
 
-var errMalformed = errors.New("pqs: audit: malformed JSON")
+var errMalformed = errors.New("pql: audit: malformed JSON")
 
 // strictObject decodes a JSON object that has exactly the given members.
 func strictObject(data []byte, keys []string) (map[string]json.RawMessage, error) {

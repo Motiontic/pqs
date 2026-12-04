@@ -1,11 +1,11 @@
-// Package release adds release signing to the pqs command line (L07):
+// Package release adds release signing to the pql command line (L07):
 //
-//	pqs sign   --release -k KEYSET FILE [-o FILE.pqssig] [--force]
-//	pqs verify --release -k KEYSET FILE [--sig FILE.pqssig]
+//	pql sign   --release -k KEYSET FILE [-o FILE.pqlsig] [--force]
+//	pql verify --release -k KEYSET FILE [--sig FILE.pqlsig]
 //
-// A .pqssig is a detached PQS signature (spec/envelope.md section 5: a PQSG composite
-// ML-DSA-65 + Ed25519 signature over the file's exact bytes) in its text form, "pqsg." ||
-// base64url(signature) and a newline. Any PQS SDK verifies it with sign.verify(file, sig, keyset).
+// A .pqlsig is a detached PQL signature (spec/envelope.md section 5: a PQLG composite
+// ML-DSA-65 + Ed25519 signature over the file's exact bytes) in its text form, "pqlg." ||
+// base64url(signature) and a newline. Any PQL SDK verifies it with sign.verify(file, sig, keyset).
 //
 // Main handles these two forms and passes every other command to packages/go/cli unchanged, so the
 // shared command table needs no edit.
@@ -19,20 +19,20 @@ import (
 	"os"
 	"path/filepath"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
-	"github.com/Motiontic/pqs/packages/go/cli"
-	"github.com/Motiontic/pqs/packages/go/keyset"
-	"github.com/Motiontic/pqs/packages/go/sign"
+	pql "github.com/Motiontic/pql/packages/go"
+	"github.com/Motiontic/pql/packages/go/cli"
+	"github.com/Motiontic/pql/packages/go/keyset"
+	"github.com/Motiontic/pql/packages/go/sign"
 )
 
 // Ext is the file extension of a detached release signature.
-const Ext = ".pqssig"
+const Ext = ".pqlsig"
 
-// Usage documents the release forms; it is printed after the base pqs usage.
+// Usage documents the release forms; it is printed after the base pql usage.
 const Usage = `
-Release signing (detached FILE.pqssig, text form of a PQSG signature over FILE's bytes):
-  pqs sign   --release -k KEYSET FILE [-o SIG] [--force]   SIG defaults to FILE.pqssig
-  pqs verify --release -k KEYSET FILE [--sig SIG]          prints "ok" or fails with exit 1
+Release signing (detached FILE.pqlsig, text form of a PQLG signature over FILE's bytes):
+  pql sign   --release -k KEYSET FILE [-o SIG] [--force]   SIG defaults to FILE.pqlsig
+  pql verify --release -k KEYSET FILE [--sig SIG]          prints "ok" or fails with exit 1
 `
 
 type usageError struct{ msg string }
@@ -41,7 +41,7 @@ func (e usageError) Error() string { return e.msg }
 
 func usagef(format string, a ...any) error { return usageError{fmt.Sprintf(format, a...)} }
 
-// Main runs the pqs command line with release signing and returns the exit code.
+// Main runs the pql command line with release signing and returns the exit code.
 func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if len(args) > 0 && (args[0] == "help" || args[0] == "-h" || args[0] == "--help") {
 		code := cli.Main(args, stdin, stdout, stderr)
@@ -62,7 +62,7 @@ func Main(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	case err == nil:
 		return cli.ExitOK
 	case errors.As(err, &ue):
-		fmt.Fprintf(stderr, "pqs: %s\nRun \"pqs help\" for usage.\n", ue.msg)
+		fmt.Fprintf(stderr, "pql: %s\nRun \"pql help\" for usage.\n", ue.msg)
 		return cli.ExitUsage
 	default:
 		fmt.Fprintf(stderr, "%v\n", err)
@@ -125,8 +125,8 @@ func loadKeyset(path, cmd string) (*keyset.Keyset, error) {
 
 func signRelease(args []string, stdout io.Writer) error {
 	fs, ksPath := newFlags("sign")
-	out := fs.String("o", "", "signature file (default FILE.pqssig)")
-	fs.StringVar(out, "out", "", "signature file (default FILE.pqssig)")
+	out := fs.String("o", "", "signature file (default FILE.pqlsig)")
+	fs.StringVar(out, "out", "", "signature file (default FILE.pqlsig)")
 	force := fs.Bool("force", false, "overwrite an existing signature file")
 	file, err := parse(fs, args)
 	if err != nil {
@@ -144,7 +144,7 @@ func signRelease(args []string, stdout io.Writer) error {
 	}
 	msg, err := os.ReadFile(file)
 	if err != nil {
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	text, err := sign.SignText(ks, msg)
 	if err != nil {
@@ -162,42 +162,42 @@ func signRelease(args []string, stdout io.Writer) error {
 func writeSig(path string, b []byte, force bool) error {
 	if !force {
 		if _, err := os.Lstat(path); err == nil {
-			return fmt.Errorf("pqs: %s exists (use --force to replace it)", path)
+			return fmt.Errorf("pql: %s exists (use --force to replace it)", path)
 		}
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".pqssig-*")
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".pqlsig-*")
 	if err != nil {
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	name := tmp.Name()
 	defer os.Remove(name) // no-op after a successful rename
 	if err := tmp.Chmod(0o644); err != nil {
 		tmp.Close()
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	if _, err := tmp.Write(b); err != nil {
 		tmp.Close()
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	if !force {
 		// Link fails if path appeared meanwhile, so a concurrent signer is never overwritten.
 		if err := os.Link(name, path); err != nil {
-			return fmt.Errorf("pqs: %w", err)
+			return fmt.Errorf("pql: %w", err)
 		}
 		return nil
 	}
 	if err := os.Rename(name, path); err != nil {
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	return nil
 }
 
 func verifyRelease(args []string, stdout io.Writer) error {
 	fs, ksPath := newFlags("verify")
-	sigPath := fs.String("sig", "", "signature file (default FILE.pqssig)")
+	sigPath := fs.String("sig", "", "signature file (default FILE.pqlsig)")
 	file, err := parse(fs, args)
 	if err != nil {
 		return err
@@ -214,20 +214,20 @@ func verifyRelease(args []string, stdout io.Writer) error {
 	}
 	sigBytes, err := os.ReadFile(*sigPath)
 	if err != nil {
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	msg, err := os.ReadFile(file)
 	if err != nil {
-		return fmt.Errorf("pqs: %w", err)
+		return fmt.Errorf("pql: %w", err)
 	}
 	if verifySig(ks, msg, sigBytes) != nil {
-		return pqs.ErrVerify
+		return pql.ErrVerify
 	}
 	fmt.Fprintln(stdout, "ok")
 	return nil
 }
 
-// verifySig accepts the text form (one optional trailing newline) or a binary PQSG signature.
+// verifySig accepts the text form (one optional trailing newline) or a binary PQLG signature.
 func verifySig(ks *keyset.Keyset, msg, sigBytes []byte) error {
 	s := string(sigBytes)
 	if len(s) >= len(sign.TextPrefix) && s[:len(sign.TextPrefix)] == sign.TextPrefix {

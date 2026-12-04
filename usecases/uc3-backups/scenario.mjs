@@ -4,7 +4,7 @@
 // Checks: a 100 MB backup streams in and out; truncation, chunk reorder and chunk swap are
 // detected; Node (this process, packages/ts) opens a file the Python worker sealed.
 import crypto from 'node:crypto';
-import * as pqs from '../../packages/ts/index.ts';
+import * as pql from '../../packages/ts/index.ts';
 
 const MiB = 1024 * 1024;
 const BIG = 100 * MiB;
@@ -43,7 +43,7 @@ async function scenario(ctx, state) {
   const backup = (name, size, recipient) => (created.push(name), call('POST', '/backups', { name, size_bytes: size, ...(recipient ? { recipient } : {}) }));
   const restore = (name, body = {}) => call('POST', `/backups/${name}/restore`, body);
   const tamper = (name, op, into, other) => call('POST', `/backups/${name}/tamper`, { op, into, ...(other ? { other } : {}) });
-  const wire = (n) => pqs.stream.HEADER_LEN + Math.floor(n / pqs.stream.CHUNK_SIZE) * (pqs.stream.CHUNK_SIZE + 16) + (n % pqs.stream.CHUNK_SIZE) + 16;
+  const wire = (n) => pql.stream.HEADER_LEN + Math.floor(n / pql.stream.CHUNK_SIZE) * (pql.stream.CHUNK_SIZE + 16) + (n % pql.stream.CHUNK_SIZE) + 16;
 
   // 1. 100 MB streams in and out ------------------------------------------------------------------
   const big = `${run}-big`;
@@ -63,7 +63,7 @@ async function scenario(ctx, state) {
   if (b.status === 201) {
     trunc.push(['100 MB cut at a chunk boundary (final chunk missing)', await restore(big, { truncate_to: b.json.sealed_bytes - 16 })]);
     trunc.push(['100 MB cut mid-chunk', await restore(big, { truncate_to: b.json.sealed_bytes - 1000 })]);
-    trunc.push(['100 MB cut to the header', await restore(big, { truncate_to: pqs.stream.HEADER_LEN })]);
+    trunc.push(['100 MB cut to the header', await restore(big, { truncate_to: pql.stream.HEADER_LEN })]);
   }
   const attack = async (op, other) => {
     const into = `${run}-${op}`;
@@ -87,9 +87,9 @@ async function scenario(ctx, state) {
   check('chunk swap detected', rejected(swap), { attacks: summary(swap) });
 
   // 5. Node opens a Python-sealed file ------------------------------------------------------------
-  const nodeKs = pqs.keyset.create('seal');
+  const nodeKs = pql.keyset.create('seal');
   const forNode = `${run}-for-node`;
-  const p = await backup(forNode, BIG, pqs.keyset.toJSON(nodeKs));
+  const p = await backup(forNode, BIG, pql.keyset.toJSON(nodeKs));
   let nodeOk = false;
   const detail = { python_backup: p.json };
   if (p.status === 201) {
@@ -98,7 +98,7 @@ async function scenario(ctx, state) {
     const h = crypto.createHash('sha256');
     let n = 0;
     try {
-      for await (const chunk of pqs.stream.openStream(nodeKs, res.body)) {
+      for await (const chunk of pql.stream.openStream(nodeKs, res.body)) {
         h.update(chunk);
         n += chunk.length;
       }

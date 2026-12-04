@@ -6,9 +6,9 @@ import (
 	"io"
 	"testing"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
-	"github.com/Motiontic/pqs/packages/go/keyset"
-	"github.com/Motiontic/pqs/packages/go/rotate"
+	pql "github.com/Motiontic/pql/packages/go"
+	"github.com/Motiontic/pql/packages/go/keyset"
+	"github.com/Motiontic/pql/packages/go/rotate"
 )
 
 func newKS(t *testing.T) *keyset.Keyset {
@@ -144,18 +144,18 @@ func TestAttacks(t *testing.T) {
 		"final chunk as non-last": join(head, [][]byte{cs[3]}),
 	}
 	for name, bad := range cases {
-		if _, err := openBytes(ks, bad); err != pqs.ErrOpen {
+		if _, err := openBytes(ks, bad); err != pql.ErrOpen {
 			t.Errorf("%s: got %v", name, err)
 		}
 	}
 	// Exact multiple: dropping the empty final chunk must fail too.
 	pt2 := make([]byte, 2*ChunkSize)
 	s2 := sealBytes(t, ks, pt2)
-	if _, err := openBytes(ks, s2[:len(s2)-TagLen]); err != pqs.ErrOpen {
+	if _, err := openBytes(ks, s2[:len(s2)-TagLen]); err != pql.ErrOpen {
 		t.Error("dropped empty final chunk")
 	}
 	// A public keyset cannot open.
-	if _, err := openBytes(keyset.Public(ks), s); err != pqs.ErrOpen {
+	if _, err := openBytes(keyset.Public(ks), s); err != pql.ErrOpen {
 		t.Error("public keyset opened")
 	}
 }

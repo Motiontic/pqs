@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import util from 'node:util';
-import { PQSError } from '../errors.ts';
+import { PQLError } from '../errors.ts';
 import * as keyset from './index.ts';
 
 const PURPOSES = ['seal', 'sign', 'token'] as const;
@@ -22,10 +22,10 @@ test('create: one primary key per purpose with correct sizes and kid', () => {
 });
 
 test('create: rejects bad purpose, legacy/unknown suites, and HIGH/CNSA token keysets', () => {
-  assert.throws(() => keyset.create('encrypt' as never), PQSError);
-  assert.throws(() => keyset.create('token', { suite: 'PQS-HIGH' }), /PQS-DEFAULT only/);
-  assert.throws(() => keyset.create('token', { suite: 'PQS-CNSA' }), /PQS-DEFAULT only/);
-  assert.throws(() => keyset.create('seal', { suite: 'PQS-LEGACY' as never }), /LEGACY/);
+  assert.throws(() => keyset.create('encrypt' as never), PQLError);
+  assert.throws(() => keyset.create('token', { suite: 'PQL-HIGH' }), /PQL-DEFAULT only/);
+  assert.throws(() => keyset.create('token', { suite: 'PQL-CNSA' }), /PQL-DEFAULT only/);
+  assert.throws(() => keyset.create('seal', { suite: 'PQL-LEGACY' as never }), /LEGACY/);
   assert.throws(() => keyset.create('seal', { suite: 'X' as never }), /unknown suite/);
 });
 
@@ -48,7 +48,7 @@ test('add / promote / retire lifecycle; keysets are immutable', () => {
   assert.equal(k3.keys.find((k) => k.kid === a.kid)?.status, 'retired');
   assert.throws(() => keyset.retire(k3, b.kid), /primary key cannot be retired/);
   assert.throws(() => keyset.retire(k3, '0000000000000000'), /no key/);
-  assert.throws(() => keyset.promote(k3, 'nothex'), PQSError);
+  assert.throws(() => keyset.promote(k3, 'nothex'), PQLError);
   // promote by bytes kid, and a retired key can come back
   const k4 = keyset.promote(k3, Buffer.from(a.kid, 'hex'));
   assert.equal(k4.primary.kid, a.kid);
@@ -94,13 +94,13 @@ test('load rejects malformed keyset files', () => {
     ['array', () => []],
     ['unknown top field', (f) => ({ ...f, extra: 1 })],
     ['missing version', (f) => ({ purpose: f.purpose, keys: f.keys })],
-    ['version 1', (f) => ({ ...f, pqs_keyset: 1 })],
-    ['version "0"', (f) => ({ ...f, pqs_keyset: '0' })],
+    ['version 1', (f) => ({ ...f, pql_keyset: 1 })],
+    ['version "0"', (f) => ({ ...f, pql_keyset: '0' })],
     ['bad purpose', (f) => ({ ...f, purpose: 'encrypt' })],
     ['no keys', (f) => ({ ...f, keys: [] })],
     ['unknown key field', (f) => ({ ...f, keys: [{ ...f.keys[0], label: 'x' }, f.keys[1]] })],
-    ['legacy suite', (f) => ({ ...f, keys: [{ ...f.keys[0], suite: 'PQS-LEGACY' }, f.keys[1]] })],
-    ['DEFAULT key labelled PQS-HIGH', (f) => ({ ...f, keys: [{ ...f.keys[0], suite: 'PQS-HIGH' }, f.keys[1]] })],
+    ['legacy suite', (f) => ({ ...f, keys: [{ ...f.keys[0], suite: 'PQL-LEGACY' }, f.keys[1]] })],
+    ['DEFAULT key labelled PQL-HIGH', (f) => ({ ...f, keys: [{ ...f.keys[0], suite: 'PQL-HIGH' }, f.keys[1]] })],
     ['bad status', (f) => ({ ...f, keys: [{ ...f.keys[0], status: 'destroyed' }, f.keys[1]] })],
     ['zero primaries', (f) => ({ ...f, keys: [{ ...f.keys[0], status: 'active' }, f.keys[1]] })],
     ['two primaries', (f) => ({ ...f, keys: [f.keys[0], { ...f.keys[1], status: 'primary' }] })],
@@ -118,7 +118,7 @@ test('load rejects malformed keyset files', () => {
   for (const [name, mut] of bad) {
     const v = mut(file());
     const input = typeof v === 'string' ? v : JSON.stringify(v);
-    assert.throws(() => keyset.load(input), PQSError, name);
+    assert.throws(() => keyset.load(input), PQLError, name);
   }
 });
 
@@ -132,7 +132,7 @@ test('fromSecrets derives public keys and kids; keyset objects cannot be forged'
   const f = file('sign');
   const ks = keyset.fromSecrets('sign', f.keys.map((k: { secret: string }) => ({ secret: Buffer.from(k.secret, 'base64url') })));
   assert.deepEqual(ks.keys.map((k) => k.kid), f.keys.map((k: { kid: string }) => k.kid));
-  assert.throws(() => new keyset.Keyset('seal', [], Symbol('x')), PQSError);
+  assert.throws(() => new keyset.Keyset('seal', [], Symbol('x')), PQLError);
   assert.equal(keyset.isKeyset({ purpose: 'seal', keys: [] }), false);
-  assert.throws(() => keyset.add({ purpose: 'seal', keys: [] } as never), PQSError);
+  assert.throws(() => keyset.add({ purpose: 'seal', keys: [] } as never), PQLError);
 });

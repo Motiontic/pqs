@@ -1,10 +1,10 @@
-// pqs.keyset: create, load, add, promote, retire, serialize (spec/keyset.md).
+// pql.keyset: create, load, add, promote, retire, serialize (spec/keyset.md).
 //
 // A Keyset is immutable: add/promote/retire return a new Keyset. Secret seeds are never stored on
 // an enumerable property, so they do not show up in console.log, JSON.stringify or util.inspect;
 // only toJSON(ks, { secret: true }) writes them out.
 import crypto from 'node:crypto';
-import { PQSError } from '../errors.ts';
+import { PQLError } from '../errors.ts';
 import { b64u, fromB64uOrNull, sha256, u16, u8 } from '../internal/bytes.ts';
 import { compositeFromSeed, compositePublic, mldsa65FromSeed, mldsa65Public, publicBytes } from '../internal/composite.ts';
 import { xwingFromSeed } from '../internal/xwing.ts';
@@ -42,7 +42,7 @@ export interface KeyJSON {
 }
 
 export interface KeysetJSON {
-  pqs_keyset: number;
+  pql_keyset: number;
   purpose: Purpose;
   keys: KeyJSON[];
 }
@@ -59,7 +59,7 @@ export class Keyset {
 
   /** @internal Use create() or load(). */
   constructor(purpose: Purpose, keys: readonly Key[], token: symbol) {
-    if (token !== CONSTRUCT) throw new PQSError('pqs: use keyset.create() or keyset.load()');
+    if (token !== CONSTRUCT) throw new PQLError('pql: use keyset.create() or keyset.load()');
     this.purpose = purpose;
     this.keys = Object.freeze([...keys]);
     Object.freeze(this);
@@ -80,14 +80,14 @@ export class Keyset {
   }
 }
 
-const CONSTRUCT = Symbol('pqs.keyset.construct');
+const CONSTRUCT = Symbol('pql.keyset.construct');
 
 // ---------------------------------------------------------------------------------------------
 // Key ids and derivation
 
-/** kid = SHA-256("PQS1 kid" || u16(suite) || u8(purpose) || public)[0:8] (spec/keyset.md §2). */
-export function computeKid(purpose: Purpose, publicKey: Uint8Array, suite: number = SUITE_IDS['PQS-DEFAULT']): Buffer {
-  return sha256(Buffer.concat([Buffer.from('PQS1 kid', 'ascii'), u16(suite), u8(PURPOSE_CODE[purpose]), publicKey])).subarray(0, KID_LEN);
+/** kid = SHA-256("PQL1 kid" || u16(suite) || u8(purpose) || public)[0:8] (spec/keyset.md §2). */
+export function computeKid(purpose: Purpose, publicKey: Uint8Array, suite: number = SUITE_IDS['PQL-DEFAULT']): Buffer {
+  return sha256(Buffer.concat([Buffer.from('PQL1 kid', 'ascii'), u16(suite), u8(PURPOSE_CODE[purpose]), publicKey])).subarray(0, KID_LEN);
 }
 
 const secretLen = (purpose: Purpose, suite: SuiteName): number | undefined => SIZES[suite].secret[purpose];
@@ -95,13 +95,13 @@ const publicLen = (purpose: Purpose, suite: SuiteName): number | undefined => SI
 
 function derive(purpose: Purpose, secret: Buffer, suite: SuiteName = SUITE_NAME_DEFAULT): { publicKey: Buffer; priv: PrivKey } {
   const want = secretLen(purpose, suite);
-  if (want === undefined) throw new PQSError(`pqs: ${suite} has no ${purpose} keys`);
-  if (secret.length !== want) throw new PQSError(`pqs: ${suite} ${purpose} secret must be ${want} bytes`);
-  if (suite === 'PQS-HIGH') {
+  if (want === undefined) throw new PQLError(`pql: ${suite} has no ${purpose} keys`);
+  if (secret.length !== want) throw new PQLError(`pql: ${suite} ${purpose} secret must be ${want} bytes`);
+  if (suite === 'PQL-HIGH') {
     const priv = purpose === 'seal' ? highKemFromSecret(secret) : composite87FromSecret(secret);
     return { publicKey: priv.publicKey, priv };
   }
-  if (suite === 'PQS-CNSA') {
+  if (suite === 'PQL-CNSA') {
     if (purpose === 'seal') {
       const priv = cnsaKemFromSecret(secret);
       return { publicKey: priv.publicKey, priv };
@@ -154,7 +154,7 @@ const nowRfc3339 = (): string => new Date().toISOString().replace(/\.\d{3}Z$/, '
 /** Fresh secret for (purpose, suite). P-384 scalars come from the engine's key generation. */
 function freshSecret(purpose: Purpose, suite: SuiteName): Buffer {
   const len = secretLen(purpose, suite) as number;
-  if (suite !== 'PQS-HIGH') return crypto.randomBytes(len);
+  if (suite !== 'PQL-HIGH') return crypto.randomBytes(len);
   const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' }).privateKey;
   const scalar = ec.export({ format: 'raw-private' } as never) as Buffer;
   return Buffer.concat([crypto.randomBytes(len - scalar.length), scalar]);
@@ -175,7 +175,7 @@ export interface CreateOptions {
 
 /** New private keyset with one freshly generated primary key. */
 export function create(purpose: Purpose, opts: CreateOptions = {}): Keyset {
-  if (!isPurpose(purpose)) throw new PQSError('pqs: keyset purpose must be seal, sign or token');
+  if (!isPurpose(purpose)) throw new PQLError('pql: keyset purpose must be seal, sign or token');
   const suite = opts.suite ?? SUITE_NAME_DEFAULT;
   checkSuite(purpose, suite);
   return new Keyset(purpose, [newKey(purpose, 'primary', suite)], CONSTRUCT);
@@ -187,7 +187,7 @@ export function add(ks: Keyset, opts: CreateOptions = {}): Keyset {
   const suite = opts.suite ?? SUITE_NAME_DEFAULT;
   checkSuite(ks.purpose, suite);
   const k = newKey(ks.purpose, 'active', suite);
-  if (ks.keys.some((x) => x.kid === k.kid)) throw new PQSError('pqs: duplicate kid');
+  if (ks.keys.some((x) => x.kid === k.kid)) throw new PQLError('pql: duplicate kid');
   return new Keyset(ks.purpose, [...ks.keys, k], CONSTRUCT);
 }
 
@@ -196,7 +196,7 @@ export function promote(ks: Keyset, kid: string | Uint8Array): Keyset {
   assertKeyset(ks);
   const id = kidHex(kid);
   const target = ks.keys.find((k) => k.kid === id);
-  if (!target) throw new PQSError('pqs: no key with that kid');
+  if (!target) throw new PQLError('pql: no key with that kid');
   return new Keyset(
     ks.purpose,
     ks.keys.map((k) => (k.kid === id ? withStatus(ks.purpose, k, 'primary') : k.status === 'primary' ? withStatus(ks.purpose, k, 'active') : k)),
@@ -209,8 +209,8 @@ export function retire(ks: Keyset, kid: string | Uint8Array): Keyset {
   assertKeyset(ks);
   const id = kidHex(kid);
   const target = ks.keys.find((k) => k.kid === id);
-  if (!target) throw new PQSError('pqs: no key with that kid');
-  if (target.status === 'primary') throw new PQSError('pqs: the primary key cannot be retired; promote another key first');
+  if (!target) throw new PQLError('pql: no key with that kid');
+  if (target.status === 'primary') throw new PQLError('pql: the primary key cannot be retired; promote another key first');
   return new Keyset(ks.purpose, ks.keys.map((k) => (k.kid === id ? withStatus(ks.purpose, k, 'retired') : k)), CONSTRUCT);
 }
 
@@ -233,7 +233,7 @@ export function toPublic(ks: Keyset): Keyset {
 export function toJSON(ks: Keyset, opts: { secret?: boolean } = {}): KeysetJSON {
   assertKeyset(ks);
   return {
-    pqs_keyset: FORMAT_VERSION,
+    pql_keyset: FORMAT_VERSION,
     purpose: ks.purpose,
     keys: ks.keys.map((k) => {
       const o: KeyJSON = { kid: k.kid, suite: k.suite, status: k.status, created: k.created, public: b64u(k.publicKey) };
@@ -249,7 +249,7 @@ export function serialize(ks: Keyset, opts: { secret?: boolean } = {}): string {
   return JSON.stringify(toJSON(ks, opts), null, 2) + '\n';
 }
 
-const TOP_FIELDS = new Set(['pqs_keyset', 'purpose', 'keys']);
+const TOP_FIELDS = new Set(['pql_keyset', 'purpose', 'keys']);
 const KEY_FIELDS = new Set(['kid', 'suite', 'status', 'created', 'public', 'secret']);
 const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
 const KID_RE = /^[0-9a-f]{16}$/;
@@ -266,42 +266,42 @@ export function load(input: string | Uint8Array | object): Keyset {
     try {
       obj = JSON.parse(typeof input === 'string' ? input : Buffer.from(input).toString('utf8'));
     } catch {
-      throw new PQSError('pqs: keyset is not valid JSON');
+      throw new PQLError('pql: keyset is not valid JSON');
     }
   }
-  if (!isPlainObject(obj)) throw new PQSError('pqs: keyset must be a JSON object');
-  for (const f of Object.keys(obj)) if (!TOP_FIELDS.has(f)) throw new PQSError(`pqs: unknown keyset field ${JSON.stringify(f)}`);
-  if (obj.pqs_keyset !== FORMAT_VERSION) throw new PQSError('pqs: unsupported keyset format version');
+  if (!isPlainObject(obj)) throw new PQLError('pql: keyset must be a JSON object');
+  for (const f of Object.keys(obj)) if (!TOP_FIELDS.has(f)) throw new PQLError(`pql: unknown keyset field ${JSON.stringify(f)}`);
+  if (obj.pql_keyset !== FORMAT_VERSION) throw new PQLError('pql: unsupported keyset format version');
   const purpose = obj.purpose;
-  if (!isPurpose(purpose)) throw new PQSError('pqs: keyset purpose must be seal, sign or token');
-  if (!Array.isArray(obj.keys) || obj.keys.length === 0) throw new PQSError('pqs: keyset must hold at least one key');
+  if (!isPurpose(purpose)) throw new PQLError('pql: keyset purpose must be seal, sign or token');
+  if (!Array.isArray(obj.keys) || obj.keys.length === 0) throw new PQLError('pql: keyset must hold at least one key');
 
   const keys: Key[] = [];
   const seen = new Set<string>();
   for (const raw of obj.keys as unknown[]) {
-    if (!isPlainObject(raw)) throw new PQSError('pqs: keyset key must be an object');
-    for (const f of Object.keys(raw)) if (!KEY_FIELDS.has(f)) throw new PQSError(`pqs: unknown key field ${JSON.stringify(f)}`);
+    if (!isPlainObject(raw)) throw new PQLError('pql: keyset key must be an object');
+    for (const f of Object.keys(raw)) if (!KEY_FIELDS.has(f)) throw new PQLError(`pql: unknown key field ${JSON.stringify(f)}`);
     const suite = raw.suite;
     checkSuite(purpose, suite);
     const status = raw.status;
-    if (status !== 'primary' && status !== 'active' && status !== 'retired') throw new PQSError('pqs: bad key status');
+    if (status !== 'primary' && status !== 'active' && status !== 'retired') throw new PQLError('pql: bad key status');
     if (typeof raw.created !== 'string' || !RFC3339_RE.test(raw.created) || Number.isNaN(Date.parse(raw.created))) {
-      throw new PQSError('pqs: bad key created timestamp');
+      throw new PQLError('pql: bad key created timestamp');
     }
     const publicKey = fromB64uOrNull(raw.public);
-    if (publicKey === null || publicKey.length !== publicLen(purpose, suite)) throw new PQSError('pqs: bad public key');
+    if (publicKey === null || publicKey.length !== publicLen(purpose, suite)) throw new PQLError('pql: bad public key');
     let secret: Buffer | undefined;
     let priv: PrivKey | undefined;
     if (raw.secret !== undefined) {
       const s = fromB64uOrNull(raw.secret);
-      if (s === null || s.length !== secretLen(purpose, suite)) throw new PQSError('pqs: bad secret');
+      if (s === null || s.length !== secretLen(purpose, suite)) throw new PQLError('pql: bad secret');
       let d: { publicKey: Buffer; priv: PrivKey };
       try {
         d = derive(purpose, s, suite);
       } catch {
-        throw new PQSError('pqs: bad secret');
+        throw new PQLError('pql: bad secret');
       }
-      if (!d.publicKey.equals(publicKey)) throw new PQSError('pqs: public key does not match secret');
+      if (!d.publicKey.equals(publicKey)) throw new PQLError('pql: public key does not match secret');
       secret = s;
       priv = d.priv;
     } else {
@@ -309,18 +309,18 @@ export function load(input: string | Uint8Array | object): Keyset {
       try {
         publicEngineKey(purpose, suite, publicKey);
       } catch {
-        throw new PQSError('pqs: bad public key');
+        throw new PQLError('pql: bad public key');
       }
     }
-    if (typeof raw.kid !== 'string' || !KID_RE.test(raw.kid)) throw new PQSError('pqs: bad kid');
+    if (typeof raw.kid !== 'string' || !KID_RE.test(raw.kid)) throw new PQLError('pql: bad kid');
     const key = makeKey(purpose, { suite, status, created: raw.created, publicKey, secret }, priv);
-    if (key.kid !== raw.kid) throw new PQSError('pqs: kid does not match public key');
-    if (seen.has(key.kid)) throw new PQSError('pqs: duplicate kid');
+    if (key.kid !== raw.kid) throw new PQLError('pql: kid does not match public key');
+    if (seen.has(key.kid)) throw new PQLError('pql: duplicate kid');
     seen.add(key.kid);
     keys.push(key);
   }
   const primaries = keys.filter((k) => k.status === 'primary').length;
-  if (primaries !== 1) throw new PQSError('pqs: keyset must have exactly one primary key');
+  if (primaries !== 1) throw new PQLError('pql: keyset must have exactly one primary key');
   return new Keyset(purpose, keys, CONSTRUCT);
 }
 
@@ -333,9 +333,9 @@ export function fromSecrets(
   purpose: Purpose,
   entries: ReadonlyArray<{ secret: Uint8Array; status?: Status; created?: string; suite?: SuiteName }>,
 ): Keyset {
-  if (!isPurpose(purpose)) throw new PQSError('pqs: keyset purpose must be seal, sign or token');
+  if (!isPurpose(purpose)) throw new PQLError('pql: keyset purpose must be seal, sign or token');
   return load({
-    pqs_keyset: FORMAT_VERSION,
+    pql_keyset: FORMAT_VERSION,
     purpose,
     keys: entries.map((e, i) => {
       const secret = Buffer.from(e.secret);
@@ -362,13 +362,13 @@ export function isKeyset(x: unknown): x is Keyset {
 }
 
 function assertKeyset(ks: unknown): asserts ks is Keyset {
-  if (!isKeyset(ks)) throw new PQSError('pqs: expected a Keyset from keyset.create() or keyset.load()');
+  if (!isKeyset(ks)) throw new PQLError('pql: expected a Keyset from keyset.create() or keyset.load()');
 }
 
 /** Throws unless `ks` is a Keyset of exactly `purpose` (domain separation, spec/keyset.md §1). */
 export function requirePurpose(ks: unknown, purpose: Purpose): Keyset {
   assertKeyset(ks);
-  if (ks.purpose !== purpose) throw new PQSError(`pqs: a ${ks.purpose} keyset cannot be used for ${purpose}`);
+  if (ks.purpose !== purpose) throw new PQLError(`pql: a ${ks.purpose} keyset cannot be used for ${purpose}`);
   return ks;
 }
 
@@ -390,15 +390,15 @@ export function privateEngineKey(purpose: Purpose, key: Key): PrivKey | undefine
 }
 
 function publicEngineKey(purpose: Purpose, suite: SuiteName, publicKey: Buffer): PubKey | undefined {
-  if (publicKey.length !== publicLen(purpose, suite)) throw new PQSError('pqs: bad public key');
-  if (suite === 'PQS-HIGH') {
+  if (publicKey.length !== publicLen(purpose, suite)) throw new PQLError('pql: bad public key');
+  if (suite === 'PQL-HIGH') {
     if (purpose === 'sign') return composite87Public(publicKey);
     // seal: ML-KEM-1024 key || P-384 point; both are imported so bad bytes fail at load time
     crypto.createPublicKey({ key: publicKey.subarray(0, publicKey.length - 97), format: 'raw-public', asymmetricKeyType: 'ml-kem-1024' } as never);
     p384Public(publicKey.subarray(publicKey.length - 97));
     return undefined;
   }
-  if (suite === 'PQS-CNSA') {
+  if (suite === 'PQL-CNSA') {
     if (purpose === 'sign') return mldsa87Public(publicKey);
     crypto.createPublicKey({ key: publicKey, format: 'raw-public', asymmetricKeyType: 'ml-kem-1024' } as never);
     return undefined;
@@ -419,20 +419,20 @@ export function verifyEngineKey(purpose: 'sign' | 'token', key: Key): PubKey {
 
 function kidHex(kid: string | Uint8Array): string {
   if (typeof kid === 'string') {
-    if (!KID_RE.test(kid)) throw new PQSError('pqs: kid must be 16 lowercase hex characters');
+    if (!KID_RE.test(kid)) throw new PQLError('pql: kid must be 16 lowercase hex characters');
     return kid;
   }
   if (kid instanceof Uint8Array && kid.length === KID_LEN) return Buffer.from(kid).toString('hex');
-  throw new PQSError('pqs: kid must be 8 bytes');
+  throw new PQLError('pql: kid must be 8 bytes');
 }
 
 function checkSuite(purpose: Purpose, suite: unknown): asserts suite is SuiteName {
   if (isSuiteName(suite)) {
-    if (purpose === 'token' && suite !== SUITE_NAME_DEFAULT) throw new PQSError(`pqs: token keysets are PQS-DEFAULT only (${suite} has no token keys)`);
+    if (purpose === 'token' && suite !== SUITE_NAME_DEFAULT) throw new PQLError(`pql: token keysets are PQL-DEFAULT only (${suite} has no token keys)`);
     return;
   }
-  if (suite === 'PQS-LEGACY') throw new PQSError('pqs: PQS-LEGACY keys never appear in seal/sign/token keysets');
-  throw new PQSError('pqs: unknown suite');
+  if (suite === 'PQL-LEGACY') throw new PQLError('pql: PQL-LEGACY keys never appear in seal/sign/token keysets');
+  throw new PQLError('pql: unknown suite');
 }
 
 function isPlainObject(x: unknown): x is Record<string, unknown> {

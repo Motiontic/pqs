@@ -1,8 +1,8 @@
-// uc1-login: the Node login service. Issues PQ login tokens with pqs.tokens (ML-DSA-65 JWS):
+// uc1-login: the Node login service. Issues PQ login tokens with pql.tokens (ML-DSA-65 JWS):
 //   - bearer mode: the token in the response body (~4.6 KB, for API clients)
-//   - reference mode: a ~48-byte "pqsr.<id>" cookie; the signed token stays in this service's store
+//   - reference mode: a ~48-byte "pqlr.<id>" cookie; the signed token stays in this service's store
 // It also plays the pre-migration identity provider (ES256, plain node:crypto, clearly separate
-// from PQS) so uc1 can show the API accepting old tokens read-only during the migration window.
+// from PQL) so uc1 can show the API accepting old tokens read-only during the migration window.
 //
 // Every key is generated at startup and lives only in memory. The demo user is test-only.
 //
@@ -20,12 +20,12 @@ import path from 'node:path';
 import { keyset, tokens } from '../../packages/ts/index.ts';
 
 const SERVICE = 'uc1-login';
-export const ISS = 'pqs-uc1-login';
-export const AUD = 'pqs-uc1-api';
-export const LEGACY_ISS = 'pqs-uc1-legacy-idp';
-export const COOKIE = 'pqs_session';
+export const ISS = 'pql-uc1-login';
+export const AUD = 'pql-uc1-api';
+export const LEGACY_ISS = 'pql-uc1-legacy-idp';
+export const COOKIE = 'pql_session';
 const DEMO_USER = 'alice';
-const DEMO_PASSWORD = process.env.PQS_UC1_DEMO_PASSWORD || 'uc1-demo-password'; // test-only demo account
+const DEMO_PASSWORD = process.env.PQL_UC1_DEMO_PASSWORD || 'uc1-demo-password'; // test-only demo account
 const MAX_BODY = 4096;
 
 const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
@@ -75,7 +75,7 @@ export function createLoginService() {
   const tokenKeys = keyset.create('token');
   const publicKeys = keyset.toJSON(keyset.toPublic(tokenKeys));
   const store = new tokens.MemoryStore();
-  // The pre-migration IdP. Not PQS: it exists only to produce tokens a real old system would have.
+  // The pre-migration IdP. Not PQL: it exists only to produce tokens a real old system would have.
   const legacyIdp = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const legacyKid = 'legacy-es256-' + crypto.randomBytes(4).toString('hex');
   const legacyJwks = { keys: [{ ...legacyIdp.publicKey.export({ format: 'jwk' }), kid: legacyKid, alg: 'ES256', use: 'sig' }] };

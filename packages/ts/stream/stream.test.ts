@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { PQSOpenError } from '../errors.ts';
+import { PQLOpenError } from '../errors.ts';
 import * as keyset from '../keyset/index.ts';
 import * as rotate from '../rotate/index.ts';
 import * as stream from './index.ts';
@@ -74,10 +74,10 @@ test('truncation, reorder, swap, duplicate and tampering fail', async () => {
     'flip header': flip(s, 8),
     'final first': Buffer.concat([head, cs[3]]),
   };
-  for (const [name, bad] of Object.entries(cases)) await assert.rejects(open(bad), PQSOpenError, name);
+  for (const [name, bad] of Object.entries(cases)) await assert.rejects(open(bad), PQLOpenError, name);
   const s2 = await seal(Buffer.alloc(2 * C));
-  await assert.rejects(open(s2.subarray(0, s2.length - 16)), PQSOpenError);
-  await assert.rejects(open(s, keyset.toPublic(ks)), PQSOpenError);
+  await assert.rejects(open(s2.subarray(0, s2.length - 16)), PQLOpenError);
+  await assert.rejects(open(s, keyset.toPublic(ks)), PQLOpenError);
 });
 
 test('rotation re-wraps only the header', async () => {

@@ -1,19 +1,19 @@
-# uc4: Release signing: detached .pqssig checked by a Node installer
+# uc4: Release signing: detached .pqlsig checked by a Node installer
 
 Owner: L07-sign-release-webhooks. Status: active.
 
 Services: `uc4-installer` (node, port 8401)
 
 How it works:
-- The release pipeline is the pqs CLI (`cli/`, built here as `bin/pqs` by `cmd/pqs`). At start the
+- The release pipeline is the pql CLI (`cli/`, built here as `bin/pql` by `cmd/pql`). At start the
   installer service runs, inside the sandbox:
-  `pqs keys new --purpose sign --out release.key --public-out release.pub.json`, builds
-  `app-1.0.0.tar.gz`, and `pqs sign --release -k release.key app-1.0.0.tar.gz`, which writes the
-  detached `app-1.0.0.tar.gz.pqssig`. A second keyset (an attacker's own valid key) signs the same
+  `pql keys new --purpose sign --out release.key --public-out release.pub.json`, builds
+  `app-1.0.0.tar.gz`, and `pql sign --release -k release.key app-1.0.0.tar.gz`, which writes the
+  detached `app-1.0.0.tar.gz.pqlsig`. A second keyset (an attacker's own valid key) signs the same
   file. Private keysets stay in a 0700 temp folder and are never served.
-- A `.pqssig` is the text form of a PQSG signature (spec/envelope.md section 5, composite ML-DSA-65 +
-  Ed25519) over the file's exact bytes: `pqsg.<base64url>` and a newline. Any PQS SDK verifies it
-  with `sign.verify`; the CLI with `pqs verify --release -k PUBLIC FILE`.
+- A `.pqlsig` is the text form of a PQLG signature (spec/envelope.md section 5, composite ML-DSA-65 +
+  Ed25519) over the file's exact bytes: `pqlg.<base64url>` and a newline. Any PQL SDK verifies it
+  with `sign.verify`; the CLI with `pql verify --release -k PUBLIC FILE`.
 - The installer pins only the public keyset and verifies every `POST /install` with the Node SDK
   (`packages/ts` `sign.verify`) before writing the artifact.
 

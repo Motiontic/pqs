@@ -5,8 +5,8 @@ headless or in `/gloop-build`. Keep it short. When the same finding keeps coming
 here (or a lint rule) rather than paying for another review cycle.
 
 ## What failure looks like here
-- PQS must never implement crypto math. Only `node:crypto`, pyca `cryptography` >= 47 and the Go stdlib (`crypto/mlkem`, `crypto/mldsa`) may do primitives. Composition (X-Wing combiner, composite ML-DSA-65+Ed25519, HKDF, AEAD) must match `spec/` byte for byte.
-- Envelope bytes are a wire format: any change to `spec/` or to code that builds or parses `PQS1` envelopes, the X-Wing combiner or composite signatures is a breaking change and needs a human.
+- PQL must never implement crypto math. Only `node:crypto`, pyca `cryptography` >= 47 and the Go stdlib (`crypto/mlkem`, `crypto/mldsa`) may do primitives. Composition (X-Wing combiner, composite ML-DSA-65+Ed25519, HKDF, AEAD) must match `spec/` byte for byte.
+- Envelope bytes are a wire format: any change to `spec/` or to code that builds or parses `PQL1` envelopes, the X-Wing combiner or composite signatures is a breaking change and needs a human.
 - Open/verify must fail closed: wrong suite, truncation, bit flips and bad commitments are errors, never partial plaintext.
 - No keys, tokens, seeds or real data committed. Test keys are generated in the sandbox; deterministic vectors use the test-only hook only.
 - A loop edits only the folders its SPEC lists under "Owns".

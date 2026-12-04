@@ -1,9 +1,9 @@
-module github.com/Motiontic/pqs/usecases/uc2-db-fields
+module github.com/Motiontic/pql/usecases/uc2-db-fields
 
 go 1.27
 
 require (
-	github.com/Motiontic/pqs/packages/go v0.0.0
+	github.com/Motiontic/pql/packages/go v0.0.0
 	github.com/fergusstrange/embedded-postgres v1.34.0
 	github.com/jackc/pgx/v5 v5.13.0
 )
@@ -18,4 +18,4 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 )
 
-replace github.com/Motiontic/pqs/packages/go => ../../packages/go
+replace github.com/Motiontic/pql/packages/go => ../../packages/go

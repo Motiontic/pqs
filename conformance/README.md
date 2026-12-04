@@ -14,8 +14,8 @@
 
 Every SDK seals and signs; every SDK opens and verifies what the others produced:
 3 producers × 3 consumers = **9 seal/open pairs + 9 sign/verify pairs = 18** per suite, run once for
-each of PQS-DEFAULT, PQS-HIGH and PQS-CNSA (v0.1): **54 pairs**. The produce job carries
-`"suite"`; tamper cases that target a classical half are skipped for PQS-CNSA, which has none.
+each of PQL-DEFAULT, PQL-HIGH and PQL-CNSA (v0.1): **54 pairs**. The produce job carries
+`"suite"`; tamper cases that target a classical half are skipped for PQL-CNSA, which has none.
 
     node conformance/matrix.mjs [--report FILE] [--keep]
 
@@ -32,7 +32,7 @@ keyset files, opens with the private seal keyset and verifies with the public si
 A pair passes only if all of these hold:
 
 - every envelope and signature P wrote has the length, magic, version, suite and kid that
-  `spec/envelope.md` requires, and its text form is `pqs1.`/`pqsg.` + unpadded base64url;
+  `spec/envelope.md` requires, and its text form is `pql1.`/`pqlg.` + unpadded base64url;
 - every valid envelope opens, binary and text, to exactly the original plaintext;
 - every valid signature verifies, binary and text;
 - every tampered envelope fails to open: a bit flip in magic, version, suite, kid, ML-KEM ciphertext,
@@ -66,6 +66,6 @@ the directory for debugging; it then contains private test keysets, so delete it
 ## Strict mode
 
 `run.sh` is strict by default: a missing vector runner or toolchain fails the step, because `make ci`
-installs every toolchain first. For a partial local run, `PQS_CONFORMANCE_STRICT=0` turns those into
-warnings. A failing runner or matrix pair always fails. `PQS_CONFORMANCE_REPORT=FILE` also writes
+installs every toolchain first. For a partial local run, `PQL_CONFORMANCE_STRICT=0` turns those into
+warnings. A failing runner or matrix pair always fails. `PQL_CONFORMANCE_REPORT=FILE` also writes
 the matrix result as JSON.

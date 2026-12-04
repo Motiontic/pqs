@@ -1,4 +1,4 @@
-# PQS tokens v0
+# PQL tokens v0
 
 Normative. Login/session tokens are JWS compact serialization (RFC 7515) signed with ML-DSA-65
 (RFC 9964, JOSE `alg` `ML-DSA-65`). The keyset purpose is `token` ([keyset.md](keyset.md)).
@@ -35,7 +35,7 @@ all of these hold:
 
 ## 3. Reference mode (cookies)
 
-    cookie value = "pqsr." || b64u(id)            # id = 32 random bytes from the engine CSPRNG
+    cookie value = "pqlr." || b64u(id)            # id = 32 random bytes from the engine CSPRNG
     server store : key = SHA-256(id), value = the full signed token, TTL = exp - now
 
 The server stores the signed token, not the id, so a leaked store does not yield usable cookie values.

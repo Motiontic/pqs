@@ -1,6 +1,6 @@
-// pqs.sign: detached PQSG signatures with PQS-DEFAULT composite ML-DSA-65 + Ed25519
+// pql.sign: detached PQLG signatures with PQL-DEFAULT composite ML-DSA-65 + Ed25519
 // (spec/envelope.md §5, spec/suites.md §3).
-import { PQSError, PQSVerifyError } from '../errors.ts';
+import { PQLError, PQLVerifyError } from '../errors.ts';
 import { asBytes, b64u, fromB64uOrNull, u16 } from '../internal/bytes.ts';
 import type crypto from 'node:crypto';
 import { compositeSign, compositeVerify } from '../internal/composite.ts';
@@ -11,22 +11,22 @@ import { KID_LEN, MAGIC_SIG, SIG_HEADER_LEN, SIG_TEXT_PREFIX, SUITE_BY_ID, SUITE
 import { findKey, privateEngineKey, requirePurpose, verifyEngineKey } from '../keyset/index.ts';
 import type { Keyset } from '../keyset/index.ts';
 
-/** Sign `message` with the keyset's primary key. Returns the PQSG signature (3388 bytes for PQS-DEFAULT). */
+/** Sign `message` with the keyset's primary key. Returns the PQLG signature (3388 bytes for PQL-DEFAULT). */
 export function sign(keyset: Keyset, message: Uint8Array): Buffer {
   const ks = requirePurpose(keyset, 'sign');
   const msg = asBytes(message, 'message');
   const key = ks.primary;
   const sk = privateEngineKey('sign', key);
-  if (!sk) throw new PQSError('pqs: the primary sign key has no secret (public keyset)');
+  if (!sk) throw new PQLError('pql: the primary sign key has no secret (public keyset)');
   const header = Buffer.concat([MAGIC_SIG, Buffer.from([VERSION]), u16(SUITE_IDS[key.suite]), Buffer.from(key.kid, 'hex')]);
-  if (key.suite === 'PQS-HIGH') return Buffer.concat([header, composite87Sign(sk as Composite87Private, msg, header)]);
-  if (key.suite === 'PQS-CNSA') return Buffer.concat([header, mldsa87Sign(sk as crypto.KeyObject, msg, header)]);
+  if (key.suite === 'PQL-HIGH') return Buffer.concat([header, composite87Sign(sk as Composite87Private, msg, header)]);
+  if (key.suite === 'PQL-CNSA') return Buffer.concat([header, mldsa87Sign(sk as crypto.KeyObject, msg, header)]);
   return Buffer.concat([header, compositeSign(sk as CompositePrivate, msg, header)]);
 }
 
 /**
- * Verify a PQSG signature (bytes or `pqsg.` text) over `message`. Returns true, or throws the
- * single PQSVerifyError for any failure: wrong keyset purpose, wrong length, magic, version or
+ * Verify a PQLG signature (bytes or `pqlg.` text) over `message`. Returns true, or throws the
+ * single PQLVerifyError for any failure: wrong keyset purpose, wrong length, magic, version or
  * suite, unknown kid, or either component signature failing. Both halves are always checked.
  */
 export function verify(keyset: Keyset, message: Uint8Array, signature: Uint8Array | string): true {
@@ -36,7 +36,7 @@ export function verify(keyset: Keyset, message: Uint8Array, signature: Uint8Arra
   } catch {
     ok = false;
   }
-  if (!ok) throw new PQSVerifyError('pqs: verify failed');
+  if (!ok) throw new PQLVerifyError('pql: verify failed');
   return true;
 }
 
@@ -53,20 +53,20 @@ function verifyInner(keyset: Keyset, message: Uint8Array, signature: Uint8Array 
   if (!key || key.suite !== suite) return false;
   const pk = verifyEngineKey('sign', key);
   const body = sig.subarray(SIG_HEADER_LEN);
-  if (suite === 'PQS-HIGH') return composite87Verify(pk as Composite87Public, msg, header, body);
-  if (suite === 'PQS-CNSA') return mldsa87Verify(pk as crypto.KeyObject, msg, header, body);
+  if (suite === 'PQL-HIGH') return composite87Verify(pk as Composite87Public, msg, header, body);
+  if (suite === 'PQL-CNSA') return mldsa87Verify(pk as crypto.KeyObject, msg, header, body);
   return compositeVerify(pk as CompositePublic, msg, header, body);
 }
 
-/** `pqsg.` || unpadded base64url(signature). */
+/** `pqlg.` || unpadded base64url(signature). */
 export function toText(signature: Uint8Array): string {
   return SIG_TEXT_PREFIX + b64u(asBytes(signature, 'signature'));
 }
 
-/** Parse the `pqsg.` text form. Strict, like seal.fromText. */
+/** Parse the `pqlg.` text form. Strict, like seal.fromText. */
 export function fromText(text: string): Buffer {
-  if (typeof text !== 'string' || !text.startsWith(SIG_TEXT_PREFIX)) throw new PQSVerifyError('pqs: bad signature text');
+  if (typeof text !== 'string' || !text.startsWith(SIG_TEXT_PREFIX)) throw new PQLVerifyError('pql: bad signature text');
   const b = fromB64uOrNull(text.slice(SIG_TEXT_PREFIX.length));
-  if (b === null) throw new PQSVerifyError('pqs: bad signature text');
+  if (b === null) throw new PQLVerifyError('pql: bad signature text');
   return b;
 }

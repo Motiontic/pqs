@@ -14,9 +14,9 @@ import (
 	"fmt"
 	"os"
 
-	"github.com/Motiontic/pqs/packages/go/keyset"
-	"github.com/Motiontic/pqs/packages/go/seal"
-	"github.com/Motiontic/pqs/packages/go/sign"
+	"github.com/Motiontic/pql/packages/go/keyset"
+	"github.com/Motiontic/pql/packages/go/seal"
+	"github.com/Motiontic/pql/packages/go/sign"
 )
 
 type keysets struct {
@@ -44,7 +44,7 @@ type verifyTask struct {
 }
 
 type job struct {
-	Suite   string        `json:"suite"` // "PQS-DEFAULT" (or absent), "PQS-HIGH", "PQS-CNSA"
+	Suite   string        `json:"suite"` // "PQL-DEFAULT" (or absent), "PQL-HIGH", "PQL-CNSA"
 	Keysets keysets       `json:"keysets"`
 	Seal    []produceCase `json:"seal"`
 	Sign    []produceCase `json:"sign"`
@@ -105,7 +105,7 @@ func writeKeysets(ks *keyset.Keyset, private, public string) error {
 func produce(j *job) error {
 	name := j.Suite
 	if name == "" {
-		name = "PQS-DEFAULT"
+		name = "PQL-DEFAULT"
 	}
 	suite, err := keyset.ParseSuite(name)
 	if err != nil {

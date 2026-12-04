@@ -3,13 +3,13 @@
 # (conformance/matrix.mjs: seal/sign in each of ts/py/go, open/verify in each, 9 + 9 pairs).
 #
 # Strict by default (L04): a missing runner or toolchain is a failure, because `make ci` installs
-# every toolchain first. PQS_CONFORMANCE_STRICT=0 downgrades "pending"/"skipped" to warnings for a
-# partial local run. PQS_CONFORMANCE_REPORT=FILE also writes the matrix result as JSON.
+# every toolchain first. PQL_CONFORMANCE_STRICT=0 downgrades "pending"/"skipped" to warnings for a
+# partial local run. PQL_CONFORMANCE_REPORT=FILE also writes the matrix result as JSON.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$(pwd)/.toolchain/bin:$PATH"
 have() { command -v "$1" >/dev/null 2>&1; }
-STRICT=${PQS_CONFORMANCE_STRICT:-1}
+STRICT=${PQL_CONFORMANCE_STRICT:-1}
 fail=0; pending=0
 
 run_lang() { # lang tool runner-file command...
@@ -27,7 +27,7 @@ run_lang go go packages/go/vectors_test.go bash -c 'cd packages/go && go test -r
 # Cross-language matrix: needs all three runtimes.
 if have node && have python3 && have go; then
   echo "==> matrix: node conformance/matrix.mjs"
-  if node conformance/matrix.mjs ${PQS_CONFORMANCE_REPORT:+--report "$PQS_CONFORMANCE_REPORT"}; then
+  if node conformance/matrix.mjs ${PQL_CONFORMANCE_REPORT:+--report "$PQL_CONFORMANCE_REPORT"}; then
     echo "PASS    matrix"
   else
     echo "FAIL    matrix"; fail=$((fail+1))

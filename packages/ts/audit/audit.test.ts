@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { PQSError, PQSVerifyError } from '../errors.ts';
+import { PQLError, PQLVerifyError } from '../errors.ts';
 import * as keyset from '../keyset/index.ts';
 import * as audit from './index.ts';
 
@@ -19,7 +19,7 @@ const reason = (f: () => unknown): string => {
     return 'accepted';
   } catch (e) {
     assert.ok(e instanceof audit.CallError, String(e));
-    assert.ok(e instanceof PQSVerifyError);
+    assert.ok(e instanceof PQLVerifyError);
     return e.reason;
   }
 };
@@ -48,11 +48,11 @@ test('edited, forged, unknown-agent, stale and malformed calls are refused with 
     ['forged with another key', audit.signCall(otherKs, { agent: 'agent-1', tool: 'add', args: '{}', now: NOW }), 'signature'],
     ['unsigned', (({ sig: _s, ...rest }) => rest)(c), 'malformed'],
     ['empty sig', { ...c, sig: '' }, 'malformed'],
-    ['garbage sig', { ...c, sig: 'pqsg.AAAA' }, 'signature'],
+    ['garbage sig', { ...c, sig: 'pqlg.AAAA' }, 'signature'],
     ['extra member', { ...c, extra: 1 }, 'malformed'],
     ['ts string', { ...c, ts: String(c.ts) }, 'malformed'],
     ['newline in tool', { ...c, tool: 'add\nx' }, 'malformed'],
-    ['bad version', { ...c, v: 'pqs-call/v1' }, 'malformed'],
+    ['bad version', { ...c, v: 'pql-call/v1' }, 'malformed'],
     ['array', [], 'malformed'],
     ['null', null, 'malformed'],
     ['not json', '{', 'malformed'],
@@ -76,11 +76,11 @@ test('a refused call never enters the replay cache; expired entries are dropped'
 });
 
 test('signCall rejects bad input', () => {
-  assert.throws(() => audit.signCall(agentKs, { agent: 'a b', tool: 't', args: '{}' }), PQSError);
-  assert.throws(() => audit.signCall(agentKs, { agent: 'a', tool: 't', args: 'x'.repeat(65537) }), PQSError);
-  assert.throws(() => audit.signCall(agentKs, { agent: 'a', tool: 't', args: '\ud800' }), PQSError);
-  assert.throws(() => audit.signCall(keyset.create('seal'), { agent: 'a', tool: 't', args: '{}' }), PQSError);
-  assert.throws(() => audit.signCall(agentPub, { agent: 'a', tool: 't', args: '{}' }), PQSError);
+  assert.throws(() => audit.signCall(agentKs, { agent: 'a b', tool: 't', args: '{}' }), PQLError);
+  assert.throws(() => audit.signCall(agentKs, { agent: 'a', tool: 't', args: 'x'.repeat(65537) }), PQLError);
+  assert.throws(() => audit.signCall(agentKs, { agent: 'a', tool: 't', args: '\ud800' }), PQLError);
+  assert.throws(() => audit.signCall(keyset.create('seal'), { agent: 'a', tool: 't', args: '{}' }), PQLError);
+  assert.throws(() => audit.signCall(agentPub, { agent: 'a', tool: 't', args: '{}' }), PQLError);
 });
 
 function makeLog(n: number): audit.AuditLog {
@@ -140,7 +140,7 @@ test('verify reports the first bad entry and why', () => {
   assert.equal(audit.verify(logPub, join(lines.slice(0, 3))).ok, true, 'truncation without an anchor is not detectable');
   const wrongKey = audit.verify(agentPub, text);
   assert.equal(wrongKey.ok === false && wrongKey.firstBad === 0 && wrongKey.reason, 'signature');
-  assert.throws(() => audit.verify(keyset.create('seal'), text), PQSError);
+  assert.throws(() => audit.verify(keyset.create('seal'), text), PQLError);
   const forged = new audit.AuditLog(otherKs);
   forged.append('evil');
   const fr = audit.verify(logPub, forged.text());

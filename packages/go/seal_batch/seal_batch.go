@@ -12,7 +12,7 @@
 //	1       12     nonce (random)
 //	13      n+16   AES-256-GCM(data key, nonce, aad, plaintext) || tag
 //
-//	aad = "PQSF v0" || batch id (16) || u16 len(table) || table
+//	aad = "PQLF v0" || batch id (16) || u16 len(table) || table
 //	                 || u16 len(column) || column || u16 len(row) || row
 //
 // A batch seals at most MaxFields fields (random 96-bit nonces under one key).
@@ -26,9 +26,9 @@ import (
 	"fmt"
 	"sync"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
-	"github.com/Motiontic/pqs/packages/go/keyset"
-	"github.com/Motiontic/pqs/packages/go/rotate"
+	pql "github.com/Motiontic/pql/packages/go"
+	"github.com/Motiontic/pql/packages/go/keyset"
+	"github.com/Motiontic/pql/packages/go/rotate"
 )
 
 // Field layout and limits.
@@ -41,7 +41,7 @@ const (
 	maxPart       = 0xFFFF
 )
 
-var aadLabel = []byte("PQSF v0")
+var aadLabel = []byte("PQLF v0")
 
 // Context names where a field lives. All three parts are bound into the ciphertext.
 type Context struct {
@@ -51,7 +51,7 @@ type Context struct {
 // AAD returns the associated data for a field of batch id in ctx.
 func AAD(id [rotate.IDLen]byte, ctx Context) ([]byte, error) {
 	if len(ctx.Table) > maxPart || len(ctx.Column) > maxPart || len(ctx.Row) > maxPart {
-		return nil, fmt.Errorf("%w: seal_batch: context part longer than 65535 bytes", pqs.ErrKeyset)
+		return nil, fmt.Errorf("%w: seal_batch: context part longer than 65535 bytes", pql.ErrKeyset)
 	}
 	out := make([]byte, 0, len(aadLabel)+rotate.IDLen+6+len(ctx.Table)+len(ctx.Column)+len(ctx.Row))
 	out = append(out, aadLabel...)
@@ -66,11 +66,11 @@ func AAD(id [rotate.IDLen]byte, ctx Context) ([]byte, error) {
 func newAEAD(dk []byte) cipher.AEAD {
 	blk, err := aes.NewCipher(dk)
 	if err != nil {
-		panic("pqs: seal_batch: aes key") // unreachable: data keys are 32 bytes
+		panic("pql: seal_batch: aes key") // unreachable: data keys are 32 bytes
 	}
 	g, err := cipher.NewGCM(blk)
 	if err != nil {
-		panic("pqs: seal_batch: gcm")
+		panic("pql: seal_batch: gcm")
 	}
 	return g
 }
@@ -110,7 +110,7 @@ func (s *Sealer) Seal(ctx Context, plaintext []byte) ([]byte, error) {
 	s.mu.Lock()
 	if s.n >= MaxFields {
 		s.mu.Unlock()
-		return nil, fmt.Errorf("%w: seal_batch: batch is full (%d fields); start a new batch", pqs.ErrKeyset, MaxFields)
+		return nil, fmt.Errorf("%w: seal_batch: batch is full (%d fields); start a new batch", pql.ErrKeyset, MaxFields)
 	}
 	s.n++
 	s.mu.Unlock()
@@ -126,11 +126,11 @@ type Opener struct {
 	aead cipher.AEAD
 }
 
-// Open unwraps a batch's data-key record. Every failure returns pqs.ErrOpen.
+// Open unwraps a batch's data-key record. Every failure returns pql.ErrOpen.
 func Open(ks *keyset.Keyset, record []byte) (*Opener, error) {
 	dk, id, err := rotate.OpenDataKey(ks, record, rotate.KindBatch)
 	if err != nil {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	defer clear(dk)
 	return &Opener{id: id, aead: newAEAD(dk)}, nil
@@ -140,19 +140,19 @@ func Open(ks *keyset.Keyset, record []byte) (*Opener, error) {
 func (o *Opener) ID() [rotate.IDLen]byte { return o.id }
 
 // Open decrypts one field, which must have been sealed with the same ctx. Every failure (wrong
-// context, wrong batch, truncation, bit flip, unknown version) returns pqs.ErrOpen and no
+// context, wrong batch, truncation, bit flip, unknown version) returns pql.ErrOpen and no
 // plaintext.
 func (o *Opener) Open(ctx Context, field []byte) ([]byte, error) {
 	if len(field) < FieldOverhead || field[0] != FieldVersion {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	aad, err := AAD(o.id, ctx)
 	if err != nil {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	pt, err := o.aead.Open(nil, field[1:1+NonceLen], field[1+NonceLen:], aad)
 	if err != nil {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	if pt == nil {
 		pt = []byte{}
@@ -170,7 +170,7 @@ type Item struct {
 // the sealed fields, in order.
 func SealBatch(ks *keyset.Keyset, items []Item) (record []byte, fields [][]byte, err error) {
 	if len(items) > MaxFields {
-		return nil, nil, fmt.Errorf("%w: seal_batch: more than %d items", pqs.ErrKeyset, MaxFields)
+		return nil, nil, fmt.Errorf("%w: seal_batch: more than %d items", pql.ErrKeyset, MaxFields)
 	}
 	s, err := New(ks)
 	if err != nil {
@@ -186,14 +186,14 @@ func SealBatch(ks *keyset.Keyset, items []Item) (record []byte, fields [][]byte,
 }
 
 // OpenBatch opens fields sealed by SealBatch; contexts[i] goes with fields[i]. It is all or
-// nothing: any failure returns pqs.ErrOpen and no plaintext at all.
+// nothing: any failure returns pql.ErrOpen and no plaintext at all.
 func OpenBatch(ks *keyset.Keyset, record []byte, contexts []Context, fields [][]byte) ([][]byte, error) {
 	if len(contexts) != len(fields) {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	o, err := Open(ks, record)
 	if err != nil {
-		return nil, pqs.ErrOpen
+		return nil, pql.ErrOpen
 	}
 	out := make([][]byte, len(fields))
 	for i, f := range fields {
@@ -201,7 +201,7 @@ func OpenBatch(ks *keyset.Keyset, record []byte, contexts []Context, fields [][]
 			for _, p := range out[:i] {
 				clear(p)
 			}
-			return nil, pqs.ErrOpen
+			return nil, pql.ErrOpen
 		}
 	}
 	return out, nil

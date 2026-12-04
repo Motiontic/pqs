@@ -8,7 +8,7 @@ import (
 	"testing"
 )
 
-// Regression: ISSUE-001 — `pqs keys public KEYSET -o PUBLIC`, the form the usage text documents,
+// Regression: ISSUE-001 — `pql keys public KEYSET -o PUBLIC`, the form the usage text documents,
 // was rejected with "wrong number of arguments" because flags after a positional were not parsed.
 // Found by /qa on 2026-12-04
 // Report: .loops/runs/pqs-l03-core-go/2026-12-03T19-39-31-499Z/proof/qa.md
@@ -22,7 +22,7 @@ func TestFlagsAfterPositional(t *testing.T) {
 		t.Fatalf("public keyset not written or has secrets: %v", err)
 	}
 
-	in, env, back := filepath.Join(d, "in"), filepath.Join(d, "in.pqs1"), filepath.Join(d, "back")
+	in, env, back := filepath.Join(d, "in"), filepath.Join(d, "in.pql1"), filepath.Join(d, "back")
 	os.WriteFile(in, []byte("x"), 0o600)
 	must(t, run(t, "", "seal", in, "-k", pub, "-o", env))
 	must(t, run(t, "", "open", env, "-k", ks, "-o", back))
@@ -35,7 +35,7 @@ func TestFlagsAfterPositional(t *testing.T) {
 	os.WriteFile(dash, []byte("y"), 0o600)
 	t.Chdir(d)
 	r := must(t, run(t, "", "seal", "-k", pub, "--text", "--", "-o"))
-	if !strings.HasPrefix(r.stdout, "pqs1.") {
+	if !strings.HasPrefix(r.stdout, "pql1.") {
 		t.Fatalf("seal of file named -o: %q", r.stdout)
 	}
 

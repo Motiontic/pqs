@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # make toolchain: make sure the pinned runtimes are on PATH, downloading them only when the machine's
-# own are too old. PQS needs Node >= 26 (ML-KEM / ML-DSA in node:crypto), Go >= 1.27 (crypto/mlkem,
+# own are too old. PQL needs Node >= 26 (ML-KEM / ML-DSA in node:crypto), Go >= 1.27 (crypto/mlkem,
 # crypto/mldsa) and Python >= 3.12. The Witness sandbox ships Node 22, Go 1.23 and Python 3.12, so
 # there this script fetches them; on a dev machine that already has them it does nothing.
 #

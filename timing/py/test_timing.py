@@ -1,4 +1,4 @@
-"""Timing tests on PQS's own compare and parse paths (Python SDK on pyca/cryptography).
+"""Timing tests on PQL's own compare and parse paths (Python SDK on pyca/cryptography).
 
     PYTHONPATH=packages/py python3 -m unittest discover -s timing/py -p 'test_*.py'
 
@@ -14,8 +14,8 @@ import os
 import time
 import unittest
 
-from pqs import keyset, seal
-from pqs.errors import OpenError
+from pql import keyset, seal
+from pql.errors import OpenError
 
 THRESHOLD = 10.0
 
@@ -101,7 +101,7 @@ class Timing(unittest.TestCase):
         self.assertTrue(ok, runs)
 
     def test_open_paths(self):
-        for suite in ("PQS-DEFAULT", "PQS-HIGH", "PQS-CNSA"):
+        for suite in ("PQL-DEFAULT", "PQL-HIGH", "PQL-CNSA"):
             with self.subTest(suite=suite):
                 self._open_case(suite, "commitment")  # first vs last commitment byte wrong
                 self._open_case(suite, "kem")  # ML-KEM implicit rejection vs wrong commitment

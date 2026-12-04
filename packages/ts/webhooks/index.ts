@@ -1,40 +1,40 @@
-// pqs.webhooks: sign and verify HTTP webhook deliveries with ML-DSA-44 (FIPS 204).
+// pql.webhooks: sign and verify HTTP webhook deliveries with ML-DSA-44 (FIPS 204).
 //
 //   const key = generateKey();                       // sender
-//   const header = sign(key, body);                  // value of the PQS-Webhook-Signature header
+//   const header = sign(key, body);                  // value of the PQL-Webhook-Signature header
 //   const v = new Verifier([key.public]);            // receiver: trusted public keys
 //   const kid = v.verify(header, body);              // throws WebhookError (err.reason) if rejected
 //
 // Wire format v1 (identical in packages/{go,py,ts}/webhooks):
 //   secret = 32-byte ML-DSA-44 seed; public = 1312-byte ML-DSA-44 public key
-//   kid    = lowercase hex( SHA-256("PQS1 webhook kid" || public)[0:8] )
+//   kid    = lowercase hex( SHA-256("PQL1 webhook kid" || public)[0:8] )
 //   M      = kid || "." || t || "." || body          (t: ASCII decimal Unix seconds)
-//   sig    = ML-DSA-44.Sign(secret, M, context = "PQS webhook v1")   (2420 bytes, hedged)
+//   sig    = ML-DSA-44.Sign(secret, M, context = "PQL webhook v1")   (2420 bytes, hedged)
 //   header = "t=" t ",kid=" kid ",sig=" base64url(sig)
 //
-// PQS never implements primitive math: ML-DSA-44 and SHA-256 are node:crypto.
+// PQL never implements primitive math: ML-DSA-44 and SHA-256 are node:crypto.
 import crypto from 'node:crypto';
-import { PQSError, PQSVerifyError } from '../errors.ts';
+import { PQLError, PQLVerifyError } from '../errors.ts';
 import { asBytes, b64u, fromB64uOrNull, sha256 } from '../internal/bytes.ts';
 
-export const HEADER = 'PQS-Webhook-Signature';
-export const CONTEXT = Buffer.from('PQS webhook v1', 'ascii');
+export const HEADER = 'PQL-Webhook-Signature';
+export const CONTEXT = Buffer.from('PQL webhook v1', 'ascii');
 export const DEFAULT_TOLERANCE = 300; // seconds, either direction
 export const DEFAULT_CACHE_SIZE = 100_000;
 
 const SEED_LEN = 32;
 const PUBLIC_LEN = 1312;
 const SIGNATURE_LEN = 2420;
-const KID_LABEL = Buffer.from('PQS1 webhook kid', 'ascii');
+const KID_LABEL = Buffer.from('PQL1 webhook kid', 'ascii');
 const HEADER_RE = /^t=(0|[1-9][0-9]{0,11}),kid=([0-9a-f]{16}),sig=([A-Za-z0-9_-]+)$/;
 
 export type Reason = 'malformed' | 'unknown_key' | 'expired' | 'bad_signature' | 'replay' | 'cache_full';
 
 /** A rejected delivery. `reason` is a stable string, the same in every SDK. */
-export class WebhookError extends PQSVerifyError {
+export class WebhookError extends PQLVerifyError {
   readonly reason: Reason;
   constructor(reason: Reason) {
-    super(`pqs: webhook rejected: ${reason}`);
+    super(`pql: webhook rejected: ${reason}`);
     this.reason = reason;
   }
 }
@@ -51,7 +51,7 @@ export interface SigningKey {
 /** kid of an ML-DSA-44 public key: 16 lowercase hex characters. */
 export function keyId(publicKey: Uint8Array): string {
   const p = asBytes(publicKey, 'public key');
-  if (p.length !== PUBLIC_LEN) throw new PQSError(`pqs: webhook public key must be ${PUBLIC_LEN} bytes`);
+  if (p.length !== PUBLIC_LEN) throw new PQLError(`pql: webhook public key must be ${PUBLIC_LEN} bytes`);
   return sha256(Buffer.concat([KID_LABEL, p])).subarray(0, 8).toString('hex');
 }
 
@@ -61,7 +61,7 @@ function privateKey(seed: Uint8Array): crypto.KeyObject {
 
 export function keyFromSeed(seed: Uint8Array): SigningKey {
   const s = asBytes(seed, 'seed');
-  if (s.length !== SEED_LEN) throw new PQSError(`pqs: webhook seed must be ${SEED_LEN} bytes`);
+  if (s.length !== SEED_LEN) throw new PQLError(`pql: webhook seed must be ${SEED_LEN} bytes`);
   const pub = crypto.createPublicKey(privateKey(s)).export({ format: 'raw-public' } as never) as Buffer;
   const key = { kid: keyId(pub), public: pub, seed: Buffer.from(s) };
   // Keep the seed out of console.log / JSON.stringify.
@@ -79,11 +79,11 @@ function message(kid: string, t: number, body: Buffer): Buffer {
   return Buffer.concat([Buffer.from(`${kid}.${t}.`, 'ascii'), body]);
 }
 
-/** PQS-Webhook-Signature header value for `body` (timestamp: Unix seconds, default now). */
+/** PQL-Webhook-Signature header value for `body` (timestamp: Unix seconds, default now). */
 export function sign(key: SigningKey, body: Uint8Array, timestamp?: number): string {
   const b = asBytes(body, 'body');
   const t = timestamp ?? Math.floor(Date.now() / 1000);
-  if (!Number.isSafeInteger(t) || t < 0 || t >= 1e12) throw new PQSError('pqs: timestamp must be a non-negative integer of at most 12 digits');
+  if (!Number.isSafeInteger(t) || t < 0 || t >= 1e12) throw new PQLError('pql: timestamp must be a non-negative integer of at most 12 digits');
   const sig = crypto.sign(null, message(key.kid, t, b), { key: privateKey(key.seed), context: CONTEXT } as never);
   return `t=${t},kid=${key.kid},sig=${b64u(sig)}`;
 }
@@ -98,7 +98,7 @@ export class ReplayCache {
   readonly #max: number;
   readonly #seen = new Map<string, number>();
   constructor(maxEntries = DEFAULT_CACHE_SIZE) {
-    if (!Number.isSafeInteger(maxEntries) || maxEntries <= 0) throw new PQSError('pqs: maxEntries must be positive');
+    if (!Number.isSafeInteger(maxEntries) || maxEntries <= 0) throw new PQLError('pql: maxEntries must be positive');
     this.#max = maxEntries;
   }
   get size(): number {
@@ -133,12 +133,12 @@ export class Verifier {
 
   constructor(publicKeys: Iterable<Uint8Array>, opts: VerifierOptions = {}) {
     const tol = opts.tolerance ?? DEFAULT_TOLERANCE;
-    if (!Number.isSafeInteger(tol) || tol <= 0) throw new PQSError('pqs: tolerance must be a positive number of seconds');
+    if (!Number.isSafeInteger(tol) || tol <= 0) throw new PQLError('pql: tolerance must be a positive number of seconds');
     for (const p of publicKeys) {
       const kid = keyId(p);
       this.#keys.set(kid, crypto.createPublicKey({ key: Buffer.from(p), format: 'raw-public', asymmetricKeyType: 'ml-dsa-44' } as never));
     }
-    if (this.#keys.size === 0) throw new PQSError('pqs: no trusted webhook keys');
+    if (this.#keys.size === 0) throw new PQLError('pql: no trusted webhook keys');
     this.#tolerance = tol;
     this.#cache = opts.cache ?? new ReplayCache();
     this.#clock = opts.clock ?? Date.now;
@@ -184,6 +184,6 @@ export class Verifier {
  * required: without one shared across calls, replays could not be detected.
  */
 export function verify(publicKeys: Iterable<Uint8Array>, header: string | null | undefined, body: Uint8Array, opts: VerifierOptions & { cache: ReplayCache }): string {
-  if (!(opts?.cache instanceof ReplayCache)) throw new PQSError('pqs: verify needs a shared ReplayCache');
+  if (!(opts?.cache instanceof ReplayCache)) throw new PQLError('pql: verify needs a shared ReplayCache');
   return new Verifier(publicKeys, opts).verify(header, body);
 }

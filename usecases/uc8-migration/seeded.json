@@ -1,5 +1,5 @@
 {
-  "description": "Every quantum-vulnerable use seeded into legacy-app/. scenario.mjs requires pqs scan to report each one (same file, the line holding `match`, same algorithm, classified quantum-vulnerable). public/jwks.json is fetched from the running service at scan time.",
+  "description": "Every quantum-vulnerable use seeded into legacy-app/. scenario.mjs requires pql scan to report each one (same file, the line holding `match`, same algorithm, classified quantum-vulnerable). public/jwks.json is fetched from the running service at scan time.",
   "seeds": [
     { "file": "auth.js", "match": "generateKeyPairSync('rsa'", "algorithm": "RSA", "use": "key-generation" },
     { "file": "auth.js", "match": "alg: 'RS256'", "algorithm": "RS256", "use": "signature" },

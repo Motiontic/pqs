@@ -334,8 +334,8 @@ var sourceRules = []rule{
 	{id: "any.jws", langs: "*", re: regexp.MustCompile(q + `(` + jwsAlgNames + `)` + q), fn: func(m []string, w window) []hit {
 		return []hit{jwsHit(m[1])}
 	}},
-	{id: "any.pqs", langs: "*", re: regexp.MustCompile(q + `(PQS-DEFAULT|X-Wing)` + q), fn: func(m []string, w window) []hit {
-		return []hit{{alg: "X-Wing", use: UseKeyExch, detail: "PQS suite " + m[1]}}
+	{id: "any.pql", langs: "*", re: regexp.MustCompile(q + `(PQL-DEFAULT|X-Wing)` + q), fn: func(m []string, w window) []hit {
+		return []hit{{alg: "X-Wing", use: UseKeyExch, detail: "PQL suite " + m[1]}}
 	}},
 }
 

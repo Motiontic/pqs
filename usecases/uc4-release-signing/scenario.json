@@ -1,6 +1,6 @@
 {
   "id": "uc4",
-  "title": "Release signing: detached .pqssig checked by a Node installer",
+  "title": "Release signing: detached .pqlsig checked by a Node installer",
   "owner": "L07-sign-release-webhooks",
   "status": "active",
   "services": [

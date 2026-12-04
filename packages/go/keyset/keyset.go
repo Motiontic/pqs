@@ -1,4 +1,4 @@
-// Package keyset implements PQS keysets (spec/keyset.md): one purpose, one or more keys, exactly
+// Package keyset implements PQL keysets (spec/keyset.md): one purpose, one or more keys, exactly
 // one primary. Keyset files are JSON; a private keyset is a secret and must never be committed.
 package keyset
 
@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"os"
 
-	pqs "github.com/Motiontic/pqs/packages/go"
-	"github.com/Motiontic/pqs/packages/go/internal/core"
+	pql "github.com/Motiontic/pql/packages/go"
+	"github.com/Motiontic/pql/packages/go/internal/core"
 )
 
 // Keyset is a loaded, validated keyset. Mutating methods (Add, Promote, Retire) must not run
@@ -24,7 +24,7 @@ type Purpose = core.Purpose
 // Status is a key status.
 type Status = core.Status
 
-// Suite is a PQS suite (spec/suites.md). Each key carries its own suite; a keyset may mix them.
+// Suite is a PQL suite (spec/suites.md). Each key carries its own suite; a keyset may mix them.
 type Suite = core.Suite
 
 // Purposes, statuses and suites.
@@ -37,16 +37,16 @@ const (
 	Active  = core.StatusActive
 	Retired = core.StatusRetired
 
-	SuiteDefault = core.SuiteDefault // PQS-DEFAULT: X-Wing, ML-DSA-65 + Ed25519 (seal, sign, token)
-	SuiteHigh    = core.SuiteHigh    // PQS-HIGH: ML-KEM-1024 + P-384, ML-DSA-87 + ECDSA-P384 (seal, sign)
-	SuiteCNSA    = core.SuiteCNSA    // PQS-CNSA: ML-KEM-1024, ML-DSA-87 (seal, sign)
+	SuiteDefault = core.SuiteDefault // PQL-DEFAULT: X-Wing, ML-DSA-65 + Ed25519 (seal, sign, token)
+	SuiteHigh    = core.SuiteHigh    // PQL-HIGH: ML-KEM-1024 + P-384, ML-DSA-87 + ECDSA-P384 (seal, sign)
+	SuiteCNSA    = core.SuiteCNSA    // PQL-CNSA: ML-KEM-1024, ML-DSA-87 (seal, sign)
 )
 
-// ParseSuite returns the suite named s ("PQS-DEFAULT", "PQS-HIGH" or "PQS-CNSA").
+// ParseSuite returns the suite named s ("PQL-DEFAULT", "PQL-HIGH" or "PQL-CNSA").
 func ParseSuite(s string) (Suite, error) {
 	id, ok := core.ParseSuite(s)
 	if !ok {
-		return 0, fmt.Errorf("%w: unknown suite %q", pqs.ErrKeyset, s)
+		return 0, fmt.Errorf("%w: unknown suite %q", pql.ErrKeyset, s)
 	}
 	return id, nil
 }
@@ -56,8 +56,8 @@ type Option func(*options)
 
 type options struct{ suite Suite }
 
-// WithSuite picks the suite of the new key (default PQS-DEFAULT). Token keysets accept only
-// PQS-DEFAULT in v0.1.
+// WithSuite picks the suite of the new key (default PQL-DEFAULT). Token keysets accept only
+// PQL-DEFAULT in v0.1.
 func WithSuite(s Suite) Option { return func(o *options) { o.suite = s } }
 
 func collect(opts []Option) options {
@@ -74,13 +74,13 @@ func collect(opts []Option) options {
 func ParsePurpose(s string) (Purpose, error) {
 	p := Purpose(s)
 	if p.Code() == 0 {
-		return "", fmt.Errorf("%w: unknown purpose %q", pqs.ErrKeyset, s)
+		return "", fmt.Errorf("%w: unknown purpose %q", pql.ErrKeyset, s)
 	}
 	return p, nil
 }
 
 // Create returns a new private keyset of the given purpose with one primary key, of suite
-// PQS-DEFAULT unless WithSuite says otherwise.
+// PQL-DEFAULT unless WithSuite says otherwise.
 func Create(p Purpose, opts ...Option) (*Keyset, error) {
 	return core.CreateSuite(p, collect(opts).suite)
 }
@@ -92,17 +92,17 @@ func Load(data []byte) (*Keyset, error) { return core.Load(data) }
 func LoadFile(path string) (*Keyset, error) {
 	b, err := os.ReadFile(path)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %v", pqs.ErrKeyset, err)
+		return nil, fmt.Errorf("%w: %v", pql.ErrKeyset, err)
 	}
 	return core.Load(b)
 }
 
 // Add adds a new active key to a private keyset and returns its kid (lowercase hex). The key is
-// PQS-DEFAULT unless WithSuite says otherwise; a keyset may mix suites (add a PQS-HIGH key,
+// PQL-DEFAULT unless WithSuite says otherwise; a keyset may mix suites (add a PQL-HIGH key,
 // promote it, keep the old key to open old data).
 func Add(ks *Keyset, opts ...Option) (string, error) {
 	if ks == nil {
-		return "", fmt.Errorf("%w: nil keyset", pqs.ErrKeyset)
+		return "", fmt.Errorf("%w: nil keyset", pql.ErrKeyset)
 	}
 	k, err := ks.AddSuite(collect(opts).suite)
 	if err != nil {
@@ -132,7 +132,7 @@ func Retire(ks *Keyset, kid string) error {
 // Marshal returns the keyset file bytes (secrets included when present).
 func Marshal(ks *Keyset) ([]byte, error) {
 	if ks == nil {
-		return nil, fmt.Errorf("%w: nil keyset", pqs.ErrKeyset)
+		return nil, fmt.Errorf("%w: nil keyset", pql.ErrKeyset)
 	}
 	return ks.Marshal()
 }
@@ -144,7 +144,7 @@ func Public(ks *Keyset) *Keyset { return ks.Public() }
 func parseKid(ks *Keyset, kid string) ([]byte, error) {
 	b, err := hex.DecodeString(kid)
 	if ks == nil || err != nil || len(b) != core.KidLen || hex.EncodeToString(b) != kid {
-		return nil, fmt.Errorf("%w: bad kid %q", pqs.ErrKeyset, kid)
+		return nil, fmt.Errorf("%w: bad kid %q", pql.ErrKeyset, kid)
 	}
 	return b, nil
 }

@@ -22,7 +22,7 @@ const (
 var (
 	compositePrefix = []byte("CompositeAlgorithmSignatures2025")
 	compositeLabel  = "COMPSIG-MLDSA65-Ed25519-SHA512"
-	errComposite    = errors.New("pqs: composite key failure")
+	errComposite    = errors.New("pql: composite key failure")
 )
 
 // CompositePrivate is a composite signing key expanded from its 64-byte secret.

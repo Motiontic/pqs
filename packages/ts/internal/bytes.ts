@@ -1,7 +1,7 @@
 // Byte helpers and the strict base64url codec shared by every module (spec/envelope.md §4).
 // Not exported from the package entry point.
 import crypto from 'node:crypto';
-import { PQSError } from '../errors.ts';
+import { PQLError } from '../errors.ts';
 
 export const u8 = (n: number): Buffer => Buffer.from([n & 0xff]);
 export function u16(n: number): Buffer {
@@ -22,7 +22,7 @@ export const hkdfSha256 = (ikm: Uint8Array, salt: Uint8Array, info: Uint8Array, 
 export function asBytes(x: unknown, what: string): Buffer {
   if (Buffer.isBuffer(x)) return x;
   if (x instanceof Uint8Array) return Buffer.from(x.buffer, x.byteOffset, x.byteLength);
-  throw new PQSError(`pqs: ${what} must be a Uint8Array`);
+  throw new PQLError(`pql: ${what} must be a Uint8Array`);
 }
 
 export const b64u = (b: Uint8Array): string => Buffer.from(b.buffer, b.byteOffset, b.byteLength).toString('base64url');
@@ -41,6 +41,6 @@ export function fromB64uOrNull(s: unknown): Buffer | null {
 
 export function fromB64u(s: unknown, what: string): Buffer {
   const b = fromB64uOrNull(s);
-  if (b === null) throw new PQSError(`pqs: ${what} is not canonical unpadded base64url`);
+  if (b === null) throw new PQLError(`pql: ${what} is not canonical unpadded base64url`);
   return b;
 }

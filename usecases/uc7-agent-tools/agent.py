@@ -1,4 +1,4 @@
-"""uc7-agent: a Python AI agent that signs every tool call it makes (pqs-call/v0) and sends it to the
+"""uc7-agent: a Python AI agent that signs every tool call it makes (pql-call/v0) and sends it to the
 Node JSON-RPC tool server (uc7-tools). Format: packages/go/audit/FORMAT.md. Owner: L09-agent-audit.
 
     GET  /health        up
@@ -22,12 +22,12 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "py"))
 
-from pqs import audit, keyset  # noqa: E402
-from pqs.errors import PQSError  # noqa: E402
+from pql import audit, keyset  # noqa: E402
+from pql.errors import PQLError  # noqa: E402
 
 SERVICE = "uc7-agent"
-AGENT_ID = os.environ.get("PQS_UC7_AGENT_ID") or "uc7-agent"
-TOOLS_URL = os.environ.get("PQS_UC7_TOOLS_URL") or "http://127.0.0.1:8702"
+AGENT_ID = os.environ.get("PQL_UC7_AGENT_ID") or "uc7-agent"
+TOOLS_URL = os.environ.get("PQL_UC7_TOOLS_URL") or "http://127.0.0.1:8702"
 MAX_BODY = 128 * 1024
 
 KEYS = keyset.create("sign")
@@ -84,7 +84,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"error": 'want {"tool": str, "args": any}'})
         try:
             call, reply = call_tool(body["tool"], body["args"])
-        except PQSError as e:
+        except PQLError as e:
             return self._send(400, {"error": str(e)})
         except (urllib.error.URLError, OSError, ValueError) as e:
             return self._send(502, {"error": f"tool server unreachable: {e}"})

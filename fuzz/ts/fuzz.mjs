@@ -1,16 +1,16 @@
 // Time-boxed mutation fuzzing of the TypeScript SDK's parsers (envelope, keyset, token, signature).
 //
-//   node fuzz/ts/fuzz.mjs [--seconds N] [--seed HEX]        (env: PQS_FUZZ_SECONDS, PQS_FUZZ_SEED)
+//   node fuzz/ts/fuzz.mjs [--seconds N] [--seed HEX]        (env: PQL_FUZZ_SECONDS, PQL_FUZZ_SEED)
 //
 // Seeds: fuzz/corpus/<target>/ plus the committed vectors. Keys: the labelled public test keys in
 // spec/vectors (never real keys). Each target asserts the fail-closed contract:
 //   envelope / envelope-text  seal.open returns plaintext only for an unmodified known envelope,
-//                             otherwise throws PQSOpenError and nothing else
+//                             otherwise throws PQLOpenError and nothing else
 //   signature                 sign.verify succeeds only for an unmodified known (message, signature),
-//                             otherwise throws PQSVerifyError and nothing else
+//                             otherwise throws PQLVerifyError and nothing else
 //   token                     tokens.check returns claims only for the unmodified valid token,
-//                             otherwise throws PQSVerifyError and nothing else
-//   keyset                    keyset.load throws only PQSError; a loaded keyset re-serializes stably
+//                             otherwise throws PQLVerifyError and nothing else
+//   keyset                    keyset.load throws only PQLError; a loaded keyset re-serializes stably
 // Any other exception, a hang past the time box, or a forged success is a crash: the input is
 // written to the crash directory and the process exits 1.
 import crypto from 'node:crypto';
@@ -19,13 +19,13 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
-import { keyset, seal, sign, tokens, PQSError, PQSOpenError, PQSVerifyError } from '../../packages/ts/index.ts';
+import { keyset, seal, sign, tokens, PQLError, PQLOpenError, PQLVerifyError } from '../../packages/ts/index.ts';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
 const { values: args } = parseArgs({ options: { seconds: { type: 'string' }, seed: { type: 'string' } } });
-const SECONDS = Number(args.seconds ?? process.env.PQS_FUZZ_SECONDS ?? 6);
-const SEED = args.seed ?? process.env.PQS_FUZZ_SEED ?? crypto.randomBytes(8).toString('hex');
-const CRASH_DIR = process.env.PQS_FUZZ_CRASH_DIR ?? path.join(os.tmpdir(), 'pqs-fuzz-crashers');
+const SECONDS = Number(args.seconds ?? process.env.PQL_FUZZ_SECONDS ?? 6);
+const SEED = args.seed ?? process.env.PQL_FUZZ_SEED ?? crypto.randomBytes(8).toString('hex');
+const CRASH_DIR = process.env.PQL_FUZZ_CRASH_DIR ?? path.join(os.tmpdir(), 'pql-fuzz-crashers');
 
 // ---- deterministic PRNG (xorshift64*), so a crash reproduces with --seed ----
 let st = BigInt('0x' + SEED.padStart(16, '0').slice(-16)) || 1n;
@@ -42,7 +42,7 @@ const V = (n) => JSON.parse(fs.readFileSync(path.join(ROOT, 'spec/vectors', n), 
 const H = (s) => Buffer.from(s, 'hex');
 const allKeys = [...V('keys.json').keys.map((k) => ({ ...k })), ...V('suites.json').keys];
 const keysetOf = (purpose) => keyset.load({
-  pqs_keyset: 0, purpose,
+  pql_keyset: 0, purpose,
   keys: allKeys.filter((k) => k.purpose === purpose).map((k, i) => ({ kid: k.kid, suite: k.suite, status: i === 0 ? 'primary' : 'active', created: '2026-12-03T16:00:00Z', public: H(k.public).toString('base64url'), secret: H(k.seed).toString('base64url') })),
 });
 const SEAL_KS = keysetOf('seal'), SIGN_KS = keysetOf('sign'), TOKEN_KS = keysetOf('token');
@@ -103,7 +103,7 @@ const TARGETS = {
   envelope: {
     seeds: [...corpus('envelope'), ...[...validEnvelopes.keys()].map(H)],
     run(input) {
-      const r = expectOnly(() => seal.open(SEAL_KS, input), PQSOpenError);
+      const r = expectOnly(() => seal.open(SEAL_KS, input), PQLOpenError);
       if (r.ok && validEnvelopes.get(input.toString('hex')) !== r.value.toString('hex')) throw new Crash('modified envelope opened');
     },
   },
@@ -111,7 +111,7 @@ const TARGETS = {
     text: true,
     seeds: [...corpus('envelope-text').map(String), ...[...validEnvelopes.keys()].slice(0, 3).map((h) => seal.toText(H(h)))],
     run(input) {
-      const r = expectOnly(() => seal.open(SEAL_KS, input), PQSOpenError);
+      const r = expectOnly(() => seal.open(SEAL_KS, input), PQLOpenError);
       if (r.ok) {
         const bin = seal.fromText(input).toString('hex');
         if (validEnvelopes.get(bin) !== r.value.toString('hex')) throw new Crash('modified text envelope opened');
@@ -124,7 +124,7 @@ const TARGETS = {
       // Half the time the message is also mutated.
       const [m0] = sigPairs[rint(sigPairs.length)];
       const msg = rint(2) ? m0 : mutate(m0, [m0]);
-      const r = expectOnly(() => sign.verify(SIGN_KS, msg, input), PQSVerifyError);
+      const r = expectOnly(() => sign.verify(SIGN_KS, msg, input), PQLVerifyError);
       if (r.ok && !validSigs.has(msg.toString('hex') + ':' + input.toString('hex'))) throw new Crash('forged signature verified');
     },
   },
@@ -132,7 +132,7 @@ const TARGETS = {
     text: true,
     seeds: [...corpus('token').map(String), TOK.token],
     run(input) {
-      const r = expectOnly(() => tokens.check(TOKEN_KS, input, { iss: TOK.iss, aud: TOK.aud, now: TOK.now }), PQSVerifyError);
+      const r = expectOnly(() => tokens.check(TOKEN_KS, input, { iss: TOK.iss, aud: TOK.aud, now: TOK.now }), PQLVerifyError);
       if (r.ok && input !== TOK.token) throw new Crash('modified token checked');
     },
   },
@@ -140,7 +140,7 @@ const TARGETS = {
     text: true,
     seeds: corpus('keyset').map(String),
     run(input) {
-      const r = expectOnly(() => keyset.load(input), PQSError);
+      const r = expectOnly(() => keyset.load(input), PQLError);
       if (r.ok) {
         const once = keyset.serialize(r.value, { secret: true });
         if (keyset.serialize(keyset.load(once), { secret: true }) !== once) throw new Crash('keyset round trip unstable');

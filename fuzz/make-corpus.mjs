@@ -2,7 +2,7 @@
 //
 //   node fuzz/make-corpus.mjs
 //
-// Targets: envelope (PQS1 bytes), envelope-text (pqs1. text), signature (PQSG bytes), keyset (keyset
+// Targets: envelope (PQL1 bytes), envelope-text (pql1. text), signature (PQLG bytes), keyset (keyset
 // JSON text), token (JWS text). The fuzzers in fuzz/{ts,py,go} start from these seeds and also load
 // the vectors themselves for the keys.
 import fs from 'node:fs';
@@ -32,7 +32,7 @@ put('signature', 'cnsa-empty.bin', H(S.sign.find((v) => v.name === 'cnsa-empty')
 put('token', 'valid.txt', tok.valid[0].token);
 put('token', 'alg-none.txt', tok.negative.find((v) => v.name === 'alg-none').token);
 // Keyset files: public keysets built from the labelled public test keys (no secrets in the corpus).
-const pubKeyset = (purpose, ks) => JSON.stringify({ pqs_keyset: 0, purpose, keys: ks.map((k, i) => ({ kid: k.kid, suite: k.suite, status: i === 0 ? 'primary' : 'active', created: '2026-12-03T16:00:00Z', public: H(k.public).toString('base64url') })) }, null, 2) + '\n';
+const pubKeyset = (purpose, ks) => JSON.stringify({ pql_keyset: 0, purpose, keys: ks.map((k, i) => ({ kid: k.kid, suite: k.suite, status: i === 0 ? 'primary' : 'active', created: '2026-12-03T16:00:00Z', public: H(k.public).toString('base64url') })) }, null, 2) + '\n';
 put('keyset', 'default-seal-public.json', pubKeyset('seal', keys.keys.filter((k) => k.purpose === 'seal')));
 put('keyset', 'high-cnsa-sign-public.json', pubKeyset('sign', S.keys.filter((k) => k.purpose === 'sign')));
 put('keyset', 'token-public.json', pubKeyset('token', keys.keys.filter((k) => k.purpose === 'token')));

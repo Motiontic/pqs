@@ -1,10 +1,10 @@
 // uc8-legacy: the seeded legacy Node app (legacy-app/) behind HTTP, before and after the swap to
-// PQS (migrated.js). Internal Witness service; the harness drives it from scenario.mjs.
+// PQL (migrated.js). Internal Witness service; the harness drives it from scenario.mjs.
 //
 //   GET  /health                       up, and which mode
 //   GET  /status                       mode, record count, when the swap happened
 //   POST /admin/reset                  back to a fresh legacy app (new keys, empty store)
-//   POST /admin/swap                   migrate: new tokens ML-DSA-65, new records PQS1
+//   POST /admin/swap                   migrate: new tokens ML-DSA-65, new records PQL1
 //   POST /login        {sub}           issue a token (RS256 before the swap, ML-DSA-65 after)
 //   GET  /me           Bearer TOKEN    who am I; RS256 tokens keep working after the swap
 //   POST /records      {data}          store a record; returns {id, format}
@@ -30,7 +30,7 @@ const MAX_RECORDS = 10000;
 
 let state;
 function reset() {
-  state = { mode: 'legacy', auth: createAuth(), store: createStore(), pqs: null, records: new Map(), swappedAt: null };
+  state = { mode: 'legacy', auth: createAuth(), store: createStore(), pql: null, records: new Map(), swappedAt: null };
 }
 reset();
 
@@ -51,8 +51,8 @@ function verifyToken(token) {
     const c = state.auth.verify(token);
     return c ? { sub: c.sub, alg } : null;
   }
-  if (alg === 'ML-DSA-65' && state.pqs) {
-    const c = state.pqs.verify(token);
+  if (alg === 'ML-DSA-65' && state.pql) {
+    const c = state.pql.verify(token);
     return c ? { sub: c.sub, alg } : null;
   }
   return null;
@@ -98,9 +98,9 @@ async function handle(req, res) {
   if (m === 'GET' && p === '/.well-known/jwks.json') return send(res, 200, state.auth.jwks());
   if (m === 'POST' && p === '/admin/reset') { reset(); return send(res, 200, { mode: state.mode }); }
   if (m === 'POST' && p === '/admin/swap') {
-    if (!state.pqs) {
-      state.pqs = createMigrated({ issuer: ISSUER, audience: ISSUER });
-      state.mode = 'pqs';
+    if (!state.pql) {
+      state.pql = createMigrated({ issuer: ISSUER, audience: ISSUER });
+      state.mode = 'pql';
       state.swappedAt = new Date().toISOString();
     }
     return send(res, 200, { mode: state.mode });
@@ -108,7 +108,7 @@ async function handle(req, res) {
   if (m === 'POST' && p === '/login') {
     const body = await readJson(req);
     if (typeof body.sub !== 'string' || !/^[\w.@-]{1,64}$/.test(body.sub)) return send(res, 400, { error: 'sub must be 1-64 word characters' });
-    const token = state.mode === 'pqs' ? state.pqs.issue(body.sub) : state.auth.issue(body.sub);
+    const token = state.mode === 'pql' ? state.pql.issue(body.sub) : state.auth.issue(body.sub);
     return send(res, 200, { token, alg: tokenAlg(token) });
   }
   if (m === 'GET' && p === '/me') {
@@ -121,27 +121,27 @@ async function handle(req, res) {
     if (typeof body.data !== 'string') return send(res, 400, { error: 'data must be a string' });
     if (state.records.size >= MAX_RECORDS) return send(res, 507, { error: 'store full' });
     const pt = Buffer.from(body.data, 'utf8');
-    // After the swap every new record is a PQS1 envelope; the RSA-OAEP path is never used again.
-    const blob = state.mode === 'pqs' ? state.pqs.encrypt(pt) : state.store.encrypt(pt);
+    // After the swap every new record is a PQL1 envelope; the RSA-OAEP path is never used again.
+    const blob = state.mode === 'pql' ? state.pql.encrypt(pt) : state.store.encrypt(pt);
     const id = crypto.randomUUID();
     state.records.set(id, blob);
-    return send(res, 201, { id, format: blob.startsWith(RECORD_PREFIX) ? 'pqs1' : LEGACY_FORMAT });
+    return send(res, 201, { id, format: blob.startsWith(RECORD_PREFIX) ? 'pql1' : LEGACY_FORMAT });
   }
   const rec = /^\/records\/([0-9a-f-]{36})(\/raw)?$/.exec(p);
   if (m === 'GET' && rec) {
     const blob = state.records.get(rec[1]);
     if (blob === undefined) return send(res, 404, { error: 'no such record' });
-    const format = blob.startsWith(RECORD_PREFIX) ? 'pqs1' : LEGACY_FORMAT;
+    const format = blob.startsWith(RECORD_PREFIX) ? 'pql1' : LEGACY_FORMAT;
     if (rec[2]) return send(res, 200, { format, blob });
     try {
-      const pt = format === 'pqs1' ? state.pqs.decrypt(blob) : state.store.decrypt(blob);
+      const pt = format === 'pql1' ? state.pql.decrypt(blob) : state.store.decrypt(blob);
       return send(res, 200, { format, data: pt.toString('utf8') });
     } catch {
       return send(res, 500, { error: 'record could not be opened' });
     }
   }
   if (m === 'POST' && p === '/handshake') {
-    if (state.mode === 'pqs') return send(res, 410, { error: 'ECDH sessions are retired; data is sealed with PQS (X-Wing)' });
+    if (state.mode === 'pql') return send(res, 410, { error: 'ECDH sessions are retired; data is sealed with PQL (X-Wing)' });
     const body = await readJson(req);
     let pub;
     try { pub = Buffer.from(String(body.publicKey ?? ''), 'base64'); } catch { pub = Buffer.alloc(0); }

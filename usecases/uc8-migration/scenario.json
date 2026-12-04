@@ -1,6 +1,6 @@
 {
   "id": "uc8",
-  "title": "Migration: scan a legacy Node app and swap to PQS",
+  "title": "Migration: scan a legacy Node app and swap to PQL",
   "owner": "L10-scanner-cbom",
   "status": "active",
   "services": [
@@ -14,7 +14,7 @@
     "cbom validates against the official CycloneDX 1.7 schema",
     "cbom marks RS256, RSA-OAEP and ECDH-P256 quantum-vulnerable",
     "legacy app works before the swap (RS256 login, RSA-OAEP record, ECDH session)",
-    "swap to PQS",
+    "swap to PQL",
     "old tokens still work after swap",
     "old records still readable after swap",
     "new tokens work",

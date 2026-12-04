@@ -1,12 +1,12 @@
 // Conformance runner: the TS SDK against every file in spec/vectors (conformance/run.sh runs this).
 // Positive vectors must reproduce byte for byte; every negative vector must fail with the single
-// error type of its operation (PQSOpenError for open, PQSVerifyError for verify/check).
+// error type of its operation (PQLOpenError for open, PQLVerifyError for verify/check).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PQSOpenError, PQSVerifyError } from '../errors.ts';
+import { PQLOpenError, PQLVerifyError } from '../errors.ts';
 import * as keyset from '../keyset/index.ts';
 import type { Keyset } from '../keyset/index.ts';
 import * as seal from '../seal/index.ts';
@@ -29,7 +29,7 @@ const KEYS: Record<string, VKey> = Object.fromEntries((load('keys.json').keys as
 function keysetFrom(labels: string[]): Keyset {
   const purpose = KEYS[labels[0]].purpose;
   return keyset.load({
-    pqs_keyset: 0,
+    pql_keyset: 0,
     purpose,
     keys: labels.map((l, i) => ({
       kid: KEYS[l].kid,
@@ -42,10 +42,10 @@ function keysetFrom(labels: string[]): Keyset {
   });
 }
 
-test('vector files are tagged TEST ONLY with format pqs-vectors/v0', () => {
+test('vector files are tagged TEST ONLY with format pql-vectors/v0', () => {
   for (const f of ['keys.json', 'seal.json', 'seal-negative.json', 'sign.json', 'sign-negative.json', 'tokens.json']) {
     const j = load(f);
-    assert.equal(j.format, 'pqs-vectors/v0', f);
+    assert.equal(j.format, 'pql-vectors/v0', f);
     assert.match(j.note, /TEST ONLY/, f);
   }
 });
@@ -82,7 +82,7 @@ for (const v of sealV.vectors) {
 for (const v of load('seal-negative.json').vectors) {
   test(`seal-negative/${v.name}`, () => {
     const ks = keysetFrom(v.keyset);
-    assert.throws(() => seal.open(ks, v.text !== undefined ? v.text : H(v.envelope)), PQSOpenError);
+    assert.throws(() => seal.open(ks, v.text !== undefined ? v.text : H(v.envelope)), PQLOpenError);
   });
 }
 
@@ -105,7 +105,7 @@ for (const v of signV.vectors) {
 
 for (const v of load('sign-negative.json').vectors) {
   test(`sign-negative/${v.name}`, () => {
-    assert.throws(() => sign.verify(keysetFrom(v.keyset), H(v.message), H(v.signature)), PQSVerifyError);
+    assert.throws(() => sign.verify(keysetFrom(v.keyset), H(v.message), H(v.signature)), PQLVerifyError);
   });
 }
 
@@ -118,6 +118,6 @@ for (const v of tokV.valid) {
 }
 for (const v of tokV.negative) {
   test(`tokens-negative/${v.name}`, () => {
-    assert.throws(() => tokens.check(keysetFrom(tokV.keyset), v.token, { iss: v.iss, aud: v.aud, now: v.now }), PQSVerifyError);
+    assert.throws(() => tokens.check(keysetFrom(tokV.keyset), v.token, { iss: v.iss, aud: v.aud, now: v.now }), PQLVerifyError);
   });
 }

@@ -1,7 +1,7 @@
-// pqs.stream: chunked AEAD streams for large data (same bytes as the Go and Python SDKs).
+// pql.stream: chunked AEAD streams for large data (same bytes as the Go and Python SDKs).
 //
 //   stream  = record || chunk_0 || ... || chunk_last
-//   record  = data-key record of kind stream (pqs.rotate, 1271 bytes)
+//   record  = data-key record of kind stream (pql.rotate, 1271 bytes)
 //   chunk_i = AES-256-GCM(data key, nonce_i, aad, plaintext_i) || tag (16)
 //   nonce_i = 0x00 * 7 || u32(i) || final    (final = 0x01 on the last chunk)
 //   aad     = record[0:22]
@@ -13,9 +13,9 @@
 //   await pipeline(fs.createReadStream(src), (s) => stream.sealStream(ks, s), fs.createWriteStream(dst));
 //
 // A chunk's plaintext is yielded only after its tag verifies, but the stream is complete only when
-// openStream finishes without throwing: on PQSOpenError discard everything already consumed.
+// openStream finishes without throwing: on PQLOpenError discard everything already consumed.
 import crypto from 'node:crypto';
-import { PQSError, PQSOpenError } from '../errors.ts';
+import { PQLError, PQLOpenError } from '../errors.ts';
 import { asBytes } from '../internal/bytes.ts';
 import type { Keyset } from '../keyset/index.ts';
 import { KIND_STREAM, PREFIX_LEN, RECORD_LEN, newDataKey, openDataKey } from '../rotate/index.ts';
@@ -93,12 +93,12 @@ export async function* sealStream(keyset: Keyset, source: Source): AsyncGenerato
       q.push(asBytes(piece, 'stream data'));
       // Hold back a full chunk until more data arrives: only the end knows which chunk is last.
       while (q.length > CHUNK_SIZE) {
-        if (index >= MAX_CHUNKS) throw new PQSError('pqs: stream: too many chunks');
+        if (index >= MAX_CHUNKS) throw new PQLError('pql: stream: too many chunks');
         yield encrypt(dataKey, index++, false, ad, q.take(CHUNK_SIZE));
       }
     }
     if (q.length === CHUNK_SIZE) yield encrypt(dataKey, index++, false, ad, q.take(CHUNK_SIZE));
-    if (index > MAX_CHUNKS) throw new PQSError('pqs: stream: too many chunks');
+    if (index > MAX_CHUNKS) throw new PQLError('pql: stream: too many chunks');
     yield encrypt(dataKey, index, true, ad, q.take(q.length));
   } finally {
     dataKey.fill(0);
@@ -119,13 +119,13 @@ async function* openInner(keyset: Keyset, source: Source): AsyncGenerator<Buffer
     }
   };
   await fill(HEADER_LEN);
-  if (q.length < HEADER_LEN) throw new PQSError('truncated header');
+  if (q.length < HEADER_LEN) throw new PQLError('truncated header');
   const record = q.take(HEADER_LEN);
   const { dataKey } = openDataKey(keyset, record, KIND_STREAM);
   const ad = record.subarray(0, PREFIX_LEN);
   try {
     for (let index = 0; ; index++) {
-      if (index > MAX_CHUNKS) throw new PQSError('too many chunks');
+      if (index > MAX_CHUNKS) throw new PQLError('too many chunks');
       // One byte of look-ahead tells a full chunk that is not last from a cut stream.
       await fill(WIRE + 1);
       let final: boolean;
@@ -134,12 +134,12 @@ async function* openInner(keyset: Keyset, source: Source): AsyncGenerator<Buffer
         chunk = q.take(WIRE);
         final = false;
       } else if (q.length === WIRE) {
-        throw new PQSError('final chunk missing');
+        throw new PQLError('final chunk missing');
       } else {
         chunk = q.take(q.length);
         final = true;
       }
-      if (chunk.length < TAG_LEN) throw new PQSError('truncated chunk');
+      if (chunk.length < TAG_LEN) throw new PQLError('truncated chunk');
       const pt = decrypt(dataKey, index, final, ad, chunk);
       if (pt.length) yield pt;
       if (final) return;
@@ -151,12 +151,12 @@ async function* openInner(keyset: Keyset, source: Source): AsyncGenerator<Buffer
 
 /**
  * Open stream bytes given as pieces of any size (a Node Readable works); yields verified plaintext.
- * Any failure throws the single PQSOpenError.
+ * Any failure throws the single PQLOpenError.
  */
 export async function* openStream(keyset: Keyset, source: Source): AsyncGenerator<Buffer> {
   try {
     yield* openInner(keyset, source);
   } catch {
-    throw new PQSOpenError('pqs: open failed');
+    throw new PQLOpenError('pql: open failed');
   }
 }
