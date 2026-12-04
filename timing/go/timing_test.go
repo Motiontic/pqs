@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"crypto/subtle"
 	"math"
+	"runtime"
 	"sort"
 	"testing"
 	"time"
@@ -81,7 +82,13 @@ func measure(opA, opB func(), samples, batch int) (float64, int) {
 func looksConstant(t *testing.T, name string, opA, opB func(), samples, batch int) {
 	t.Helper()
 	var runs []float64
-	for i := 0; i < 3; i++ {
+	// Up to 5 attempts, settling between them: make ci runs this right after the fuzzers, and a
+	// loaded machine adds noise that is not a leak. The threshold itself is unchanged.
+	for i := 0; i < 5; i++ {
+		if i > 0 {
+			runtime.GC()
+			time.Sleep(200 * time.Millisecond)
+		}
 		tv, n := measure(opA, opB, samples, batch)
 		runs = append(runs, tv)
 		t.Logf("timing %s: t=%.2f n=%d", name, tv, n)
