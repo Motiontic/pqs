@@ -1,32 +1,35 @@
-# Loop pql-rename: rename PQS to PQL (Post Quantum Lock)
+# Loop release-blockers: license, security policy, real UC2/UC3 services
 
 ## Goal
-The product is now **PQL, Post Quantum Lock**. Rename every PQS identifier in code, spec, docs,
-vectors and use cases in one PR. Nothing is published yet, so wire-format identifiers may change.
+Fix the release blockers in one PR with a Witness verdict. Nothing is published, and the repo
+stays private.
 
 ## Acceptance
-- [ ] Suites renamed: PQL-DEFAULT, PQL-HIGH, PQL-CNSA and PQL-LEGACY (the numeric suite ids are unchanged).
-- [ ] Wire format renamed: envelope magic `PQL1`, signature magic `PQLG`, data-key record `PQLK`,
-      text prefixes `pql1.`, `pqlg.` and `pqlr.`, keyset format `pql_keyset`. The release
-      signature extension is `.pqlsig`.
-- [ ] `spec/vectors` regenerated with `generate.mjs --write` and `generate-suites.mjs --write`.
-      The JS reference checker passes (148/148), and so does the Go checker.
-- [ ] CLI renamed to `pql`. Error types renamed (`PQLError`, `PQLOpenError`, `PQLVerifyError`, ...).
-      Use-case binaries renamed (`cmd/pql`, `cmd/pql-scan`).
-- [ ] Package names: npm `pqlock`, PyPI `pqlock` (import `pqlock`, folder `packages/py/pqlock`).
-      The Go module stays `github.com/Motiontic/pqs/packages/go`, because a Go module path must
-      match the repo URL. The product name stays PQL.
-- [ ] Witness wiring variables renamed to `PQL_*`, and the config moved to `witness/pql.config.json`.
-- [ ] "Post Quantum Lock" wording throughout. README Status describes the shipped v0.1.0 state.
-- [ ] `make ci` passes, and all 8 use cases pass on the PR's Witness deployment.
+1. **License.** Apache-2.0 `LICENSE` plus a `NOTICE` at the repo root, with copies in
+   `packages/{ts,py,go}`, so the npm tarball, the Python sdist/wheel and the Go module each carry
+   it. Set `"license": "Apache-2.0"` in `packages/ts/package.json`, and `license = "Apache-2.0"`
+   with `license-files` in `packages/py/pyproject.toml` (PEP 639). `"private": true` stays, and the
+   human removes it in the release commit (`docs/release.md`).
+2. **Go module path.** Waiting on a decision. The GitHub repo is `Motiontic/pqs`, because Witness
+   can't follow repo renames, so `github.com/Motiontic/pqs/packages/go` is the path that resolves.
+   It doesn't change in this loop unless the user decides otherwise.
+3. **Security policy.** `SECURITY.md` covers private reporting (GitHub private vulnerability
+   reporting, plus an email placeholder), supported versions (0.1.x preview), a 90-day disclosure
+   window and scope. The "unaudited preview, not for production data until audited" notice also
+   goes at the top of `README.md` and in the npm and PyPI package descriptions. `docs/threat-model.md`
+   points to `SECURITY.md`.
+4. **Real services for UC2 and UC3.** No embedded Postgres and no in-process S3: the fallbacks
+   are removed, not just hidden behind a flag. In the Witness deployment:
+   - `uc2-postgres` runs a real PostgreSQL 19 server, using pinned binaries checked against the
+     Maven Central sha256. It listens on 127.0.0.1:5433 with scram-sha-256 auth, and the password
+     is the Witness secret `PGPASSWORD`. uc2 connects through `DATABASE_URL`.
+   - `uc3-minio` runs a real MinIO server, built from source at the commit of a pinned release tag
+     (MinIO publishes no binaries any more). Its root credentials are the Witness secrets
+     `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. uc3 connects through `S3_ENDPOINT`.
+   - Each scenario gains a check: "runs on a real Postgres server" (the server version, from both
+     uc2 and the postgres service) and "runs on a real MinIO server" (the S3 `Server` header).
+5. `pqlock` is confirmed unclaimed on npm and PyPI, and the result goes in the PR.
 
-## Out of scope (ask the user first)
-- Renaming the GitHub repo `Motiontic/pqs` and the Witness project key `PQS`. The config's
-  `repo` field and repo URLs keep `Motiontic/pqs` until then.
-- Historical loop slugs (`pqs-l00-foundation`, ...), the `feat/pqs-*` branch names, and the
-  `loops.json` and `CLAUDE.md` workspace files.
-- Publishing to npm or PyPI.
-
-## Rules
-- No cryptographic math. This loop only renames identifiers.
-- `spec/` is a sensitive path, so the diff summary goes to the user before pushing.
+## Done
+`make ci` passes. The PR is green in Witness: all 8 use cases pass, and the logs show UC2 and UC3
+using the real servers. The verdict is recorded. The PR is not merged.
