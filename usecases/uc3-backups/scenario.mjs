@@ -1,4 +1,4 @@
-// uc3 scenario: streamed, sealed backups (Python worker uc3-backup + S3-compatible storage).
+// uc3 scenario: streamed, sealed backups (Python worker uc3-backup + a real MinIO server, uc3-minio).
 // Contract: usecases/harness/lib.js (run(ctx) -> { checks: [{ name, ok, detail }] }).
 //
 // Checks: a 100 MB backup streams in and out; truncation, chunk reorder and chunk swap are
@@ -15,7 +15,7 @@ export async function run(ctx) {
   try {
     return await scenario(ctx, state);
   } finally {
-    // The embedded object store keeps objects in memory: never leave 200 MB behind per run.
+    // Never leave 200 MB of test backups behind in the object store per run.
     for (const name of state.created) {
       try { await ctx.fetch(new URL(`/backups/${name}`, ctx.urls['uc3-backup']), { method: 'DELETE', signal: AbortSignal.timeout(5000) }); } catch { /* best effort */ }
     }
@@ -44,6 +44,17 @@ async function scenario(ctx, state) {
   const restore = (name, body = {}) => call('POST', `/backups/${name}/restore`, body);
   const tamper = (name, op, into, other) => call('POST', `/backups/${name}/tamper`, { op, into, ...(other ? { other } : {}) });
   const wire = (n) => pql.stream.HEADER_LEN + Math.floor(n / pql.stream.CHUNK_SIZE) * (pql.stream.CHUNK_SIZE + 16) + (n % pql.stream.CHUNK_SIZE) + 16;
+
+  // 0. a real S3-compatible server (the uc3-minio service), not an in-process stand-in ------------
+  // The worker reports the S3 server's own Server header ("MinIO") and its endpoint, the uc3-minio
+  // service. (MinIO has no /health route, so uc3-minio is not in scenario.json services.)
+  // The endpoint must be the uc3-minio service itself (PQL_UC3_MINIO_URL), not any server that
+  // happens to answer "Server: MinIO".
+  const h = await call('GET', '/health');
+  const minio = process.env.PQL_UC3_MINIO_URL;
+  check('runs on a real MinIO server',
+    h.status === 200 && Boolean(minio) && h.json?.storage === `MinIO at ${minio}`,
+    { backup_storage: h.json?.storage, uc3_minio: minio ?? null });
 
   // 1. 100 MB streams in and out ------------------------------------------------------------------
   const big = `${run}-big`;

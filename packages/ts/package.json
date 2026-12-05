@@ -3,7 +3,8 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "description": "PQL post-quantum lock SDK for Node (TypeScript, run with Node >= 26 type stripping)",
+  "description": "UNAUDITED PREVIEW, not for production data until audited. PQL (Post Quantum Lock) post-quantum SDK for Node (TypeScript, run with Node >= 26 type stripping)",
+  "license": "Apache-2.0",
   "engines": {
     "node": ">=26"
   },
@@ -16,6 +17,8 @@
   "files": [
     "**/*.ts",
     "!**/*.test.ts",
-    "!test/**"
+    "!test/**",
+    "LICENSE",
+    "NOTICE"
   ]
 }

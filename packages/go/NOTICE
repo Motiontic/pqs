@@ -1,0 +1,8 @@
+PQL (Post Quantum Lock)
+Copyright 2026 Motiontic
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+PQL implements no cryptographic primitives itself. It calls the platform engines:
+Node.js node:crypto (OpenSSL), pyca/cryptography (OpenSSL) and the Go standard library,
+each under its own license.

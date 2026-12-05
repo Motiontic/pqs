@@ -4,10 +4,12 @@
   "owner": "L06-seal-data",
   "status": "active",
   "services": [
-    "uc2-customers"
+    "uc2-customers",
+    "uc2-postgres"
   ],
   "runner": "scenario.mjs",
   "checks": [
+    "runs on a real Postgres server",
     "field round-trip",
     "ciphertext moved to another row fails",
     "rotation without downtime",

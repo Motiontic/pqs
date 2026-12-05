@@ -16,7 +16,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
@@ -37,12 +36,10 @@ var (
 )
 
 type app struct {
-	mu          sync.Mutex
-	pool        *pgxpool.Pool
-	dbMode      string
-	dbErr       error
-	embedded    *embeddedpostgres.EmbeddedPostgres
-	embeddedDir string
+	mu     sync.Mutex
+	pool   *pgxpool.Pool
+	dbMode string
+	dbErr  error
 
 	ks atomic.Pointer[keyset.Keyset]
 	// Writers hold the read side while they seal and insert; dropping old keys after rotation

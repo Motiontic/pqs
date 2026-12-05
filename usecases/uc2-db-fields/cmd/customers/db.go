@@ -2,32 +2,27 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"log"
 	"os"
-	"path/filepath"
 	"sort"
-	"strconv"
 	"time"
 
-	embeddedpostgres "github.com/fergusstrange/embedded-postgres"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Motiontic/pqs/usecases/uc2-db-fields/migrations"
 )
 
-// startDB connects to DATABASE_URL, or starts an embedded Postgres, then migrates. It sets
+// startDB connects to the Postgres server in DATABASE_URL (in Witness: the uc2-postgres service,
+// a real PostgreSQL server; the password comes from PGPASSWORD), then migrates. There is no
+// embedded or in-process fallback: without DATABASE_URL the service stays unhealthy. It sets
 // app.pool last, so /health turns green only when the schema exists.
 func (a *app) startDB(ctx context.Context) error {
 	url := os.Getenv("DATABASE_URL")
-	mode := "external"
 	if url == "" {
-		mode = "embedded"
-		var err error
-		if url, err = a.startEmbedded(); err != nil {
-			return err
-		}
+		return errors.New("DATABASE_URL is not set: uc2 needs a Postgres server")
 	}
 	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
@@ -43,48 +38,26 @@ func (a *app) startDB(ctx context.Context) error {
 			}
 			pool.Close()
 		}
-		if attempt >= 30 || ctx.Err() != nil {
+		if attempt >= 60 || ctx.Err() != nil {
 			return fmt.Errorf("connect: %w", err)
 		}
 		time.Sleep(time.Second)
+	}
+	var version string
+	if err := pool.QueryRow(ctx, "SHOW server_version").Scan(&version); err != nil {
+		pool.Close()
+		return fmt.Errorf("server version: %w", err)
 	}
 	if err := migrate(ctx, pool); err != nil {
 		pool.Close()
 		return err
 	}
+	server := fmt.Sprintf("PostgreSQL %s at %s:%d", version, cfg.ConnConfig.Host, cfg.ConnConfig.Port)
 	a.mu.Lock()
-	a.pool, a.dbMode = pool, mode
+	a.pool, a.dbMode = pool, server
 	a.mu.Unlock()
-	log.Printf("%s: database ready (%s)", service, mode)
+	log.Printf("%s: database ready (%s)", service, server)
 	return nil
-}
-
-func (a *app) startEmbedded() (string, error) {
-	dir, err := os.MkdirTemp("", "uc2-pg-")
-	if err != nil {
-		return "", err
-	}
-	port := uint32(54329)
-	if p, err := strconv.ParseUint(os.Getenv("UC2_PG_PORT"), 10, 16); err == nil && p > 0 {
-		port = uint32(p)
-	}
-	cache := os.Getenv("UC2_PG_CACHE") // reuse downloaded binaries across runs when set
-	if cache == "" {
-		cache = filepath.Join(dir, "cache")
-	}
-	cfg := embeddedpostgres.DefaultConfig().
-		Port(port).Database("uc2").Username("uc2").Password("uc2-local-only").
-		RuntimePath(filepath.Join(dir, "run")).DataPath(filepath.Join(dir, "data")).
-		BinariesPath(filepath.Join(dir, "bin")).CachePath(cache).
-		StartTimeout(2 * time.Minute).Logger(os.Stderr)
-	pg := embeddedpostgres.NewDatabase(cfg)
-	if err := pg.Start(); err != nil {
-		return "", fmt.Errorf("embedded postgres: %w", err)
-	}
-	a.mu.Lock()
-	a.embedded, a.embeddedDir = pg, dir
-	a.mu.Unlock()
-	return cfg.GetConnectionURL() + "?sslmode=disable", nil
 }
 
 func migrate(ctx context.Context, pool *pgxpool.Pool) error {
@@ -110,9 +83,5 @@ func (a *app) close() {
 	defer a.mu.Unlock()
 	if a.pool != nil {
 		a.pool.Close()
-	}
-	if a.embedded != nil {
-		_ = a.embedded.Stop()
-		_ = os.RemoveAll(a.embeddedDir)
 	}
 }

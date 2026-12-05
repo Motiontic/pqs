@@ -62,5 +62,5 @@ envelope and keyset formats) and nothing else. It never implements primitive mat
 
 ## Reporting
 
-Report vulnerabilities privately to the maintainers (GitHub security advisory on `Motiontic/pqs`),
-not in a public issue.
+Report vulnerabilities privately. Do not open a public issue. See [SECURITY.md](../SECURITY.md) for how
+to report, the 90-day disclosure window and what is in scope.

@@ -26,8 +26,9 @@ v0.1.0 ships three packages from one commit on `main`:
 1. On the merge commit on `main`: `make ci` green, all 8 use cases pass on a fresh
    `witness base-deploy`.
 2. `PQL_KEEP_TAG=1 make release-dry-run`, review the listings, then `git push origin packages/go/v0.1.0`.
-3. npm: `packages/ts/package.json` is `"private": true` on purpose; remove it (and add a `license`
-   once one is chosen) in the release commit, then `npm publish --access public`.
+3. npm: `packages/ts/package.json` is `"private": true` on purpose; remove it in the release
+   commit (the `Apache-2.0` license field and the LICENSE/NOTICE files are already in place), then
+   `npm publish --access public`.
 4. PyPI: `python -m build packages/py && twine upload dist/*` with a scoped API token.
 5. Sign the release artifacts with the release keyset: `pql sign --release -k release.key FILE`
    (`usecases/uc4-release-signing`), publish the `.pqlsig` next to each file.

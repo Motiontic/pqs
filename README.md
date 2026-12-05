@@ -1,5 +1,9 @@
 # PQL · Post Quantum Lock
 
+> **Unaudited preview.** PQL 0.1.x has not been independently audited. Do not use it to protect
+> production data until an external audit is published. Report vulnerabilities privately; see
+> [SECURITY.md](SECURITY.md). Licensed under [Apache-2.0](LICENSE).
+
 Developer-first post-quantum cryptography: `seal`/`open`, `sign`/`verify`, keysets, hybrid by default,
 plus `pql scan` and a CBOM. Wraps validated engines only (Node crypto, pyca/cryptography, Go stdlib).
 
@@ -32,7 +36,7 @@ v0.1.0 is built, but nothing is published yet. All 12 loops (L00 to L11) are mer
     spec/            v0 wire format (envelope, suites, keyset, tokens) + vectors and reference checker
     packages/ts      TypeScript SDK (Node >= 26, runs .ts directly)     packages/<lang>/<module>/
     packages/py      Python SDK (package pqlock)                        packages/py/pqlock/<module>/
-    packages/go      Go SDK (module github.com/Motiontic/pqs/packages/go)
+    packages/go      Go SDK (module github.com/Motiontic/pqs/packages/go; "pqs" is the repo name, kept on purpose)
     conformance/     per-SDK vector runs; L04 adds the cross-language matrix
     usecases/        harness (port 8000) + uc1..uc8, each with scenario.json
     witness/         Witness RepoConfig

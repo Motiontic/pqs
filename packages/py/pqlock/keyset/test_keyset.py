@@ -206,6 +206,12 @@ class KeysetLoadRejects(unittest.TestCase):
             with self.subTest(junk), self.assertRaises(KeysetError):
                 keyset.load(junk)
 
+    def test_non_string_purpose(self) -> None:
+        # Regression (fuzz py keyset crasher): an unhashable purpose raised TypeError, not KeysetError.
+        for purpose in ([], ["seal"], {}, {"seal": 1}, 1, None):
+            with self.subTest(purpose=purpose), self.assertRaises(KeysetError):
+                keyset.load({"pql_keyset": 0, "purpose": purpose, "keys": [{}]})
+
 
 if __name__ == "__main__":
     unittest.main()

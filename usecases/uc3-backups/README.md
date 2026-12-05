@@ -8,10 +8,12 @@ nonce carries the chunk index and a final flag. It is uploaded as a multipart up
 so memory stays bounded. A restore streams the object back through `stream.open_iter` into a temp
 file that is kept only when the whole stream verifies.
 
-Object storage: `S3_ENDPOINT` (+ `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, `S3_BUCKET`) when
-set; otherwise an in-process S3-compatible server (`moto[server]`'s `ThreadedMotoServer`) on
-127.0.0.1:8399 (`UC3_S3_PORT`). Witness has no MinIO, so the in-process server is what runs there.
-`/health` is 200 only once the bucket exists. The worker's keyset is generated in memory.
+Object storage is a real MinIO server. In Witness it is the `uc3-minio` service
+(`usecases/infra/minio.mjs`): MinIO RELEASE.2025-10-15T17-29-55Z, built from source at a pinned
+commit by `scripts/infra.py`, because MinIO no longer publishes binaries. The worker uses
+`S3_ENDPOINT` with `AWS_ACCESS_KEY_ID` / `AWS_SECRET_ACCESS_KEY` (Witness secrets, also MinIO's
+root user) and `S3_BUCKET`. There is no in-process fallback. `/health` is 200 only once the bucket
+exists, and it reports the server from its `Server` header (`"storage": "MinIO at ..."`). The worker's keyset is generated in memory.
 
 Checks (`scenario.mjs`):
 - 100 MB file streams: a 100 MiB backup seals, uploads, downloads and opens; sha256 matches
