@@ -1,0 +1,22 @@
+name: Bug report
+description: Something in PQL does not work as documented (not a security problem; see SECURITY.md)
+labels: [bug]
+body:
+  - type: dropdown
+    id: component
+    attributes:
+      label: Component
+      options: [Node.js SDK (pqlock on npm), Python SDK (pqlock on PyPI), Go SDK, pql CLI, spec / docs]
+    validations: { required: true }
+  - type: input
+    id: version
+    attributes:
+      label: PQL version, and runtime version
+      placeholder: "pqlock 0.1.0, Node 26.10.0 / Python 3.13 / Go 1.27.4"
+    validations: { required: true }
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what you expected
+      description: A minimal reproduction helps most. Never paste private keysets or real secrets.
+    validations: { required: true }

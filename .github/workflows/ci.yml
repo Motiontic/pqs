@@ -1,0 +1,67 @@
+# make ci on every PR and on main. The 8 use cases run against real services in a Witness sandbox
+# (witness/pql.config.json); this workflow covers the build, the tests and the release packaging.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  PQL_SKIP_INFRA: "1"   # Postgres/MinIO are only needed by the use cases, which run in Witness
+
+jobs:
+  ci:
+    name: make ci
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .toolchain
+            ~/go/pkg/mod
+          key: toolchain-${{ runner.os }}-${{ hashFiles('scripts/toolchain.sh', '**/requirements*.txt', '**/package-lock.json', '**/go.sum') }}
+      - name: toolchain, lint, unit, vectors, conformance, build
+        run: make toolchain lint unit vectors conformance build
+      - name: release dry run (pack npm + PyPI, install both, smoke-test)
+        run: |
+          git config user.name "pql ci"
+          git config user.email "ci@invalid"
+          make release-dry-run
+
+  # Statistical timing tests and time-boxed random fuzzing are noisy on shared runners: they run
+  # on every change but do not block a merge. A real finding still shows up as a failed job.
+  hardening:
+    name: timing + fuzz (non-blocking)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .toolchain
+            ~/go/pkg/mod
+          key: toolchain-${{ runner.os }}-${{ hashFiles('scripts/toolchain.sh', '**/requirements*.txt', '**/package-lock.json', '**/go.sum') }}
+      - name: timing and fuzz
+        run: make toolchain timing fuzz

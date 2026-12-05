@@ -1,34 +1,66 @@
 # Releasing
 
-v0.1.0 ships three packages from one commit on `main`:
+A release ships from one commit on `main`:
 
-| Package | Registry | Version source | Name |
+| Artifact | Where | Version source | Name |
 |---|---|---|---|
-| TypeScript | npm | `packages/ts/package.json` | `pqlock` |
-| Python | PyPI | `packages/py/pyproject.toml` | `pqlock` |
-| Go | module proxy via tag | git tag `packages/go/v0.1.0` | `github.com/Motiontic/pqs/packages/go` |
+| Node.js SDK | npm | `packages/ts/package.json` | `pqlock` (compiled `dist/`, built by `prepack`) |
+| Python SDK | PyPI | `packages/py/pyproject.toml` | `pqlock` |
+| Go SDK | module proxy, via tag | git tag `packages/go/vX.Y.Z` | `github.com/Motiontic/pqs/packages/go` |
+| CLI | GitHub Release `vX.Y.Z` | `scripts/release-cli.sh X.Y.Z` | `pql_X.Y.Z_<os>_<arch>`, `SHA256SUMS`, `.pqlsig` |
 
 ## Dry run (no credentials, nothing published)
 
-    make release-dry-run          # scripts/ci/release.sh
+    make release-dry-run          # scripts/ci/release.sh; CI runs it on every PR
 
-1. Checks that the TS and Python versions equal `VERSION` (default 0.1.0).
-2. `npm pack --dry-run` in `packages/ts`: lists the tarball; fails if tests, `.key`, `.pem` or
-   `.env` files would ship (`files` in package.json excludes `*.test.ts` and `test/`).
-3. Builds the Python sdist and wheel in a temporary venv (`python -m build`), lists both, fails on
-   key or env files.
-4. `go mod verify`, `go list ./...`, then creates the annotated tag `packages/go/v0.1.0` locally,
-   prints it with `git tag -n`, and **deletes it again** (`PQL_KEEP_TAG=1` keeps it). Nothing is
-   pushed.
+1. **Versions:** the TS and Python versions must equal `VERSION` (default 0.1.0).
+2. **npm:**
+   - `npm pack` builds `dist/` and checks that the tarball has `dist/index.js` and
+     `dist/index.d.ts`, with no `.ts` sources, tests, keys or `.env` files.
+   - It then **installs the tarball into an empty project** and runs
+     `scripts/ci/smoke/smoke.mjs` (seal/open, sign/verify, tokens).
+3. **PyPI:**
+   - It builds the sdist and the wheel and lists their contents. Key and env files fail the step.
+   - It then **installs the wheel into a fresh venv** and runs `scripts/ci/smoke/smoke.py` from
+     outside the repo.
+4. **Go:** it runs `go mod verify` and `go list ./...`, then creates the annotated tag
+   `packages/go/vX.Y.Z` locally and **deletes it again**. Set `PQL_KEEP_TAG=1` to keep it.
 
-## The real release (a human does this, after the L11 PR is merged)
+## The release (done from a maintainer's machine)
 
-1. On the merge commit on `main`: `make ci` green, all 8 use cases pass on a fresh
-   `witness base-deploy`.
-2. `PQL_KEEP_TAG=1 make release-dry-run`, review the listings, then `git push origin packages/go/v0.1.0`.
-3. npm: `packages/ts/package.json` is `"private": true` on purpose; remove it in the release
-   commit (the `Apache-2.0` license field and the LICENSE/NOTICE files are already in place), then
-   `npm publish --access public`.
-4. PyPI: `python -m build packages/py && twine upload dist/*` with a scoped API token.
-5. Sign the release artifacts with the release keyset: `pql sign --release -k release.key FILE`
-   (`usecases/uc4-release-signing`), publish the `.pqlsig` next to each file.
+Do these steps in order, on the release commit on `main`.
+
+1. **Green.**
+   - `make ci` and `make release-dry-run` pass.
+   - GitHub CI is green.
+   - All 8 use cases pass on a fresh `witness base-deploy`.
+2. **Tags:**
+
+       git tag -a vX.Y.Z -m "PQL vX.Y.Z"
+       git tag -a packages/go/vX.Y.Z -m "PQL Go SDK vX.Y.Z"
+       git push origin vX.Y.Z packages/go/vX.Y.Z
+
+3. **CLI archives**, signed with the private release keyset (it is kept outside the repo; its
+   public half is `release/pql-release.public.json`):
+
+       PQL_RELEASE_KEY=~/.config/pql/release-signing.keyset.json scripts/release-cli.sh X.Y.Z
+       gh release create vX.Y.Z dist/cli-X.Y.Z/* --title "PQL vX.Y.Z" --notes-file <section of CHANGELOG.md>
+
+4. **npm**, with the maintainer logged in (`npm login`, with 2FA):
+
+       cd packages/ts && npm publish --access public      # prepack builds dist/
+
+5. **PyPI**, using a token in `~/.pypirc`, scoped to the `pqlock` project after the first upload:
+
+       python -m build --outdir dist/py packages/py && twine check dist/py/* && twine upload dist/py/*
+
+6. **Verify from the public registries** in an empty directory:
+   - `npm install pqlock`, `pip install pqlock` and `go get …@vX.Y.Z`;
+   - run `scripts/ci/smoke/smoke.mjs` and `scripts/ci/smoke/smoke.py` against them;
+   - run `pql verify --release` on one downloaded archive.
+
+## After a release
+
+- Bump the versions in `packages/ts/package.json` and `packages/py/pyproject.toml` in the next
+  PR that changes the API.
+- Start a new `## [Unreleased]` section in `CHANGELOG.md`.

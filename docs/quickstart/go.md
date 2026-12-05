@@ -5,6 +5,14 @@ PQL for Go uses only the standard library (`crypto/mlkem`, `crypto/mldsa`, `cryp
 
     go get github.com/Motiontic/pqs/packages/go@v0.1.0      # tag packages/go/v0.1.0
 
+The import path says `pqs` because that is the repository's name (`Motiontic/pqs`). It is the same
+project as `pqlock` on npm and PyPI.
+
+The `pql` CLI (keys, seal, open, sign, verify, scan, cbom) ships as signed binaries on
+[GitHub Releases](https://github.com/Motiontic/pqs/releases). To build it from source instead, run
+`git clone https://github.com/Motiontic/pqs && cd pqs/cli && go build -o pql .`. Verify a download
+against the release key as shown in [release/README.md](../../release/README.md).
+
 The full program is [`docs/examples/go/main.go`](../examples/go/main.go).
 
 ## 1. Keys
