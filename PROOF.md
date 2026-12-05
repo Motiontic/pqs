@@ -66,7 +66,7 @@ numbers before any decode, parse, sized allocation or crypto. Wire bytes do not 
     - Nit: some over-limit tests didn't prove the order.
     - Nit: a copy before the size check.
   - Security review: no critical or important findings. 4 nits, all fixed. No new oracle, no fail-open path, no constant-time regression, no secrets. All four workflow SHAs match their tags.
-- **Witness:** running on this PR; result posted below.
+- **Witness:** PQS-18 passes **8 of 8** use cases against real Postgres and MinIO ([report](https://app.witness.motiontic.com/d/PQS-18/report/1)).
 
 ### Risk
 - **Behavior change, so the next release is 0.2.0.** Inputs over the new limits that 0.1.0 accepted are now rejected. That includes `open` of an envelope sealed by 0.1.0 from more than 64 MiB of plaintext. Fix for such data: open it with 0.1.0, then re-seal it with `stream`. CHANGELOG `Unreleased` records this.
