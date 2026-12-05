@@ -14,3 +14,4 @@ usecases/*/bin/
 
 # npm build output (packages/ts, built by `npm run build` / prepack)
 packages/ts/dist/
+/dist/
