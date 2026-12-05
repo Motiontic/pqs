@@ -245,8 +245,8 @@ def load(source: Source) -> Keyset:
     One strict rule, the same in every SDK: strict UTF-8 with no BOM; member names exact and
     case-sensitive, unknown members rejected (top level and per key); ``pql_keyset`` the JSON integer
     0 (not ``0.0``, ``0e0`` or ``false``); ``created`` as ``YYYY-MM-DDTHH:MM:SS[.fraction]Z`` with a
-    real date and time; every key private or every key public. A duplicate member name: the last
-    one wins.
+    real date and time; every key private or every key public; a member name repeated in any
+    object is rejected; ``null`` is never a value (spec/keyset.md section 4.1).
 
     A path must come from the application (its configuration), never from a request: PQL reads
     whatever file it is given. Only MAX_KEYSET_BYTES + 1 bytes are read; OSError (missing file, no

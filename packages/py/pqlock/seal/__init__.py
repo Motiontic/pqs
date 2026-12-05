@@ -107,8 +107,8 @@ def open(envelope: bytes | str, keyset: Keyset) -> bytes:  # noqa: A001 - spec v
         raise TypeError("keyset must be a pqlock.keyset.Keyset")
     try:
         return _open(envelope, keyset)
-    except _fips._Refused:  # the suite is in the clear header: naming FIPS mode reveals nothing
-        raise OpenError("pql: open failed: FIPS mode allows only PQL-CNSA envelopes") from None
+    except _fips._Refused as e:  # the suite is in the clear header: naming FIPS mode reveals nothing
+        raise OpenError(str(e)) from None
     except Exception as e:  # one error type, no oracle
         _log.debug("pql: open failed: %r", e)
         raise OpenError("pql: open failed") from None

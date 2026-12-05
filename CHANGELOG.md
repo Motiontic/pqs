@@ -50,6 +50,11 @@ wire format.
   parses keyset files by the strict rules in [spec/keyset.md](spec/keyset.md) §4.1 (valid UTF-8,
   no BOM, exact member names that appear once per object, no `null`, `pql_keyset` written `0`, a
   real `...Z` time in `created`). Files that some SDKs accepted before may now fail to load.
+- Python `tokens.check` now rejects tokens whose claims break the rules in
+  [spec/tokens.md](spec/tokens.md) §1 (an empty `jti` or `aud` element, a non-string `sub`), as
+  TS and Go already did.
+- Go: `keyset.Key.TokPriv` is now a `*core.TokenPrivate` (it was `*mldsa.PrivateKey`), so it
+  never prints its seed. Use the `tokens` package rather than the field.
 - Asking for secrets from a public keyset (`serialize(ks, {secret: true})`, `dump(ks,
   secret=True)`, `MarshalSecret`) fails instead of writing the public form.
 

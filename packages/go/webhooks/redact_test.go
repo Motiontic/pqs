@@ -65,3 +65,15 @@ func TestSigningKeyNeverPrintsSeed(t *testing.T) {
 		t.Fatalf("got %q\n%s", fmt.Sprint(k), all)
 	}
 }
+
+// A zero-value SigningKey has no key: its accessors return empty values instead of panicking.
+func TestZeroSigningKeyAccessors(t *testing.T) {
+	var k SigningKey
+	if k.KeyID() != "" || k.Public() != nil || k.Seed() != nil {
+		t.Fatal("zero-value SigningKey returned key material")
+	}
+	var p *SigningKey
+	if p.KeyID() != "" || p.Public() != nil || p.Seed() != nil {
+		t.Fatal("nil *SigningKey returned key material")
+	}
+}

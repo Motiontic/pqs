@@ -146,13 +146,28 @@ func KeyID(public []byte) (string, error) {
 }
 
 // KeyID returns the key's kid.
-func (k *SigningKey) KeyID() string { return k.kid }
+func (k *SigningKey) KeyID() string {
+	if k == nil || k.signingKey == nil {
+		return ""
+	}
+	return k.kid
+}
 
 // Public returns a copy of the 1312-byte public key.
-func (k *SigningKey) Public() []byte { return bytes.Clone(k.public) }
+func (k *SigningKey) Public() []byte {
+	if k == nil || k.signingKey == nil {
+		return nil
+	}
+	return bytes.Clone(k.public)
+}
 
 // Seed returns a copy of the 32-byte secret seed. It is a secret: never log or commit it.
-func (k *SigningKey) Seed() []byte { return bytes.Clone(*k.seed) }
+func (k *SigningKey) Seed() []byte {
+	if k == nil || k.signingKey == nil || k.seed == nil {
+		return nil
+	}
+	return bytes.Clone(*k.seed)
+}
 
 // A SigningKey never prints its seed: every fmt verb, String, GoString and slog show only the kid,
 // the algorithm and "secret: <redacted>". Value receivers cover a key printed by value too.

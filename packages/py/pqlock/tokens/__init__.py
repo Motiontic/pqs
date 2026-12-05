@@ -68,8 +68,8 @@ def _now(now: int | None) -> int:
 def issue(claims: Mapping, keyset: Keyset, *, ttl: int = DEFAULT_TTL, now: int | None = None) -> str:
     """Sign ``claims`` with the keyset's primary key. Fills ``iat``, ``exp`` (iat + ttl) and ``jti``
     when absent. Raises PQLError for claims check() would refuse (the same rules as the TS and Go
-    SDKs): iss and sub strings, aud a string or a non-empty list of strings, iat and exp integers,
-    jti a non-empty string."""
+    SDKs): iss a non-empty string, sub a string, aud a non-empty string or a non-empty list of
+    non-empty strings, iat and exp integers, jti a non-empty string."""
     if not isinstance(keyset, Keyset):
         raise TypeError("keyset must be a pqlock.keyset.Keyset")
     if keyset.purpose != "token":
@@ -184,6 +184,10 @@ def _check(token: str, keyset: Keyset, iss: str, aud: str, now: int) -> dict:
     for c in REQUIRED_CLAIMS:
         if c not in claims:
             raise ValueError("missing claim")
+    # The same claim rules issue() applies and the TS and Go check() apply.
+    problem = _claims_problem(claims)
+    if problem is not None:
+        raise ValueError(problem)
     if not _is_int(claims["iat"]) or not _is_int(claims["exp"]):
         raise ValueError("bad time claims")
     if not isinstance(claims["iss"], str) or claims["iss"] != iss:

@@ -90,6 +90,12 @@ class Tokens(unittest.TestCase):
             "exp-string": (self.header(), self.claims(exp=str(NOW + 600))),
             "iss-list": (self.header(), self.claims(iss=[ISS])),
             "aud-object": (self.header(), self.claims(aud={"x": AUD})),
+            # Signed claims that break spec/tokens.md section 1 fail check() in every SDK.
+            "aud-empty-element": (self.header(), self.claims(aud=[AUD, ""])),
+            "aud-non-string-element": (self.header(), self.claims(aud=[AUD, 5])),
+            "jti-empty": (self.header(), self.claims(jti="")),
+            "sub-int": (self.header(), self.claims(sub=5)),
+            "exp-unsafe-int": (self.header(), self.claims(exp=2**53)),
         }
         for name, (h, c) in cases.items():
             with self.subTest(name), self.assertRaises(VerifyError):

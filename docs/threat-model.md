@@ -98,7 +98,8 @@ It never implements primitive math, and it adds no runtime dependencies beyond t
 | FIPS-mode restrictions (Go under `GODEBUG=fips140=on`; TS and Python through a test-only engine-state hook) | `packages/*/fips` | every PR |
 | Statistical timing tests | `timing/` | every PR (non-blocking: shared runners are noisy) |
 | 8 end-to-end use cases against real PostgreSQL and MinIO | `usecases/`, Witness | every PR |
-| CodeQL and OpenSSF Scorecard | GitHub | every PR and push to `main` |
+| CodeQL (GitHub default setup: Go, TypeScript, Python, Actions) | GitHub | every PR, push to `main`, and weekly |
+| OpenSSF Scorecard | `.github/workflows/scorecard.yml` | every push to `main`, and weekly |
 
 ## FIPS mode
 

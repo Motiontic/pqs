@@ -268,7 +268,7 @@ class EngineLeavesFIPS(Hooked):
         self.assertTrue(fips.enabled())
         with self.assertRaisesRegex(KeysetError, "no longer active"):
             seal.seal(b"x", ks)
-        with self.assertRaises(OpenError):
+        with self.assertRaisesRegex(OpenError, "no longer active"):
             seal.open(env, ks)
 
 
