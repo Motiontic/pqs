@@ -13,6 +13,13 @@ files '*.json' | node -e '
 step "js/ts: node --check"
 for f in $(files '*.js' '*.mjs' '*.ts'); do node --check "$f"; done
 
+step "ts: tsc type check (packages/ts, sources and tests)"
+if [ -x packages/ts/node_modules/.bin/tsc ]; then
+  (cd packages/ts && node_modules/.bin/tsc -p tsconfig.check.json)
+else
+  echo "packages/ts/node_modules missing: run scripts/toolchain.sh (npm ci)"; exit 1
+fi
+
 step "shell: bash -n"
 for f in $(files '*.sh'); do bash -n "$f"; done
 

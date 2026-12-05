@@ -70,7 +70,7 @@ test('verifyJwt fails closed with one error type', () => {
     'alg swapped to RS256 on EC kid': enc({ alg: 'RS256', kid: 'old-ec' }) + '.' + p + '.' + s,
     'unknown kid': jwt({ alg: 'ES256', kid: 'nope' }, claims, ec.privateKey),
     'edited payload': h + '.' + enc({ ...claims, sub: 'admin' }) + '.' + s,
-    'bit flip': h + '.' + p + '.' + Buffer.from(s, 'base64url').map((b, i) => (i === 3 ? b ^ 1 : b)).toString('base64url'),
+    'bit flip': h + '.' + p + '.' + Buffer.from(Buffer.from(s, 'base64url').map((b, i) => (i === 3 ? b ^ 1 : b))).toString('base64url'),
     'truncated sig': h + '.' + p + '.' + s.slice(0, 40),
     crit: jwt({ alg: 'ES256', kid: 'old-ec', crit: ['b64'], b64: false }, claims, ec.privateKey),
     expired: jwt({ alg: 'ES256', kid: 'old-ec' }, { ...claims, exp: now - 60 }, ec.privateKey),

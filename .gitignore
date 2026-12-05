@@ -11,3 +11,6 @@ __pycache__/
 # build outputs
 usecases/*/bin/
 .toolchain/
+
+# npm build output (packages/ts, built by `npm run build` / prepack)
+packages/ts/dist/

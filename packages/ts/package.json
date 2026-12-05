@@ -1,24 +1,57 @@
 {
   "name": "pqlock",
   "version": "0.1.0",
-  "private": true,
   "type": "module",
-  "description": "UNAUDITED PREVIEW, not for production data until audited. PQL (Post Quantum Lock) post-quantum SDK for Node (TypeScript, run with Node >= 26 type stripping)",
+  "description": "UNAUDITED PREVIEW, not for production data until audited. PQL (Post Quantum Lock): hybrid post-quantum seal/open, sign/verify, tokens and keysets for Node.js, on node:crypto.",
+  "keywords": [
+    "post-quantum",
+    "pqc",
+    "ml-kem",
+    "ml-dsa",
+    "kyber",
+    "dilithium",
+    "x-wing",
+    "hybrid",
+    "encryption",
+    "signatures",
+    "cryptography"
+  ],
+  "homepage": "https://github.com/Motiontic/pqs#readme",
+  "bugs": {
+    "url": "https://github.com/Motiontic/pqs/issues"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/Motiontic/pqs.git",
+    "directory": "packages/ts"
+  },
   "license": "Apache-2.0",
+  "author": "Motiontic",
   "engines": {
     "node": ">=26"
   },
   "exports": {
-    ".": "./index.ts"
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
   },
-  "scripts": {
-    "test": "node --test test/"
-  },
+  "types": "./dist/index.d.ts",
   "files": [
-    "**/*.ts",
-    "!**/*.test.ts",
-    "!test/**",
+    "dist/**/*.js",
+    "dist/**/*.d.ts",
+    "README.md",
     "LICENSE",
     "NOTICE"
-  ]
+  ],
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.check.json",
+    "prepack": "npm run build",
+    "test": "node --test test/"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.11",
+    "typescript": "7.0.2"
+  }
 }
