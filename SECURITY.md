@@ -1,6 +1,6 @@
 # Security policy
 
-> **Unaudited preview.** PQL 0.1.x has not been independently audited. Do not use it to protect
+> **Unaudited preview.** PQL 0.2.x has not been independently audited. Do not use it to protect
 > production data until an external audit is published. The wire format can still change before 1.0.
 
 ## Reporting a vulnerability
@@ -29,8 +29,8 @@ you want to be credited.
 
 | Version | Supported |
 |---|---|
-| 0.1.x (preview) | Yes. Security fixes go to the latest 0.1.x release only. |
-| < 0.1 | No |
+| 0.2.x (preview) | Yes. Security fixes go to the latest 0.2.x release only. |
+| < 0.2 | No. Upgrade to 0.2.x (see CHANGELOG.md for the breaking changes). |
 
 ## Scope
 

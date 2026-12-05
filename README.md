@@ -2,7 +2,7 @@
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Motiontic/pqs/badge)](https://scorecard.dev/viewer/?uri=github.com/Motiontic/pqs)
 
-> **Unaudited preview.** PQL 0.1.x has not been independently audited. Do not use it to protect
+> **Unaudited preview.** PQL 0.2.x has not been independently audited. Do not use it to protect
 > production data until an external audit is published. Report vulnerabilities privately; see
 > [SECURITY.md](SECURITY.md). Licensed under [Apache-2.0](LICENSE).
 

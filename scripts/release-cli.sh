@@ -17,7 +17,7 @@ export PATH="$ROOT/.toolchain/bin:$PATH"
 
 VERSION=${1:?usage: scripts/release-cli.sh VERSION [OUT]}
 OUT=${2:-$ROOT/dist/cli-$VERSION}
-case "$VERSION" in v*) echo "VERSION without the v prefix, e.g. 0.1.0"; exit 2 ;; esac
+case "$VERSION" in v*) echo "VERSION without the v prefix, e.g. 0.2.0"; exit 2 ;; esac
 TARGETS="darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64"
 
 # A signature is permanent: only sign a clean tree that is exactly the release tag.

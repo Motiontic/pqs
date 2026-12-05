@@ -1,6 +1,6 @@
 # PQL (Post Quantum Lock) for Go
 
-> **Unaudited preview.** PQL 0.1.x has not been independently audited. Do not use it to protect
+> **Unaudited preview.** PQL 0.2.x has not been independently audited. Do not use it to protect
 > production data until an external audit is published. Report vulnerabilities privately; see
 > [SECURITY.md](https://github.com/Motiontic/pqs/blob/main/SECURITY.md).
 
