@@ -1,104 +1,110 @@
-## Test the glue: Wycheproof in every SDK, cross-SDK differential fuzzing, wider fuzzing, ClusterFuzzLite
+## Legacy JWT verification is off unless the policy says `legacy: verify-only`
 
-PQL's risk is not the primitives (they are validated engines) but the glue around them: parsers,
-the compositions in `spec/`, and the way PQL calls each engine. This loop makes that glue the most
-heavily tested part of the project. It adds no crypto and no runtime dependency, and changes no
-product code. Spec: [SPEC.md](SPEC.md).
+`pql.policy.yaml` had a `legacy` field (`verify-only` | `deny`) that nothing read: the classical
+RS256/ES256 verifier ran whatever the policy said, and Python defaulted to `verify-only` while TS
+and Go defaulted to `deny`. The user chose the stronger behavior: **`deny` is the default in every
+SDK, and the legacy verifier refuses to run unless the app passes a policy that says
+`legacy: verify-only`.** Spec: [SPEC.md](SPEC.md).
 
-Stacked on Motiontic/pqs#19 (threat-model-fips), whose strict keyset rule (spec/keyset.md §4.1) the
-differential fuzzer depends on. Lands after it.
+Stacked on Motiontic/pqs#20 (harden-testing), which is stacked on #19 and #18. Lands after them.
+
+### The API (same shape in all three SDKs)
+The legacy verify call takes the app's policy next to `iss` and `aud`:
+
+| SDK | Call | Refusal |
+|---|---|---|
+| TS | `legacy.verifyJwt(token, keys, { iss, aud, now?, policy })` | `PQLError` (never `PQLVerifyError`) |
+| Python | `legacy.verify_jwt(token, keys, *, iss, aud, policy=None, now=None)` | `PolicyError` (not a `VerifyError`) |
+| Go | `legacy.VerifyJwt(token, keys, legacy.Options{Iss, Aud, Policy, Now})` | `legacy.ErrLegacyOff`: `errors.Is` matches `pql.ErrPolicy`, never `pql.ErrVerify` |
+
+- **Off unless the policy says `verify-only`.** Unless `policy.legacy` is exactly `verify-only`,
+  the call refuses before it reads the token or the keys. No policy counts as the default,
+  which is `deny`.
+- **Why the app passes the policy in.** It is an explicit argument rather than a hidden read of
+  `pql.policy.yaml`. No SDK keeps a process-wide policy, a file read on every token check would
+  depend on the working directory, and apps already load the policy at startup
+  (docs/migration.md §2).
+- **Only the SDK's own policy type is accepted.**
+  - Python: a `Policy` whose `legacy` is a real `str`.
+  - Go: `*policy.Policy`.
+  - TS has no nominal types, so it accepts only an own `policy` property holding an object made
+    by `policy.parse` / `policy.load`. `policy.isLoaded(p)` reports whether an object is one.
+  - So a hand-built literal or a polluted `Object.prototype` cannot turn verification on.
+- **Not an oracle, and loading keys is unchanged.** The refusal depends only on the app's
+  configuration, never on the token, so it reveals nothing to an attacker. `loadJwks` stays
+  ungated: loading public keys verifies nothing.
 
 ### What changed
-- **Wycheproof (C2SP) in all three SDKs, on every PR.**
-  - 23 files are vendored gzipped, pinned to one upstream commit, with the SHA-256 of each file in
-    `vectors/wycheproof/MANIFEST.json`.
-  - They cover ML-KEM-768/1024, ML-DSA-44/65/87, X25519, Ed25519, AES-GCM, P-384 ECDH and ECDSA,
-    P-256 ECDSA, HKDF-SHA256/384, and RSA 2048–8192.
-  - Each test group goes through PQL's own wrapper where one exists: ML-KEM and X-Wing, key
-    imports, the Ed25519 small-order check, legacy JWT verify. Otherwise it repeats the engine call
-    with PQL's parameters.
-  - Every `valid` case must pass and every `invalid` case must fail. `acceptable` cases are counted
-    against a commented allow-list. Skips are counted by flag, never silent.
-  - `fetch.sh` re-downloads and accepts a file only if it matches the committed manifest.
-    `--check` (run by `make vectors`) is offline.
-- **Cross-SDK differential fuzzer** (`conformance/diff.mjs`, in `make conformance`).
-  - It mutates valid envelopes, signatures, tokens and keyset files and gives the same bytes to
-    TS, Python and Go.
-  - The three SDKs must agree exactly: accept with the same plaintext, claims or keyset (kids,
-    suites, statuses, the `created` instant), or reject with the module's error.
-  - The producer SDK rotates with the seed. A disagreement saves a replayable case
-    (`--replay DIR`).
-  - It found five ways the SDKs parsed keyset files differently. The threat-model-fips PR closes all of
-    them with one written rule.
-- **Wider fuzzing in every SDK.**
-  - New targets: webhooks, legacy JWKS and JWT, the audit call and log line, policy YAML,
-    `seal_batch` fields, rotate records, streams, and the base64url decoder (against an independent
-    reference).
-  - Every target asserts its module's single-error contract.
-  - Every input with a limit is also grown past it. A huge input must be refused with the module
-    error, never a crash.
-  - The `fuzz` job blocks a merge. Each TS/Python target has its own seed stream, so
-    `--seed S --only X` replays a target built from committed vectors exactly (targets that start
-    from per-run keys replay their mutations, not their keys). A failure prints a replay command
-    and the input (base64), and uploads the inputs as a CI artifact.
-- **Every input limit is pinned at its boundary in all three SDKs.** A same-shaped input at the
-  limit reaches the next step, and one byte over does not. Python uses spies, Go allocation counts
-  and TS the first observable step (kid lookup, context read, header regex). The new TS and Go
-  tests fail if a size check is removed (checked by deleting each check).
-- **ClusterFuzzLite** for the Go targets: on every PR (code-change fuzzing) and daily (batch
-  fuzzing, with a kept corpus). The Dockerfile is pinned by digest and the actions by SHA, with
-  read-only permissions.
-- **Timing:** the dudect harness no longer measures a different code path for each class. Timing
-  runs in its own non-blocking job, because shared runners are noisy.
+- **Python:** `Policy.legacy` defaults to `deny`, so `policy.DEFAULT` and a policy file with no
+  `legacy` key both deny.
+- **TS, Python, Go:** the legacy verifier enforces the policy.
+- **Callers:** the three fuzzers, the limit tests, the FIPS tests and the uc1-login API pass a
+  `verify-only` policy.
+  - uc1 loads it from a new `usecases/uc1-login/pql.policy.yaml`.
+  - uc1 is the only use case that calls PQL's legacy verifier. uc8 verifies old tokens with its
+    own seeded legacy app.
+- **Docs and spec:** `docs/threat-model.md`, `docs/migration.md` §2 and §4, `spec/suites.md` §5,
+  `spec/tokens.md`, `README.md`, `fuzz/README.md`, the policy module headers and `CHANGELOG.md`
+  (breaking API) now say that the default is deny and that the verifier enforces it.
 
 ### Testing
-- **`make ci` passes locally** on the final commit: lint, unit, vectors, conformance, timing, fuzz
-  and build. It ran on 60f86eb on an otherwise idle machine.
-  - TS: 233 tests. Python: 226 tests. Go: every package, normally and under `GODEBUG=fips140=on`.
-  - **Wycheproof:** 23 files, 5,660 cases, with identical totals in TS, Python and Go: 2,804
-    passed, 2,049 rejected as expected, 288 acceptable (each on the commented allow-list), and 519
-    skipped by counted reason (AES-128/192, expanded ML-KEM keys, and so on).
-  - **Differential fuzzer:** about 111,000 inputs in 10 s across open, verify, check and load, and
-    all three SDKs agreed on every one. Separate 15 s `load` runs from each producer (TS, Python,
-    Go) agreed on about 18,000 accepted keyset files, including the `created` instant.
-  - **Fuzzing:** 0 crashes from the TS and Python fuzzers (17 targets each) and the Go native
-    targets, including the over-limit grows.
-- **The new limit tests are mutation-checked.** Deleting each size check in turn (Go envelope,
-  `seal_batch` field, JWT; TS envelope, field, webhook header) makes its test fail. The product
-  code was restored afterwards.
-- **Independent fresh-context reviews, two rounds:**
-  - **Review of the loop** (1e1736c..77cd02e, as rebased): 3 important findings and 4 nits.
-    - Fuzz failures could not be reproduced in CI.
-    - Several grow-past-limit checks could never fail.
-    - The Wycheproof docs overclaimed that every call went through PQL's own code.
-    - Nits: the `FuzzTextOpen` empty-plaintext oracle hole, `fetch.sh` trusting its download,
-      `created` missing from the differential `load` comparison, and SPEC naming the wrong make
-      target.
-    - All are fixed in 4e72f17.
-  - **Re-review of those fixes** (4e72f17): 2 important findings and 2 nits, all fixed in 60f86eb.
-    - Replay was exact only for targets built from committed vectors. The docs now say so: the
-      engines take no seed for RSA/EC key generation, and PQL writes no key generation of its own.
-    - TS and Go did not pin every limit at its boundary. They do now (see Testing).
-    - Nits: `fetch.sh` could leave a partial file, and the README overstated which legacy-JWT path
-      goes through PQL.
-  - **CI security** (permissions, SHA pins, triggers, Dockerfile digest): no findings in either
-    round.
-- **Witness: 8/8 use cases pass** against real PostgreSQL and MinIO
-  ([report](https://app.witness.motiontic.com/d/PQS-20/report/2)). This includes the uc7 harness
-  fix merged from #19.
+- **`make ci` passes locally on d001311**: lint, unit, vectors, conformance, timing, fuzz and
+  build.
+  - TS: 235 tests. Python: 227 tests. Go: every package, normally and under
+    `GODEBUG=fips140=on`.
+  - Differential fuzzer: 92,400 inputs; TS, Python and Go agreed on every one.
+- **New tests in each SDK:**
+  - Each refusal case gets the policy error: no policy, the default policy, an empty policy file,
+    explicit `deny`, a zero or empty policy, and the wrong-case `Verify-Only`.
+  - The refusal comes before the token is read (a malformed or oversized token gets the policy
+    error) and before the keys are used (bad keys get the policy error).
+  - A parsed `verify-only` policy verifies exactly as before. Every existing legacy test now
+    passes one.
+  - `tokens.check` rejects RS256 and ES256 tokens even with `verify-only` loaded.
+  - TS: a hand-built object and a polluted `Object.prototype` (`policy` or `legacy`) are refused.
+  - Python: a `str` subclass whose `__eq__` always returns true is refused.
+  - All three policy test suites assert the `deny` default.
+- **Mutation-checked.** Each mutation below makes its tests fail; the code was restored afterwards.
+  - The policy check removed, in each SDK.
+  - The Python default set back to `verify-only`.
+  - The TS own-property check removed, and the TS parsed-policy check removed.
+  - The Python `str` type check removed.
+- **Independent fresh-context reviews:**
+  - **Correctness** (cf71c90): no important findings, 5 nits.
+    - The refusal message wrongly said "the policy says deny" when no policy was passed.
+    - Go printed an "invalid policy" prefix.
+    - Untested: refusal before the keys are used, and the Python wrong-case policy.
+    - The `tokens.check` test covered ES256 only.
+    - README and threat-model wording implied the SDK reads the file.
+    - All fixed in d001311.
+  - **Security** (cf71c90): 1 important finding and 3 nits.
+    - Important: in TS, a polluted `Object.prototype.policy` or `.legacy` turned the gate on.
+      Fixed in d001311 (only an own property holding a parsed policy counts).
+    - Nits: developer-built policies opt in on purpose, which is by design; the refusal is not an
+      oracle; `spec/` needs a human (flagged below).
+  - **Re-review** (d001311): nothing important remains.
+    - Its probes found no bypass of the TS check: Proxy, `Object.create`, `structuredClone` and
+      frozen policies were all refused.
+    - Nits: `policy.isLoaded` is now public (documented in SPEC and CHANGELOG).
+      `WeakSet.prototype.has` could be replaced by code already running in the process (not
+      ordinary pollution, so out of scope). One redundant test case.
+- **Witness:** pending. Results go here once this PR's preview runs 8/8 (uc1 exercises the
+  `verify-only` path end to end).
 
 ### Risk
-- **No product code changes.** Under `packages/`, the diff touches only the three Wycheproof
-  runners (test files).
-- **CI cost:** the blocking `fuzz` job adds about 10 minutes per PR. Set `PQL_FUZZTIME` or
-  `PQL_FUZZ_SECONDS` lower if that hurts.
-- **Needs a human reviewer** (`gloop risk`; this loop's own paths, the rest come from the stacked
-  PRs below it):
-  - `.github/workflows/ci.yml`, `cflite_pr.yml`, `cflite_batch.yml`: new jobs, permissions and
-    artifact uploads;
-  - `spec/keyset.md`: one sentence saying the differential fuzzer checks §4.1.
-- **After merge:** add `fuzz` to the required checks of the `main` ruleset.
+- **Breaking change for apps that read old tokens.** `verifyJwt` now refuses until the app
+  passes a `verify-only` policy. Before 0.2 this is allowed, and the CHANGELOG says how to opt in.
+  Apps that never call the legacy verifier are unaffected.
+- **Python apps that relied on the `verify-only` default** must now set it explicitly. Nothing
+  read the field before, so only the value changes.
+- **Needs a human reviewer** (`gloop risk`):
+  - `spec/suites.md` §5 and `spec/tokens.md`: prose describing the gate. No wire-format change.
+  - The legacy verifier in `packages/*/legacy`: the verify path, though no crypto changed.
+- **Follow-up, found in review, not part of this PR:** `tokens.check` and `legacy.verifyJwt` in
+  TS read `opts.now` through the prototype chain. A polluted `Object.prototype.now` could move
+  the verification clock. This was already true before this change. Reading `now` only as an
+  own property would close it.
 
 ### How to revert
-`git revert` the merge commit. It removes tests, fuzzers, vendored vectors and CI jobs only. No
-product code, wire format or data is involved.
+`git revert` the merge commit. The legacy verifier then ignores the policy again, and Python's
+default goes back to `verify-only`. No wire format or stored data is involved.

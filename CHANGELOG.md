@@ -77,7 +77,8 @@ wire format.
   refuse, because the default is `deny`. The refusal is the policy error (TS `PQLError`,
   Python `PolicyError`, Go `pql.ErrPolicy` via `legacy.ErrLegacyOff`), never the verify error.
   To keep reading old tokens, put `legacy: verify-only` in `pql.policy.yaml` and pass the
-  loaded policy (TS accepts only a policy returned by `policy.load` / `policy.parse`).
+  loaded policy (TS accepts only a policy returned by `policy.load` / `policy.parse`;
+  `policy.isLoaded(p)` tells you whether an object is one).
 - Python: the policy default for `legacy` is now `deny`, as in TS and Go (it was
   `verify-only`).
 

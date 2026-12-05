@@ -21,8 +21,8 @@ keys. A missing policy (`undefined` / `None` / `nil`) counts as the default, whi
 The policy must be the SDK's own policy type: Python checks `isinstance(policy, Policy)` and that
 `legacy` is a real `str`; Go takes `*policy.Policy`. TS has no nominal types, so it accepts only
 an own `policy` property holding an object made by `policy.parse` / `policy.load` (tracked in a
-`WeakSet`): a hand-built literal or a polluted `Object.prototype` cannot turn verification on
-(security review finding).
+`WeakSet`, exposed read-only as `policy.isLoaded(p)`): a hand-built literal or a polluted
+`Object.prototype` cannot turn verification on (security review finding).
 - TS throws `PQLError` (TS has no separate policy error class; it is never `PQLVerifyError`).
 - Python raises `PolicyError`.
 - Go returns an error wrapping `pql.ErrPolicy` (never `pql.ErrVerify`).
