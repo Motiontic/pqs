@@ -1,111 +1,114 @@
-## Legacy JWT verification is off unless the policy says `legacy: verify-only`
+## Release v0.2.0: bump versions, date the CHANGELOG
 
-`pql.policy.yaml` had a `legacy` field (`verify-only` | `deny`) that nothing read: the classical
-RS256/ES256 verifier ran whatever the policy said, and Python defaulted to `verify-only` while TS
-and Go defaulted to `deny`. The user chose the stronger behavior: **`deny` is the default in every
-SDK, and the legacy verifier refuses to run unless the app passes a policy that says
-`legacy: verify-only`.** Spec: [SPEC.md](SPEC.md).
-
-Stacked on Motiontic/pqs#20 (harden-testing), which is stacked on #19 and #18. Lands after them.
-
-### The API (same shape in all three SDKs)
-The legacy verify call takes the app's policy next to `iss` and `aud`:
-
-| SDK | Call | Refusal |
-|---|---|---|
-| TS | `legacy.verifyJwt(token, keys, { iss, aud, now?, policy })` | `PQLError` (never `PQLVerifyError`) |
-| Python | `legacy.verify_jwt(token, keys, *, iss, aud, policy=None, now=None)` | `PolicyError` (not a `VerifyError`) |
-| Go | `legacy.VerifyJwt(token, keys, legacy.Options{Iss, Aud, Policy, Now})` | `legacy.ErrLegacyOff`: `errors.Is` matches `pql.ErrPolicy`, never `pql.ErrVerify` |
-
-- **Off unless the policy says `verify-only`.** Unless `policy.legacy` is exactly `verify-only`,
-  the call refuses before it reads the token or the keys. No policy counts as the default,
-  which is `deny`.
-- **Why the app passes the policy in.** It is an explicit argument rather than a hidden read of
-  `pql.policy.yaml`. No SDK keeps a process-wide policy, a file read on every token check would
-  depend on the working directory, and apps already load the policy at startup
-  (docs/migration.md §2).
-- **Only the SDK's own policy type is accepted.**
-  - Python: a `Policy` whose `legacy` is a real `str`.
-  - Go: `*policy.Policy`.
-  - TS has no nominal types, so it accepts only an own `policy` property holding an object made
-    by `policy.parse` / `policy.load`. `policy.isLoaded(p)` reports whether an object is one.
-  - So a hand-built literal or a polluted `Object.prototype` cannot turn verification on.
-- **Not an oracle, and loading keys is unchanged.** The refusal depends only on the app's
-  configuration, never on the token, so it reveals nothing to an attacker. `loadJwks` stays
-  ungated: loading public keys verifies nothing.
+`main` now holds #18 to #21: input limits, misuse resistance and FIPS mode, Wycheproof and
+differential fuzzing, and the legacy policy gate. The CHANGELOG already said these ship as 0.2.0,
+because some inputs that 0.1.0 accepted are now rejected and the API changed. This PR prepares
+that release. **It publishes nothing.** The publish steps below need the maintainer's npm 2FA,
+PyPI token and offline release signing key. Spec: [SPEC.md](SPEC.md).
 
 ### What changed
-- **Python:** `Policy.legacy` defaults to `deny`, so `policy.DEFAULT` and a policy file with no
-  `legacy` key both deny.
-- **TS, Python, Go:** the legacy verifier enforces the policy.
-- **Callers:** the three fuzzers, the limit tests, the FIPS tests and the uc1-login API pass a
-  `verify-only` policy.
-  - uc1 loads it from a new `usecases/uc1-login/pql.policy.yaml`.
-  - uc1 is the only use case that calls PQL's legacy verifier. uc8 verifies old tokens with its
-    own seeded legacy app.
-- **Docs and spec:** `docs/threat-model.md`, `docs/migration.md` §2 and §4, `spec/suites.md` §5,
-  `spec/tokens.md`, `README.md`, `fuzz/README.md`, the policy module headers and `CHANGELOG.md`
-  (breaking API) now say that the default is deny and that the verifier enforces it.
+- **Versions are 0.2.0:**
+  - `packages/ts/package.json` and its lockfile;
+  - `packages/py/pyproject.toml`;
+  - the `VERSION` default in `scripts/ci/release.sh`;
+  - the CBOM tool version (`cli/cbom/cbom.go`).
+- **CHANGELOG:** `[Unreleased]` is now `[0.2.0] - 2026-12-05`. Its two `Security` sections are
+  joined into one, a new empty `[Unreleased]` sits above it, and the compare and tag links are
+  added. If you publish on a later day, change the date before merging.
+- **Docs say 0.2.0** where they name the current release:
+  - the Go install lines (`@v0.2.0`);
+  - the README status line;
+  - the docs index;
+  - `docs/release.md`, `release/README.md` and the `release-cli.sh` usage examples;
+  - the bug-report template placeholder;
+  - the "unaudited preview" banner in the README, `SECURITY.md` and the three package READMEs
+    (the npm and PyPI pages are built from the package READMEs).
+- **`SECURITY.md` supports 0.2.x only.** Security fixes go to the latest 0.2.x release, and 0.1.x
+  is no longer supported. This follows the existing rule (latest preview line only). If you
+  want 0.1.x to keep getting fixes for a while, say so before merging.
+- **Left as they are:** sample payloads such as `"release v0.1.0"` in examples and tests are data,
+  not the version. The CHANGELOG history also keeps 0.1.0.
 
 ### Testing
-- **`make ci` passes locally on d001311**: lint, unit, vectors, conformance, timing, fuzz and
-  build.
-  - TS: 235 tests. Python: 227 tests. Go: every package, normally and under
-    `GODEBUG=fips140=on`.
-  - Differential fuzzer: 92,400 inputs; TS, Python and Go agreed on every one.
-- **New tests in each SDK:**
-  - Each refusal case gets the policy error: no policy, the default policy, an empty policy file,
-    explicit `deny`, a zero or empty policy, and the wrong-case `Verify-Only`.
-  - The refusal comes before the token is read (a malformed or oversized token gets the policy
-    error) and before the keys are used (bad keys get the policy error).
-  - A parsed `verify-only` policy verifies exactly as before. Every existing legacy test now
-    passes one.
-  - `tokens.check` rejects RS256 and ES256 tokens even with `verify-only` loaded.
-  - TS: a hand-built object and a polluted `Object.prototype` (`policy` or `legacy`) are refused.
-  - Python: a `str` subclass whose `__eq__` always returns true is refused.
-  - All three policy test suites assert the `deny` default.
-- **Mutation-checked.** Each mutation below makes its tests fail; the code was restored afterwards.
-  - The policy check removed, in each SDK.
-  - The Python default set back to `verify-only`.
-  - The TS own-property check removed, and the TS parsed-policy check removed.
-  - The Python `str` type check removed.
-- **Independent fresh-context reviews:**
-  - **Correctness** (cf71c90): no important findings, 5 nits.
-    - The refusal message wrongly said "the policy says deny" when no policy was passed.
-    - Go printed an "invalid policy" prefix.
-    - Untested: refusal before the keys are used, and the Python wrong-case policy.
-    - The `tokens.check` test covered ES256 only.
-    - README and threat-model wording implied the SDK reads the file.
-    - All fixed in d001311.
-  - **Security** (cf71c90): 1 important finding and 3 nits.
-    - Important: in TS, a polluted `Object.prototype.policy` or `.legacy` turned the gate on.
-      Fixed in d001311 (only an own property holding a parsed policy counts).
-    - Nits: developer-built policies opt in on purpose, which is by design; the refusal is not an
-      oracle; `spec/` needs a human (flagged below).
-  - **Re-review** (d001311): nothing important remains.
-    - Its probes found no bypass of the TS check: Proxy, `Object.create`, `structuredClone` and
-      frozen policies were all refused.
-    - Nits: `policy.isLoaded` is now public (documented in SPEC and CHANGELOG).
-      `WeakSet.prototype.has` could be replaced by code already running in the process (not
-      ordinary pollution, so out of scope). One redundant test case.
-- **Witness: 8/8 use cases pass** against real PostgreSQL and MinIO
-  ([report](https://app.witness.motiontic.com/d/PQS-21/report/1)). uc1 reads old ES256 tokens
-  through the `verify-only` policy end to end.
+- **`make ci` passes locally on ad26d79**: lint, unit, vectors (148/148, Go 76/76), conformance,
+  Wycheproof, timing, fuzz and build.
+  - Differential fuzzer: TS, Python and Go agreed on every input (open 45,177, verify 45,046,
+    check 11,277, load 17,500).
+- **`make release-dry-run` passes on ad26d79**:
+  - TS, Python and the expected version all read `ts=0.2.0 py=0.2.0 want=0.2.0`.
+  - `pqlock-0.2.0.tgz` packs, installs into an empty project and passes the npm smoke test
+    (seal/open, sign/verify, tokens).
+  - The sdist and wheel `pqlock-0.2.0` build, install into a fresh venv and pass the PyPI smoke
+    test.
+  - Go: `go mod verify` passes, every package lists, and the tag `packages/go/v0.2.0` resolves to
+    ad26d79. The tag was then deleted; nothing was pushed.
+- **Fresh-context review** of the diff and of the publish commands below: 3 important findings,
+  all fixed.
+  - The preview banner still said 0.1.x.
+  - `SECURITY.md` still listed 0.1.x as the supported version.
+  - The Witness line was a placeholder.
+
+  It also checked the publish commands against `docs/release.md` and `scripts/release-cli.sh`
+  (the `dist/cli-0.2.0/` output directory, the tag names, the awk that extracts the release
+  notes) and the CHANGELOG merge. Nothing else was found. One nit fixed: the example version in
+  `release-cli.sh`.
+- **Witness: 8/8 use cases pass** on ceda9eb against real PostgreSQL and MinIO
+  ([report](https://app.witness.motiontic.com/d/PQS-22/report/1)). The conformance matrix and the
+  differential check also pass there.
+- **GitHub CI on ceda9eb:** `make ci`, fuzz, fuzz (address), timing and CodeQL all pass.
+
+### How to publish (after this merges)
+This follows [docs/release.md](docs/release.md). Run everything on the squash-merge commit.
+
+1. **Check the merge commit is green.**
+
+       git fetch origin && git switch --detach origin/main
+       make ci && make release-dry-run
+
+2. **Tag it, and push the tags:**
+
+       git tag -a v0.2.0 -m "PQL v0.2.0"
+       git tag -a packages/go/v0.2.0 -m "PQL Go SDK v0.2.0"
+       git push origin v0.2.0 packages/go/v0.2.0
+       git switch --detach v0.2.0
+
+3. **Build and sign the CLI**, with your release key, and create the GitHub Release:
+
+       PQL_RELEASE_KEY=~/.config/pql/release-signing.keyset.json scripts/release-cli.sh 0.2.0
+       awk '/^## \[0.2.0\]/{f=1;next} /^## \[0.1.0\]/{f=0} f' CHANGELOG.md > "$TMPDIR/notes-0.2.0.md"
+       gh release create v0.2.0 dist/cli-0.2.0/* --title "PQL v0.2.0" --notes-file "$TMPDIR/notes-0.2.0.md"
+
+4. **Publish to npm** (you enter the 2FA code):
+
+       cd packages/ts && npm ci && npm publish --access public && cd ../..
+
+5. **Publish to PyPI**, with your scoped token in `~/.pypirc`:
+
+       python -m build --outdir dist/py packages/py && twine check dist/py/* && twine upload dist/py/*
+
+6. **Verify from the registries**, in an empty directory:
+   - `npm install pqlock@0.2.0`, `pip install pqlock==0.2.0`, and
+     `go get github.com/Motiontic/pqs/packages/go@v0.2.0`;
+   - run `scripts/ci/smoke/smoke.mjs` and `scripts/ci/smoke/smoke.py` against them;
+   - download one CLI archive and run `pql verify --release -k release/pql-release.public.json`
+     on it.
 
 ### Risk
-- **Breaking change for apps that read old tokens.** `verifyJwt` now refuses until the app
-  passes a `verify-only` policy. Before 0.2 this is allowed, and the CHANGELOG says how to opt in.
-  Apps that never call the legacy verifier are unaffected.
-- **Python apps that relied on the `verify-only` default** must now set it explicitly. Nothing
-  read the field before, so only the value changes.
-- **Needs a human reviewer** (`gloop risk`):
-  - `spec/suites.md` §5 and `spec/tokens.md`: prose describing the gate. No wire-format change.
-  - The legacy verifier in `packages/*/legacy`: the verify path, though no crypto changed.
-- **Follow-up, found in review, not part of this PR:** `tokens.check` and `legacy.verifyJwt` in
-  TS read `opts.now` through the prototype chain. A polluted `Object.prototype.now` could move
-  the verification clock. This was already true before this change. Reading `now` only as an
-  own property would close it.
+- **Breaking release.** 0.2.0 contains the breaking changes listed in the CHANGELOG:
+  - stricter keyset parsing;
+  - required replay caches;
+  - legacy verification off unless the policy turns it on;
+  - inputs over the new limits are rejected.
+
+  Under semver 0.x, `^0.1.0` ranges don't pick up 0.2.0, so nobody upgrades by accident.
+- **Publishing can't be undone.** PyPI never allows a version number to be reused, and npm only
+  allows unpublishing within 72 hours. Run the dry run on the merge commit first (step 1).
+- **No code changes.** This PR changes version strings and docs only. The CBOM tool version
+  appears in `pql cbom` output.
 
 ### How to revert
-`git revert` the merge commit. The legacy verifier then ignores the policy again, and Python's
-default goes back to `verify-only`. No wire format or stored data is involved.
+Before publishing: `git revert` the merge commit. After publishing: a released version can't be
+withdrawn. Fix forward with 0.2.1, deprecate the npm version (`npm deprecate pqlock@0.2.0 "<why>"`)
+and yank it on PyPI.
+
+🤖 Generated with [Claude Code](https://claude.com/claude-code)

@@ -2,7 +2,7 @@
 
 [![OpenSSF Scorecard](https://api.scorecard.dev/projects/github.com/Motiontic/pqs/badge)](https://scorecard.dev/viewer/?uri=github.com/Motiontic/pqs)
 
-> **Unaudited preview.** PQL 0.1.x has not been independently audited. Do not use it to protect
+> **Unaudited preview.** PQL 0.2.x has not been independently audited. Do not use it to protect
 > production data until an external audit is published. Report vulnerabilities privately; see
 > [SECURITY.md](SECURITY.md). Licensed under [Apache-2.0](LICENSE).
 
@@ -23,7 +23,7 @@ needs post-quantum protection before then.
 |---|---|---|
 | Node.js | `npm install pqlock` | Node ≥ 26 (OpenSSL ≥ 3.5); TypeScript ≥ 5.0 with `@types/node` for types |
 | Python | `pip install pqlock` | Python ≥ 3.12, cryptography ≥ 47 |
-| Go | `go get github.com/Motiontic/pqs/packages/go@v0.1.0` | Go ≥ 1.27 |
+| Go | `go get github.com/Motiontic/pqs/packages/go@v0.2.0` | Go ≥ 1.27 |
 | CLI | download `pql` from [Releases](https://github.com/Motiontic/pqs/releases) | |
 
 The Go import path says `pqs` because that is the repository's name. It is the same project as
@@ -102,7 +102,7 @@ pql scan --fail-on-vulnerable .           # CI gate: exit 3 while quantum-vulner
 
 ## Status
 
-v0.1.0 is a preview. The API and wire format are versioned (`PQL1` envelopes, `pql_keyset: 0`),
+v0.2.0 is a preview. The API and wire format are versioned (`PQL1` envelopes, `pql_keyset: 0`),
 but may change before 1.0. The next milestone is an independent security audit.
 
 Apache-2.0. Copyright 2026 Motiontic.

@@ -12,7 +12,7 @@ body:
     id: version
     attributes:
       label: PQL version, and runtime version
-      placeholder: "pqlock 0.1.0, Node 26.10.0 / Python 3.13 / Go 1.27.4"
+      placeholder: "pqlock 0.2.0, Node 26.10.0 / Python 3.13 / Go 1.27.4"
     validations: { required: true }
   - type: textarea
     id: what

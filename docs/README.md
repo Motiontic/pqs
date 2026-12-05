@@ -1,4 +1,4 @@
-# PQL documentation (v0.1.0)
+# PQL documentation (v0.2.0)
 
 PQL (Post Quantum Lock) is a small SDK for TypeScript (Node), Python and Go: `seal`/`open`,
 `sign`/`verify`, login tokens and keysets, hybrid post-quantum by default. It wraps validated
@@ -12,7 +12,7 @@ library) and never implements primitive math.
 | [quickstart/go.md](quickstart/go.md) | Go >= 1.27 |
 | [migration.md](migration.md) | moving an app off RSA / ECDH / RS256 JWTs, and between PQL suites |
 | [threat-model.md](threat-model.md) | what PQL protects, against whom, and what it does not |
-| [release.md](release.md) | how v0.1.0 is cut (dry run included) |
+| [release.md](release.md) | how a release is cut (dry run included) |
 
 The quickstart code is real: `docs/examples/` holds the same programs, and each one runs as shown
 (`node docs/examples/quickstart.mts`, `PYTHONPATH=packages/py python3 docs/examples/quickstart.py`,

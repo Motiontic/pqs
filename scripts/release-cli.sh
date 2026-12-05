@@ -3,11 +3,11 @@
 # signature (.pqlsig) for every archive and for SHA256SUMS. Attach everything in OUT to the GitHub
 # release.
 #
-#   PQL_RELEASE_KEY=~/.config/pql/release-signing.keyset.json scripts/release-cli.sh 0.1.0 [OUT]
+#   PQL_RELEASE_KEY=~/.config/pql/release-signing.keyset.json scripts/release-cli.sh 0.2.0 [OUT]
 #
 # PQL_RELEASE_KEY is the PRIVATE release signing keyset. It lives outside the repo and is never
 # committed. Its public half is release/pql-release.public.json, which users verify against:
-#   pql verify --release -k release/pql-release.public.json pql_0.1.0_linux_amd64.tar.gz
+#   pql verify --release -k release/pql-release.public.json pql_0.2.0_linux_amd64.tar.gz
 # Without PQL_RELEASE_KEY the archives and SHA256SUMS are still built, but nothing is signed (for
 # a local dry run).
 set -euo pipefail
@@ -17,7 +17,7 @@ export PATH="$ROOT/.toolchain/bin:$PATH"
 
 VERSION=${1:?usage: scripts/release-cli.sh VERSION [OUT]}
 OUT=${2:-$ROOT/dist/cli-$VERSION}
-case "$VERSION" in v*) echo "VERSION without the v prefix, e.g. 0.1.0"; exit 2 ;; esac
+case "$VERSION" in v*) echo "VERSION without the v prefix, e.g. 0.2.0"; exit 2 ;; esac
 TARGETS="darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64"
 
 # A signature is permanent: only sign a clean tree that is exactly the release tag.

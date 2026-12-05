@@ -7,6 +7,8 @@ wire format.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-05
+
 ### Security
 - **Every untrusted input now has a maximum size** ([spec/limits.md](spec/limits.md)), enforced
   identically by the Node, Python and Go SDKs and the `pql` CLI before any decode, parse, sized
@@ -16,6 +18,17 @@ wire format.
 - Python: deeply nested JSON fails with the module's error instead of `RecursionError`. The
   policy limit counts UTF-8 bytes. Go: `policy` gains the 64 KiB limit the other SDKs had.
 - OpenSSF Scorecard runs on every push to `main` and weekly.
+- Go keys, keysets and every private-key type print `secret: <redacted>` with every `fmt` verb
+  and through `slog`.
+- Shared secrets, data keys and seed expansions are cleared after use in Go, and zero-filled in
+  TS where PQL owns the buffer (`seal`/`open` and the one-shot `sealBatch`/`openBatch`).
+- Ed25519 small-order public keys are rejected at import in every SDK.
+- CLI files that receive plaintext or secrets are created or reset to mode 0600. Python debug
+  logs record only the exception type from caller callbacks and iterators.
+- FIPS mode checks the engine again on every seal and open, so turning the engine's FIPS mode
+  off later stops sealing instead of continuing outside the validated module.
+- `docs/threat-model.md` is rewritten for 0.2.0, and every claim in it now maps to code and a
+  test.
 
 ### Testing
 - **Wycheproof** (C2SP, pinned commit, hashes in `vectors/wycheproof/MANIFEST.json`): 23 files
@@ -82,19 +95,6 @@ wire format.
 - Python: the policy default for `legacy` is now `deny`, as in TS and Go (it was
   `verify-only`).
 
-### Security
-- Go keys, keysets and every private-key type print `secret: <redacted>` with every `fmt` verb
-  and through `slog`.
-- Shared secrets, data keys and seed expansions are cleared after use in Go, and zero-filled in
-  TS where PQL owns the buffer (`seal`/`open` and the one-shot `sealBatch`/`openBatch`).
-- Ed25519 small-order public keys are rejected at import in every SDK.
-- CLI files that receive plaintext or secrets are created or reset to mode 0600. Python debug
-  logs record only the exception type from caller callbacks and iterators.
-- FIPS mode checks the engine again on every seal and open, so turning the engine's FIPS mode
-  off later stops sealing instead of continuing outside the validated module.
-- `docs/threat-model.md` is rewritten for 0.2.0, and every claim in it now maps to code and a
-  test.
-
 ## [0.1.0] - 2026-12-05
 
 First public preview. **Unaudited: not for production data until an independent audit is
@@ -138,4 +138,6 @@ published.**
 - **Project documents:** `SECURITY.md` (private reporting, a 90-day disclosure window), the
   Apache-2.0 license, quickstarts, a migration guide and a threat model.
 
+[Unreleased]: https://github.com/Motiontic/pqs/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Motiontic/pqs/releases/tag/v0.2.0
 [0.1.0]: https://github.com/Motiontic/pqs/releases/tag/v0.1.0

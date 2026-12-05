@@ -1,6 +1,6 @@
 # PQL (Post Quantum Lock) for Go
 
-> **Unaudited preview.** PQL 0.1.x has not been independently audited. Do not use it to protect
+> **Unaudited preview.** PQL 0.2.x has not been independently audited. Do not use it to protect
 > production data until an external audit is published. Report vulnerabilities privately; see
 > [SECURITY.md](https://github.com/Motiontic/pqs/blob/main/SECURITY.md).
 
@@ -11,7 +11,7 @@ are byte-compatible with the [Node.js](https://www.npmjs.com/package/pqlock) and
 [Python](https://pypi.org/project/pqlock/) SDKs.
 
 ```sh
-go get github.com/Motiontic/pqs/packages/go@v0.1.0     # Go >= 1.27
+go get github.com/Motiontic/pqs/packages/go@v0.2.0     # Go >= 1.27
 ```
 
 The import path says `pqs` because that is the repository's name (`Motiontic/pqs`). It is the same
