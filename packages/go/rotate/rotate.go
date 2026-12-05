@@ -22,6 +22,10 @@
 // PQL-DEFAULT primary key: NewDataKey and Rewrap refuse a keyset whose primary is PQL-HIGH or
 // PQL-CNSA before sealing anything. Records under PQL-DEFAULT keys still open from a keyset that
 // also holds keys of other suites.
+//
+// FIPS mode (package fips) refuses PQL-DEFAULT sealing, so data-key records, and with them
+// seal_batch and stream, are unavailable in FIPS mode: NewDataKey and Rewrap fail with an error
+// wrapping pql.ErrKeyset that names FIPS mode, and records do not open (pql.ErrOpen).
 package rotate
 
 import (
@@ -30,6 +34,7 @@ import (
 	"crypto/subtle"
 
 	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/internal/core"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/seal"
 )
@@ -118,6 +123,9 @@ func unwrap(ks *keyset.Keyset, record []byte) ([]byte, error) {
 // defaultPrimary checks that the keyset's primary key is PQL-DEFAULT: a v0 record has room only
 // for a PQL-DEFAULT envelope.
 func defaultPrimary(ks *keyset.Keyset) error {
+	if !core.SealSuiteAllowed(keyset.SuiteDefault) {
+		return errFIPS
+	}
 	if p := ks.Primary(); p != nil && p.Suite != keyset.SuiteDefault {
 		return errSuite
 	}
@@ -216,4 +224,5 @@ const (
 	errKind      = rotateError("pql: rotate: unknown data-key kind")
 	errNoPrimary = rotateError("pql: rotate: keyset has no primary key")
 	errSuite     = rotateError("pql: rotate: data-key records v0 need a PQL-DEFAULT primary key")
+	errFIPS      = rotateError("pql: rotate: FIPS mode refuses data-key records v0 (they need a PQL-DEFAULT key); seal_batch, stream and rotate are unavailable in FIPS mode")
 )

@@ -81,7 +81,8 @@ function parseJsonObject(part: string): Record<string, unknown> {
 
 function checkInner(keyset: Keyset, token: string, opts: CheckOptions): Claims {
   const ks = requirePurpose(keyset, 'token');
-  if (typeof opts?.iss !== 'string' || typeof opts?.aud !== 'string') bad();
+  // The expected issuer and audience are required and non-empty in every SDK (an empty one would match an empty claim).
+  if (typeof opts?.iss !== 'string' || opts.iss === '' || typeof opts?.aud !== 'string' || opts.aud === '') bad();
   const now = opts.now ?? nowSeconds();
   if (!Number.isFinite(now)) bad();
   // 1. size, shape and encoding
@@ -115,10 +116,11 @@ function checkInner(keyset: Keyset, token: string, opts: CheckOptions): Claims {
 }
 
 function claimsProblem(c: Record<string, unknown>): string | null {
-  if (typeof c.iss !== 'string') return 'claim iss must be a string';
+  if (typeof c.iss !== 'string' || c.iss === '') return 'claim iss must be a non-empty string';
   if (typeof c.sub !== 'string') return 'claim sub must be a string';
-  const audOk = typeof c.aud === 'string' || (Array.isArray(c.aud) && c.aud.length > 0 && c.aud.every((a) => typeof a === 'string'));
-  if (!audOk) return 'claim aud must be a string or an array of strings';
+  const nonEmpty = (a: unknown) => typeof a === 'string' && a !== '';
+  const audOk = nonEmpty(c.aud) || (Array.isArray(c.aud) && c.aud.length > 0 && c.aud.every(nonEmpty));
+  if (!audOk) return 'claim aud must be a non-empty string or an array of non-empty strings';
   if (!Number.isSafeInteger(c.iat)) return 'claim iat must be an integer';
   if (!Number.isSafeInteger(c.exp)) return 'claim exp must be an integer';
   if (typeof c.jti !== 'string' || c.jti.length === 0) return 'claim jti must be a non-empty string';

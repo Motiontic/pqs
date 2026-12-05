@@ -12,8 +12,15 @@ Normative. Login/session tokens are JWS compact serialization (RFC 7515) signed 
 `b64u` is unpadded base64url. The signature is 3309 bytes (4412 characters), so a bearer token is
 about 4.6 KB: too big for a cookie. Use reference mode (§3) for browsers.
 
-Required claims: `iss` (string), `sub` (string), `aud` (string or array of strings), `iat` and `exp`
-(integer seconds since the epoch), `jti` (string, unique per token).
+Required claims:
+- `iss`: a non-empty string.
+- `sub`: a string.
+- `aud`: a non-empty string, or a non-empty array of non-empty strings.
+- `iat` and `exp`: integer seconds since the epoch, within ±(2^53 − 1) so every SDK reads them
+  exactly.
+- `jti`: a non-empty string, unique per token.
+
+`issue` refuses claims that break these rules, and `check` rejects a token whose claims break them.
 
 ## 2. `tokens.issue` / `tokens.check`
 
@@ -29,8 +36,8 @@ all of these hold:
    A `crit` header is rejected.
 3. `kid` decodes to a kid of a `token` key in the keyset (any status).
 4. The signature is 3309 bytes and verifies over the signing input exactly as received.
-5. All required claims present; `iss` equals the expected issuer; the expected audience is `aud` or
-   in `aud`.
+5. All required claims present and well-formed (§1); `iss` equals the expected issuer; the expected
+   audience is `aud` or in `aud`. The expected issuer and audience are non-empty strings.
 6. `now < exp + 60` and `iat <= now + 60` (60 s clock skew).
 
 ## 3. Reference mode (cookies)

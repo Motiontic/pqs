@@ -8,10 +8,14 @@ import (
 	"testing"
 
 	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/internal/fipstest"
 )
 
 func mustCreate(t *testing.T, p Purpose) *Keyset {
 	t.Helper()
+	if p == Seal {
+		fipstest.SkipDefaultSeal(t)
+	}
 	ks, err := Create(p)
 	if err != nil {
 		t.Fatal(err)
@@ -19,9 +23,14 @@ func mustCreate(t *testing.T, p Purpose) *Keyset {
 	return ks
 }
 
+// mustMarshal writes the private file for a private keyset and the public file otherwise.
 func mustMarshal(t *testing.T, ks *Keyset) []byte {
 	t.Helper()
-	b, err := Marshal(ks)
+	marshal := Marshal
+	if ks.IsPrivate() {
+		marshal = MarshalSecret
+	}
+	b, err := marshal(ks)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +68,7 @@ func TestCreateLoadRoundTrip(t *testing.T) {
 }
 
 func TestAddPromoteRetire(t *testing.T) {
-	ks := mustCreate(t, Seal)
+	ks := mustCreate(t, Sign)
 	first := ks.Primary().KidHex()
 	kid, err := Add(ks)
 	if err != nil {
@@ -114,13 +123,17 @@ func edit(t *testing.T, b []byte, f func(m map[string]any)) []byte {
 func key0(m map[string]any) map[string]any { return m["keys"].([]any)[0].(map[string]any) }
 
 func TestLoadRejects(t *testing.T) {
-	seal := mustCreate(t, Seal)
-	if _, err := Add(seal); err != nil {
+	base := mustCreate(t, Sign) // sign: the same file rules, and allowed in FIPS mode
+	if _, err := Add(base); err != nil {
 		t.Fatal(err)
 	}
-	good := mustMarshal(t, seal)
-	other := mustMarshal(t, mustCreate(t, Seal))
-	signB := mustMarshal(t, mustCreate(t, Sign))
+	good := mustMarshal(t, base)
+	other := mustMarshal(t, mustCreate(t, Sign))
+	cnsaSeal, err := Create(Seal, WithSuite(SuiteCNSA))
+	if err != nil {
+		t.Fatal(err)
+	}
+	sealB := mustMarshal(t, cnsaSeal)
 	cases := map[string][]byte{
 		"empty":             nil,
 		"not json":          []byte("pql"),
@@ -131,6 +144,7 @@ func TestLoadRejects(t *testing.T) {
 		"unknown key field": edit(t, good, func(m map[string]any) { key0(m)["extra"] = true }),
 		"unknown purpose":   edit(t, good, func(m map[string]any) { m["purpose"] = "tls" }),
 		"purpose relabel":   edit(t, good, func(m map[string]any) { m["purpose"] = "token" }),
+		"version 0.0":       bytes.Replace(good, []byte(`"pql_keyset": 0`), []byte(`"pql_keyset": 0.0`), 1),
 		"no keys":           edit(t, good, func(m map[string]any) { m["keys"] = []any{} }),
 		"legacy suite":      edit(t, good, func(m map[string]any) { key0(m)["suite"] = "PQL-LEGACY" }),
 		"unknown suite":     edit(t, good, func(m map[string]any) { key0(m)["suite"] = "PQL-ULTRA" }),
@@ -168,7 +182,8 @@ func TestLoadRejects(t *testing.T) {
 			key0(m)["secret"] = key0(o)["secret"]
 		}),
 		"mixed public and private": edit(t, good, func(m map[string]any) { delete(key0(m), "secret") }),
-		"sign key labelled seal":   edit(t, signB, func(m map[string]any) { m["purpose"] = "seal" }),
+		"seal key labelled sign":   edit(t, sealB, func(m map[string]any) { m["purpose"] = "sign" }),
+		"sign key labelled seal":   edit(t, good, func(m map[string]any) { m["purpose"] = "seal" }),
 	}
 	for name, b := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -184,6 +199,9 @@ func TestSuitesCreateLoad(t *testing.T) {
 	for _, p := range []Purpose{Seal, Sign} {
 		for _, s := range []Suite{SuiteDefault, SuiteHigh, SuiteCNSA} {
 			t.Run(string(p)+"/"+s.String(), func(t *testing.T) {
+				if p == Seal {
+					fipstest.SkipSeal(t, s)
+				}
 				ks, err := Create(p, WithSuite(s))
 				if err != nil {
 					t.Fatal(err)

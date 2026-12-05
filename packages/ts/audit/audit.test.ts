@@ -11,6 +11,7 @@ const otherKs = keyset.create('sign');
 const logKs = keyset.create('sign');
 const logPub = keyset.toPublic(logKs);
 const NOW = 1_800_000_000_000;
+const U = { unanchored: true } as const;
 
 const keysFor = (a: string) => (a === 'agent-1' ? agentPub : null);
 const reason = (f: () => unknown): string => {
@@ -93,14 +94,14 @@ test('a written log verifies, with and without an anchor', () => {
   const log = makeLog(4);
   const r = audit.verify(logPub, log.text(), { length: 4, head: log.head });
   assert.deepEqual(r, { ok: true, entries: 4, head: log.head, firstBad: -1 });
-  assert.deepEqual(audit.verify(logPub, ''), { ok: true, entries: 0, head: audit.ZERO_HASH, firstBad: -1 });
-  assert.equal(audit.verify(logPub, Buffer.from(log.text())).ok, true);
+  assert.deepEqual(audit.verify(logPub, '', { length: 0, head: audit.ZERO_HASH }), { ok: true, entries: 0, head: audit.ZERO_HASH, firstBad: -1 });
+  assert.equal(audit.verify(logPub, Buffer.from(log.text()), U).ok, true);
   // The functional append continues the same chain.
   const more = audit.append(logKs, log.text(), 'tail', NOW);
-  const r2 = audit.verify(logPub, more);
+  const r2 = audit.verify(logPub, more, U);
   assert.equal(r2.ok, true);
   assert.equal(r2.entries, 5);
-  assert.equal(audit.verify(logPub, audit.append(logKs, '', 'first')).entries, 1);
+  assert.equal(audit.verify(logPub, audit.append(logKs, '', 'first'), U).entries, 1);
 });
 
 test('verify reports the first bad entry and why', () => {
@@ -114,6 +115,7 @@ test('verify reports the first bad entry and why', () => {
     ls[i] = JSON.stringify(e);
     return join(ls);
   };
+  const full = { length: 5, head: JSON.parse(lines[4]).hash as string };
   const cases: Array<[string, string, number, string, audit.Anchor?]> = [
     ['edited event', edit(2, (e) => { e.event = '{"i":2,"decision":"refused"}'; }), 2, 'hash'],
     ['edited event, rehashed', edit(2, (e) => {
@@ -128,22 +130,23 @@ test('verify reports the first bad entry and why', () => {
     ['deleted entry', join([lines[0], ...lines.slice(2)]), 1, 'seq'],
     ['swapped', join([lines[0], lines[2], lines[1], lines[3], lines[4]]), 1, 'seq'],
     ['blank line', lines[0] + '\n\n' + join(lines.slice(1)), 1, 'malformed'],
-    ['truncated, length anchor', join(lines.slice(0, 3)), 3, 'length', { length: 5 }],
-    ['truncated, head anchor', join(lines.slice(0, 3)), 2, 'head', { head: 'ab'.repeat(32) }],
+    ['truncated, length anchor', join(lines.slice(0, 3)), 3, 'length', full],
+    ['truncated, head anchor', join(lines.slice(0, 3)), 2, 'head', { length: 3, head: 'ab'.repeat(32) }],
   ];
   for (const [name, log, firstBad, why, anchor] of cases) {
-    const r = audit.verify(logPub, log, anchor);
+    const r = audit.verify(logPub, log, anchor ?? U);
     assert.equal(r.ok, false, name);
     assert.equal(r.firstBad, firstBad, name);
     assert.equal(!r.ok && r.reason, why, name);
   }
-  assert.equal(audit.verify(logPub, join(lines.slice(0, 3))).ok, true, 'truncation without an anchor is not detectable');
-  const wrongKey = audit.verify(agentPub, text);
+  assert.equal(audit.verify(logPub, join(lines.slice(0, 3)), U).ok, true, 'truncation without an anchor is not detectable');
+  assert.equal(audit.verify(logPub, text, full).ok, true);
+  const wrongKey = audit.verify(agentPub, text, U);
   assert.equal(wrongKey.ok === false && wrongKey.firstBad === 0 && wrongKey.reason, 'signature');
-  assert.throws(() => audit.verify(keyset.create('seal'), text), PQLError);
+  assert.throws(() => audit.verify(keyset.create('seal'), text, U), PQLError);
   const forged = new audit.AuditLog(otherKs);
   forged.append('evil');
-  const fr = audit.verify(logPub, forged.text());
+  const fr = audit.verify(logPub, forged.text(), U);
   assert.equal(!fr.ok && fr.reason, 'signature');
 });
 
@@ -152,9 +155,9 @@ test('call JSON: MAX_AUDIT_CALL_BYTES accepted, one byte more refused as malform
   const text = JSON.stringify(c);
   const at = text + ' '.repeat(audit.MAX_AUDIT_CALL_BYTES - text.length);
   assert.deepEqual(audit.parseCall(at), c);
-  assert.equal(reason(() => audit.verifyCall(at, { keysFor, now: NOW })), 'accepted');
+  assert.equal(reason(() => audit.verifyCall(at, { keysFor, now: NOW, replay: new audit.ReplayCache() })), 'accepted');
   assert.equal(reason(() => audit.parseCall(at + ' ')), 'malformed');
-  assert.equal(reason(() => audit.verifyCall(at + ' ', { keysFor, now: NOW })), 'malformed');
+  assert.equal(reason(() => audit.verifyCall(at + ' ', { keysFor, now: NOW, replay: new audit.ReplayCache() })), 'malformed');
 });
 
 test('audit log: a line of MAX_AUDIT_LINE_BYTES verifies, one byte more is malformed', () => {
@@ -162,8 +165,8 @@ test('audit log: a line of MAX_AUDIT_LINE_BYTES verifies, one byte more is malfo
   log.append({ event: 'login' }, NOW);
   const line = log.text().slice(0, -1);
   const at = line + ' '.repeat(audit.MAX_AUDIT_LINE_BYTES - line.length);
-  assert.equal(audit.verify(logPub, at + '\n').ok, true);
-  const r = audit.verify(logPub, at + ' \n');
+  assert.equal(audit.verify(logPub, at + '\n', U).ok, true);
+  const r = audit.verify(logPub, at + ' \n', U);
   assert.equal(r.ok, false);
   assert.equal(r.firstBad, 0);
   assert.equal((r as { reason: string }).reason, 'malformed');
@@ -178,5 +181,22 @@ test('audit writers never produce a line that verify rejects', () => {
   assert.throws(() => audit.append(logKs, '', 'x'.repeat(max - 100)), PQLError);
   log.append('ok');
   assert.equal(log.length, 1);
-  assert.equal(audit.verify(logPub, log.text()).ok, true);
+  assert.equal(audit.verify(logPub, log.text(), { length: log.length, head: log.head }).ok, true);
+});
+
+test('verifyCall needs a replay cache; log verify needs an anchor or an explicit unanchored', () => {
+  const c = audit.signCall(agentKs, { agent: 'agent-1', tool: 'add', args: '1', now: NOW });
+  assert.throws(() => audit.verifyCall(c, { keysFor, now: NOW } as never), PQLError);
+  assert.throws(() => audit.verifyCall(c, { keysFor, now: NOW, replay: {} } as never), PQLError);
+  const log = makeLog(2);
+  const text = log.text();
+  for (const bad of [undefined, {}, { length: 2 }, { head: log.head }, { length: -1, head: log.head }, { length: 2, head: 'x' },
+    { unanchored: false }, { unanchored: 'yes' }, { unanchored: true, length: 2 }]) {
+    assert.throws(() => audit.verify(logPub, text, bad as never), /anchor/, JSON.stringify(bad));
+  }
+  assert.equal(audit.verify(logPub, text, { length: 2, head: log.head }).ok, true);
+  assert.equal(audit.verify(logPub, text, U).ok, true);
+  // An empty log against an anchor that expects entries is a truncation.
+  const r = audit.verify(logPub, '', { length: 2, head: log.head });
+  assert.equal(!r.ok && r.reason, 'length');
 });

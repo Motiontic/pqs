@@ -15,7 +15,9 @@ Data-key record v0 ("PQLK"), integers big-endian (same bytes in the Go and TS SD
 
 The record length is fixed for a PQL-DEFAULT envelope, so v0 records are wrapped only to
 PQL-DEFAULT primary keys; a PQL-HIGH / PQL-CNSA primary is refused with KeysetError instead of
-writing a record that no SDK would read back.
+writing a record that no SDK would read back. FIPS mode (pqlock.fips) refuses PQL-DEFAULT, so it
+refuses data-key records, and with them seal_batch, stream and rotate: KeysetError when writing or
+re-wrapping, OpenError when opening.
 
     ks = keyset.add(ks); ks = keyset.promote(ks, ks.keys[-1].kid)
     new_record, changed = rotate.rewrap(record, ks)    # same id, same data key, new primary
@@ -30,6 +32,7 @@ from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
 from .. import _suite as _S
+from .. import fips as _fips
 from .. import seal as _seal
 from ..errors import KeysetError, OpenError
 from ..keyset import Keyset
@@ -72,6 +75,7 @@ def new_data_key(keyset: Keyset, kind: int) -> tuple[bytes, bytes, bytes]:
     Returns ``(record, data_key, id)``."""
     if kind not in (KIND_BATCH, KIND_STREAM):
         raise KeysetError("pql: rotate: unknown data-key kind")
+    _fips._refuse_data_key_records("seal_batch, stream and rotate")
     _require_default_primary(keyset)
     rid = os.urandom(ID_LEN)
     dk = os.urandom(DATA_KEY_LEN)
@@ -96,6 +100,8 @@ def _unwrap(record: object, keyset: Keyset) -> bytes:
 
 def open_data_key(record: bytes, keyset: Keyset, kind: int) -> tuple[bytes, bytes]:
     """Unwrap a record of the expected kind. Returns ``(data_key, id)``; raises OpenError only."""
+    if _fips.enabled():
+        raise OpenError("pql: open failed: FIPS mode refuses data-key records v0 (PQL-DEFAULT)")
     try:
         pt = _unwrap(record, keyset)
         if record[5] != kind:
@@ -124,7 +130,8 @@ def rewrap(record: bytes, keyset: Keyset) -> tuple[bytes, bool]:
     """Re-wrap a record's data key to the keyset's current primary key. Id, kind and data key are
     unchanged, so the protected data stays readable untouched. Returns ``(record, changed)``;
     a record already under the primary comes back unchanged. Raises OpenError when the record
-    does not open with the keyset."""
+    does not open with the keyset, KeysetError in FIPS mode."""
+    _fips._refuse_data_key_records("rotate")
     try:
         pt = _unwrap(record, keyset)
     except Exception as e:
@@ -148,7 +155,9 @@ def rewrap_all(
     records: Iterable[bytes], keyset: Keyset, store: Callable[[bytes, bytes], None]
 ) -> RewrapStats:
     """The rotation job: re-wrap every record not yet under the primary and hand
-    ``(old, new)`` to ``store``. One bad record never stops the pass; failures are counted."""
+    ``(old, new)`` to ``store``. One bad record never stops the pass; failures are counted.
+    In FIPS mode it raises KeysetError before reading any record."""
+    _fips._refuse_data_key_records("rotate")
     st = RewrapStats()
     for rec in records:
         st.seen += 1
@@ -158,6 +167,6 @@ def rewrap_all(
                 store(rec, out)
                 st.rewrapped += 1
         except Exception as e:
-            _log.debug("pql: rewrap_all: %r", e)
+            _log.debug("pql: rewrap_all: %s", type(e).__name__)
             st.failed += 1
     return st

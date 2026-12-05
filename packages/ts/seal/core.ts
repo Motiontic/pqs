@@ -39,9 +39,12 @@ export function sealWith(kid: Uint8Array, plaintext: Uint8Array, enc: Encapsulat
   }
   const header = Buffer.concat([MAGIC_SEAL, Buffer.from([VERSION]), u16(SUITE_IDS[suite]), kid, enc.ciphertext, nonce]);
   const { dek, commitment } = sealKeys(enc.sharedSecret, header, suite);
-  const c = crypto.createCipheriv('aes-256-gcm', dek, nonce);
-  c.setAAD(header);
-  const body = Buffer.concat([c.update(plaintext), c.final(), c.getAuthTag()]);
-  dek.fill(0);
-  return Buffer.concat([header, body, commitment]);
+  try {
+    const c = crypto.createCipheriv('aes-256-gcm', dek, nonce);
+    c.setAAD(header);
+    const body = Buffer.concat([c.update(plaintext), c.final(), c.getAuthTag()]);
+    return Buffer.concat([header, body, commitment]);
+  } finally {
+    dek.fill(0);
+  }
 }

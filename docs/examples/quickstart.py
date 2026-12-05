@@ -4,7 +4,7 @@ from pqlock.errors import OpenError
 
 # 1. Keys. One keyset per purpose. A private keyset is a secret: store it like a password.
 seal_keys = keyset.create("seal")  # PQL-DEFAULT: X-Wing (ML-KEM-768 + X25519) + AES-256-GCM
-private_json = keyset.dump(seal_keys)  # goes to your secret store
+private_json = keyset.dump(seal_keys, secret=True)  # goes to your secret store
 public_json = keyset.dump(keyset.public(seal_keys))  # safe to ship to senders
 
 # 2. Seal with the public keyset, open with the private one.

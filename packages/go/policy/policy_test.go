@@ -1,13 +1,16 @@
 package policy
 
 import (
+	"crypto/fips140"
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/fips"
 )
 
 func TestLoadExample(t *testing.T) {
@@ -37,7 +40,7 @@ cbom: "./cbom.json"      # every key and algorithm in use
 }
 
 func TestDefaults(t *testing.T) {
-	for _, src := range []string{"", "\n# only comments\n", "fips: true\r\n"} {
+	for _, src := range []string{"", "\n# only comments\n", "fips: false\r\n"} {
 		p, err := Load([]byte(src))
 		if err != nil {
 			t.Fatalf("%q: %v", src, err)
@@ -46,8 +49,29 @@ func TestDefaults(t *testing.T) {
 			t.Fatalf("%q: defaults %+v", src, p)
 		}
 	}
-	if p, _ := Load([]byte("fips: true\r\n")); !p.FIPS {
-		t.Fatal("CRLF fips: true not read")
+}
+
+// fips: true is enforced: it turns FIPS mode on, and fails when the Go Cryptographic Module is
+// not in FIPS 140-3 mode (run the suite with GODEBUG=fips140=on to cover the other branch).
+func TestFIPS(t *testing.T) {
+	p, err := Load([]byte("fips: true\r\n"))
+	if !fips140.Enabled() {
+		if !errors.Is(err, pql.ErrPolicy) || !strings.Contains(err.Error(), "FIPS mode") {
+			t.Fatalf("fips: true without crypto/fips140: want ErrPolicy naming FIPS mode, got %v", err)
+		}
+		if fips.Enabled() {
+			t.Fatal("a failed policy load turned FIPS mode on")
+		}
+		return
+	}
+	if err != nil || !p.FIPS {
+		t.Fatalf("CRLF fips: true: %v %+v", err, p)
+	}
+	if !fips.Enabled() {
+		t.Fatal("fips: true did not turn FIPS mode on")
+	}
+	if p, err := Load([]byte("fips: false\n")); err != nil || p.FIPS || !fips.Enabled() {
+		t.Fatalf("fips: false must not turn FIPS mode off: %v %+v", err, p)
 	}
 }
 

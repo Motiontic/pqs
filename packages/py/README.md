@@ -20,8 +20,8 @@ from pqlock.errors import OpenError
 
 # Keys: one keyset per purpose. The private keyset is a secret; the public one can be shared.
 keys = keyset.create("seal")                       # PQL-DEFAULT (X-Wing + AES-256-GCM)
-private_json = keyset.dump(keys)                   # store in your secret manager
-public_json = keyset.dump(keyset.public(keys))     # hand to senders
+private_json = keyset.dump(keys, secret=True)      # store in your secret manager
+public_json = keyset.dump(keys)                    # public form (the default): hand to senders
 
 # Seal with the public keyset, open with the private one. Any tampering raises OpenError.
 text = seal.to_text(seal.seal(b"card 4242 4242 4242 4242", keyset.load(public_json)))
@@ -38,9 +38,9 @@ token = tokens.issue({"iss": "https://login.example", "sub": "user-1", "aud": "a
 claims = tokens.check(token, keyset.public(token_keys), iss="https://login.example", aud="api")
 ```
 
-Also included: `stream` (large files), `seal_batch`, `rotate`, `webhooks`, `tls` (hybrid
-X25519MLKEM768), `audit` (hash-chained log), `legacy` (verify old RS256/ES256 tokens while you
-migrate) and `policy`.
+Also included: `stream` (large files), `seal_batch`, `rotate`, `webhooks`, `audit` (hash-chained
+log), `legacy` (verify old RS256/ES256 tokens while you migrate), `policy` and `fips`. There is no
+TLS helper for Python yet: set the hybrid groups (X25519MLKEM768 first) in your server or proxy.
 
 | Suite | Seal | Sign |
 |---|---|---|

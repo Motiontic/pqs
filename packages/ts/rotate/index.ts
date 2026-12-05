@@ -17,12 +17,17 @@
 // PQL-DEFAULT primary key; a PQL-HIGH / PQL-CNSA primary is refused (PQLError) instead of writing
 // a record that no SDK would read back. Records under PQL-DEFAULT keys still open from a keyset
 // that also holds keys of other suites.
+//
+// FIPS mode allows only PQL-CNSA seal keys, so v0 records (always PQL-DEFAULT) are refused there,
+// and with them sealBatch and stream: PQLError when sealing, PQLOpenError when opening, both
+// naming FIPS mode.
 import crypto from 'node:crypto';
 import { PQLError, PQLOpenError } from '../errors.ts';
 import { asBytes } from '../internal/bytes.ts';
 import { requirePurpose } from '../keyset/index.ts';
 import type { Keyset } from '../keyset/index.ts';
 import * as seal from '../seal/index.ts';
+import { openRefusal, requireSealSuite } from '../fips/internal.ts';
 
 export const KIND_BATCH = 0x01;
 export const KIND_STREAM = 0x02;
@@ -44,6 +49,7 @@ export interface DataKey {
 }
 
 function requireDefaultPrimary(keyset: Keyset): void {
+  requireSealSuite('PQL-DEFAULT');
   if (requirePurpose(keyset, 'seal').primary.suite !== 'PQL-DEFAULT') throw new PQLError('pql: rotate: data-key records v0 need a PQL-DEFAULT primary key');
 }
 
@@ -78,9 +84,10 @@ function unwrap(keyset: Keyset, record: Uint8Array): Buffer {
 export function openDataKey(keyset: Keyset, record: Uint8Array, kind: Kind): { dataKey: Buffer; id: Buffer } {
   let pt: Buffer;
   try {
+    requireSealSuite('PQL-DEFAULT');
     pt = unwrap(keyset, record);
-  } catch {
-    throw new PQLOpenError('pql: open failed');
+  } catch (e) {
+    throw openRefusal(e) ?? new PQLOpenError('pql: open failed');
   }
   if (record[5] !== kind) {
     pt.fill(0);
@@ -113,9 +120,10 @@ export function recordKid(record: Uint8Array): string | null {
 export function rewrap(keyset: Keyset, record: Uint8Array): { record: Buffer; changed: boolean } {
   let pt: Buffer;
   try {
+    requireSealSuite('PQL-DEFAULT');
     pt = unwrap(keyset, record);
-  } catch {
-    throw new PQLOpenError('pql: open failed');
+  } catch (e) {
+    throw openRefusal(e) ?? new PQLOpenError('pql: open failed');
   }
   try {
     const rec = Buffer.from(record);
@@ -139,6 +147,7 @@ export async function rewrapAll(
   records: Iterable<Uint8Array> | AsyncIterable<Uint8Array>,
   store: (old: Uint8Array, updated: Buffer) => void | Promise<void>,
 ): Promise<RewrapStats> {
+  requireSealSuite('PQL-DEFAULT'); // refuse up front rather than count every record as failed
   const st: RewrapStats = { seen: 0, rewrapped: 0, failed: 0 };
   for await (const rec of records) {
     st.seen++;

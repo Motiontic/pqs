@@ -9,7 +9,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"regexp"
 	"time"
+	"unicode/utf8"
 
 	pql "github.com/Motiontic/pqs/packages/go"
 )
@@ -98,14 +100,14 @@ type Key struct {
 	Status  Status
 	Created time.Time
 	public  []byte
-	secret  []byte // nil in a public keyset
+	secret  *secretBytes // nil in a public keyset; see secretBytes for why it is a pointer
 
 	SealPub  KEMPublic
 	SealPriv KEMPrivate
 	SignPub  SignerPublic
 	SignPriv SignerPrivate
 	TokPub   *mldsa.PublicKey
-	TokPriv  *mldsa.PrivateKey
+	TokPriv  *TokenPrivate
 }
 
 // KidHex returns the kid as lowercase hex.
@@ -169,7 +171,7 @@ func KeyFromSecretSuite(p Purpose, s Suite, secret []byte, status Status, create
 	if len(secret) != secretLen(p, s) {
 		return nil, errf("bad secret for purpose %q suite %s", p, s)
 	}
-	k := &Key{Suite: s, Status: status, Created: created, secret: append([]byte(nil), secret...)}
+	k := &Key{Suite: s, Status: status, Created: created, secret: newSecretBytes(secret)}
 	switch {
 	case p == PurposeSeal && s == SuiteDefault:
 		x, err := XWingFromSeed(secret)
@@ -212,7 +214,7 @@ func KeyFromSecretSuite(p Purpose, s Suite, secret []byte, status Status, create
 		if err != nil {
 			return nil, errf("bad token secret")
 		}
-		k.TokPriv, k.TokPub, k.public = sk, sk.PublicKey(), pub
+		k.TokPriv, k.TokPub, k.public = &TokenPrivate{&tokenPrivate{sk: sk}}, sk.PublicKey(), pub
 	default:
 		return nil, errf("unsupported suite %s for purpose %q", s, p)
 	}
@@ -278,6 +280,9 @@ func KeyFromPublicSuite(p Purpose, s Suite, public []byte, status Status, create
 func newKey(p Purpose, s Suite, status Status) (*Key, error) {
 	if err := suiteFor(p, s); err != nil {
 		return nil, err
+	}
+	if p == PurposeSeal && !SealSuiteAllowed(s) {
+		return nil, errFIPSSeal(s)
 	}
 	for range 8 {
 		secret := make([]byte, secretLen(p, s))
@@ -352,8 +357,15 @@ func (ks *Keyset) IsPrivate() bool {
 	return true
 }
 
-// Add appends a new active PQL-DEFAULT key and returns it. Only private keysets can grow.
-func (ks *Keyset) Add() (*Key, error) { return ks.AddSuite(SuiteDefault) }
+// Add appends a new active key of the primary key's suite and returns it. Only private keysets
+// can grow.
+func (ks *Keyset) Add() (*Key, error) {
+	p := ks.Primary()
+	if p == nil {
+		return nil, errf("add needs a keyset with a primary key")
+	}
+	return ks.AddSuite(p.Suite)
+}
 
 // AddSuite appends a new active key of suite s and returns it. Only private keysets can grow.
 func (ks *Keyset) AddSuite(s Suite) (*Key, error) {
@@ -429,9 +441,139 @@ type fileKeyset struct {
 	Keys    []fileKey `json:"keys"`
 }
 
-// Marshal writes the keyset file. Secrets are included when the keys hold them; call Public first
-// for a public keyset file.
-func (ks *Keyset) Marshal() ([]byte, error) {
+// Member names a keyset file may use, exactly (case-sensitive). encoding/json matches struct
+// fields case-insensitively, so Load checks the names itself before the struct decode.
+var (
+	fileKeysetMembers = map[string]bool{"pql_keyset": true, "purpose": true, "keys": true}
+	fileKeyMembers    = map[string]bool{"kid": true, "suite": true, "status": true, "created": true, "public": true, "secret": true}
+	// createdRE is the one created-time syntax every SDK accepts: UTC "Z", uppercase "T", at most
+	// nine fractional digits. Load also refuses year 0000 (years are 0001-9999), and time.Parse
+	// rejects dates that do not exist.
+	createdRE = regexp.MustCompile(`^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(\.[0-9]{1,9})?Z$`)
+)
+
+// checkMembers rejects a JSON object with any member name not exactly in allowed. Duplicates and
+// null values were already refused by checkTokens.
+func checkMembers(raw []byte, allowed map[string]bool) error {
+	var m map[string]json.RawMessage
+	if err := json.Unmarshal(raw, &m); err != nil || m == nil {
+		return errf("bad keyset json")
+	}
+	for name := range m {
+		if !allowed[name] {
+			return errf("unknown member %q", name)
+		}
+	}
+	return nil
+}
+
+// checkTokens walks the whole document token by token and rejects a member name that appears
+// twice in one object (at any depth) and any member whose value is null.
+func checkTokens(data []byte) error {
+	type frame struct {
+		obj     bool
+		wantKey bool
+		names   map[string]bool
+	}
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var stack []*frame
+	for {
+		tok, err := dec.Token()
+		if err == io.EOF {
+			break
+		}
+		if err != nil {
+			return errf("bad keyset json")
+		}
+		var top *frame
+		if len(stack) > 0 {
+			top = stack[len(stack)-1]
+		}
+		if top != nil && top.obj && top.wantKey {
+			if d, ok := tok.(json.Delim); ok && d == '}' {
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			name, ok := tok.(string)
+			if !ok {
+				return errf("bad keyset json")
+			}
+			if top.names[name] {
+				return errf("duplicate member %q", name)
+			}
+			top.names[name] = true
+			top.wantKey = false
+			continue
+		}
+		// tok is a value (or the end of an array).
+		if top != nil && top.obj {
+			top.wantKey = true
+			if tok == nil {
+				return errf("member value is null")
+			}
+		}
+		switch tok {
+		case json.Delim('{'):
+			stack = append(stack, &frame{obj: true, wantKey: true, names: map[string]bool{}})
+		case json.Delim('['):
+			stack = append(stack, &frame{})
+		case json.Delim(']'):
+			stack = stack[:len(stack)-1]
+		}
+	}
+	return nil
+}
+
+// checkStrict applies the load rules (spec/keyset.md section 4.1) encoding/json does not: no
+// BOM, valid UTF-8, no duplicate member names and no null member values at any depth, exact
+// member names at the top level and in each key, and pql_keyset written as the integer literal 0.
+func checkStrict(data []byte) error {
+	if bytes.HasPrefix(data, []byte("\xEF\xBB\xBF")) {
+		return errf("keyset starts with a byte order mark")
+	}
+	if !utf8.Valid(data) {
+		return errf("keyset is not valid UTF-8")
+	}
+	if err := checkTokens(data); err != nil {
+		return err
+	}
+	var top map[string]json.RawMessage
+	if err := json.Unmarshal(data, &top); err != nil || top == nil {
+		return errf("bad keyset json")
+	}
+	if err := checkMembers(data, fileKeysetMembers); err != nil {
+		return err
+	}
+	if v, ok := top["pql_keyset"]; !ok || string(v) != "0" {
+		return errf("unsupported pql_keyset version")
+	}
+	var keys []json.RawMessage
+	if err := json.Unmarshal(top["keys"], &keys); err != nil {
+		return errf("bad keyset json")
+	}
+	for i, k := range keys {
+		if err := checkMembers(k, fileKeyMembers); err != nil {
+			return errf("key %d: %v", i, err)
+		}
+	}
+	return nil
+}
+
+// Marshal writes the public keyset file: never any secret, whether or not the keys hold them.
+// MarshalSecret writes the private file.
+func (ks *Keyset) Marshal() ([]byte, error) { return ks.marshal(false) }
+
+// MarshalSecret writes the private keyset file, secrets included. The keyset must be private.
+// The result is a secret: write it with mode 0600 and never commit it.
+func (ks *Keyset) MarshalSecret() ([]byte, error) {
+	if !ks.IsPrivate() {
+		return nil, errf("MarshalSecret needs a private keyset")
+	}
+	return ks.marshal(true)
+}
+
+func (ks *Keyset) marshal(secret bool) ([]byte, error) {
 	if err := ks.validate(); err != nil {
 		return nil, err
 	}
@@ -441,8 +583,8 @@ func (ks *Keyset) Marshal() ([]byte, error) {
 			Kid: k.KidHex(), Suite: k.Suite.String(), Status: string(k.Status),
 			Created: k.Created.UTC().Format(time.RFC3339), Public: B64(k.public),
 		}
-		if k.secret != nil {
-			s := B64(k.secret)
+		if secret && k.secret != nil {
+			s := B64(*k.secret.p)
 			fk.Secret = &s
 		}
 		f.Keys = append(f.Keys, fk)
@@ -489,11 +631,18 @@ func (ks *Keyset) validate() error {
 }
 
 // Load parses and fully validates a keyset file: it recomputes public from secret and kid from
-// public, and rejects any mismatch, unknown fields, duplicate kids, zero or several primaries,
+// public, and rejects any mismatch, a leading byte order mark, invalid UTF-8, a duplicate member
+// name or a null member value at any depth, member names that are not exactly the spec's
+// (case-sensitive), pql_keyset written other than as the literal 0, a created time outside
+// YYYY-MM-DDTHH:MM:SS[.1-9 digits]Z, in year 0000 or not a real date, mixed public and private keys,
+// unknown fields, duplicate kids, zero or several primaries,
 // and any suite other than PQL-DEFAULT, PQL-HIGH or PQL-CNSA (token keys: PQL-DEFAULT only).
 func Load(data []byte) (*Keyset, error) {
 	if len(data) > pql.MaxKeysetBytes {
 		return nil, errf("keyset larger than %d bytes", pql.MaxKeysetBytes)
+	}
+	if err := checkStrict(data); err != nil {
+		return nil, err
 	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
@@ -524,7 +673,10 @@ func Load(data []byte) (*Keyset, error) {
 		if !st.valid() {
 			return nil, errf("key %d: unknown status %q", i, fk.Status)
 		}
-		created, err := time.Parse(time.RFC3339, fk.Created)
+		if !createdRE.MatchString(fk.Created) || fk.Created[:4] == "0000" {
+			return nil, errf("key %d: bad created time", i)
+		}
+		created, err := time.Parse(time.RFC3339Nano, fk.Created)
 		if err != nil {
 			return nil, errf("key %d: bad created time", i)
 		}
@@ -538,7 +690,9 @@ func Load(data []byte) (*Keyset, error) {
 			if err != nil {
 				return nil, errf("key %d: bad secret encoding", i)
 			}
-			if k, err = KeyFromSecretSuite(p, suite, sec, st, created); err != nil {
+			k, err = KeyFromSecretSuite(p, suite, sec, st, created)
+			clear(sec) // KeyFromSecretSuite keeps its own copy
+			if err != nil {
 				return nil, errf("key %d: bad secret", i)
 			}
 			if !bytes.Equal(k.public, pub) {

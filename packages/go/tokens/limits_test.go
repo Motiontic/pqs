@@ -22,7 +22,7 @@ func mintRaw(t *testing.T, ks *keyset.Keyset, claims Claims) string {
 		t.Fatal(err)
 	}
 	input := core.B64(hb) + "." + core.B64(body)
-	sig, err := k.TokPriv.Sign(nil, []byte(input), nil)
+	sig, err := k.TokPriv.Sign([]byte(input))
 	if err != nil {
 		t.Fatal(err)
 	}

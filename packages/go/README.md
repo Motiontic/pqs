@@ -25,7 +25,7 @@ import (
 )
 
 keys, _ := keyset.Create(keyset.Seal)                     // PQL-DEFAULT (X-Wing + AES-256-GCM)
-privateJSON, _ := keyset.Marshal(keys)                    // store in your secret manager
+privateJSON, _ := keyset.MarshalSecret(keys)              // store in your secret manager
 publicJSON, _ := keyset.Marshal(keyset.Public(keys))      // hand to senders
 
 sender, _ := keyset.Load(publicJSON)

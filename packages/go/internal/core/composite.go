@@ -4,7 +4,11 @@ import (
 	"crypto/ed25519"
 	"crypto/mldsa"
 	"crypto/sha512"
+	"encoding/hex"
 	"errors"
+	"fmt"
+
+	pql "github.com/Motiontic/pqs/packages/go"
 )
 
 // Composite ML-DSA-65 + Ed25519 (id-MLDSA65-Ed25519-SHA512, RFC 10073), spec/suites.md section 3.
@@ -19,6 +23,47 @@ const (
 	TokenSeedLen     = 32
 )
 
+// ed25519SmallOrderKeys are the Ed25519 public keys of small order, with the top (sign) bit of
+// byte 31 cleared (libsodium's blocklist; Wycheproof SmallOrderPublicKey). Engines differ on them
+// (Node rejects, Go and pyca accept), so every PQL SDK refuses them at import itself.
+var ed25519SmallOrderKeys = [7][32]byte{
+	unhex32("0000000000000000000000000000000000000000000000000000000000000000"),
+	unhex32("0100000000000000000000000000000000000000000000000000000000000000"),
+	unhex32("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"),
+	unhex32("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"),
+	unhex32("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+	unhex32("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+	unhex32("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+}
+
+func unhex32(s string) [32]byte {
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != 32 {
+		panic("pql: bad small-order table entry")
+	}
+	return [32]byte(b)
+}
+
+// ed25519SmallOrder reports whether pk is a small-order Ed25519 public key, whatever its sign
+// bit. Public data, so a plain compare is fine.
+func ed25519SmallOrder(pk []byte) bool {
+	if len(pk) != Ed25519PKLen {
+		return false
+	}
+	k := [32]byte(pk)
+	k[31] &= 0x7f
+	for _, bad := range ed25519SmallOrderKeys {
+		if k == bad {
+			return true
+		}
+	}
+	return false
+}
+
+// ErrEd25519SmallOrder is returned (it wraps pql.ErrKeyset) for a composite public key whose
+// Ed25519 half has small order.
+var ErrEd25519SmallOrder = fmt.Errorf("%w: pql: Ed25519 public key has small order", pql.ErrKeyset)
+
 var (
 	compositePrefix = []byte("CompositeAlgorithmSignatures2025")
 	compositeLabel  = "COMPSIG-MLDSA65-Ed25519-SHA512"
@@ -26,9 +71,13 @@ var (
 )
 
 // CompositePrivate is a composite signing key expanded from its 64-byte secret.
-type CompositePrivate struct {
+// The key material sits behind one more pointer (the embedded *compositePrivate): a CompositePrivate held by value in
+// an unexported field prints, through reflection, only that pointer (see redact.go).
+type CompositePrivate struct{ *compositePrivate }
+
+type compositePrivate struct {
 	skD *mldsa.PrivateKey
-	skE ed25519.PrivateKey
+	skE *ed25519.PrivateKey // a pointer too: a byte slice here would print through reflection
 	pub *CompositePublic
 }
 
@@ -51,7 +100,7 @@ func CompositeFromSeed(seed []byte) (*CompositePrivate, error) {
 	skE := ed25519.NewKeyFromSeed(seed[32:])
 	pkE := skE.Public().(ed25519.PublicKey)
 	raw := append(append(make([]byte, 0, CompositePKLen), skD.PublicKey().Bytes()...), pkE...)
-	return &CompositePrivate{skD: skD, skE: skE, pub: &CompositePublic{pkD: skD.PublicKey(), pkE: pkE, raw: raw}}, nil
+	return &CompositePrivate{&compositePrivate{skD: skD, skE: &skE, pub: &CompositePublic{pkD: skD.PublicKey(), pkE: pkE, raw: raw}}}, nil
 }
 
 // ParseCompositePublic parses a 1984-byte composite public key.
@@ -62,6 +111,9 @@ func ParseCompositePublic(pk []byte) (*CompositePublic, error) {
 	pkD, err := mldsa.NewPublicKey(mldsa.MLDSA65(), pk[:MLDSA65PKLen])
 	if err != nil {
 		return nil, errComposite
+	}
+	if ed25519SmallOrder(pk[MLDSA65PKLen:]) {
+		return nil, ErrEd25519SmallOrder
 	}
 	pkE := ed25519.PublicKey(append([]byte(nil), pk[MLDSA65PKLen:]...))
 	return &CompositePublic{pkD: pkD, pkE: pkE, raw: append([]byte(nil), pk...)}, nil
@@ -102,14 +154,14 @@ func (c *CompositePrivate) Sign(ctx, msg []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errComposite
 	}
-	sigE := ed25519.Sign(c.skE, mp)
+	sigE := ed25519.Sign(*c.skE, mp)
 	return append(append(make([]byte, 0, CompositeSigLen), sigD...), sigE...), nil
 }
 
 // Verify reports whether sig is a valid composite signature. Both components are always
 // evaluated; the result is the AND of the two.
 func (p *CompositePublic) Verify(ctx, msg, sig []byte) bool {
-	if len(sig) != CompositeSigLen {
+	if len(sig) != CompositeSigLen || ed25519SmallOrder(p.pkE) {
 		return false
 	}
 	mp, err := CompositeMessage(ctx, msg)
@@ -120,6 +172,19 @@ func (p *CompositePublic) Verify(ctx, msg, sig []byte) bool {
 	okE := ed25519.Verify(p.pkE, mp, sig[MLDSA65SigLen:])
 	return okD && okE
 }
+
+// TokenPrivate is a token signing key (ML-DSA-65). It never prints its secret (see redact.go).
+// The key material sits behind one more pointer (the embedded *tokenPrivate): a TokenPrivate held by value in
+// an unexported field prints, through reflection, only that pointer (see redact.go).
+type TokenPrivate struct{ *tokenPrivate }
+
+type tokenPrivate struct{ sk *mldsa.PrivateKey }
+
+// Sign is pure ML-DSA-65 over msg with the empty context, hedged (spec/tokens.md).
+func (t *TokenPrivate) Sign(msg []byte) ([]byte, error) { return t.sk.Sign(nil, msg, nil) }
+
+// PublicKey returns the ML-DSA-65 public key.
+func (t *TokenPrivate) PublicKey() *mldsa.PublicKey { return t.sk.PublicKey() }
 
 // TokenFromSeed expands a 32-byte ML-DSA-65 token seed and returns the private key and the
 // 1952-byte public key (spec/suites.md section 4). Token issue/check live in the tokens module.

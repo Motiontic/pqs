@@ -21,7 +21,7 @@ func newPair(t *testing.T, opts ...Option) (*SigningKey, *Verifier) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := NewVerifier([][]byte{k.Public()}, append([]Option{WithClock(fixedClock(t0))}, opts...)...)
+	v, err := NewVerifier([][]byte{k.Public()}, NewReplayCache(0), append([]Option{WithClock(fixedClock(t0))}, opts...)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -75,10 +75,10 @@ func TestKeyRoundTrip(t *testing.T) {
 	if _, err := NewSigningKey(make([]byte, 31)); !errors.Is(err, pql.ErrKeyset) {
 		t.Fatal("short seed accepted")
 	}
-	if _, err := NewVerifier(nil); !errors.Is(err, pql.ErrKeyset) {
+	if _, err := NewVerifier(nil, NewReplayCache(0)); !errors.Is(err, pql.ErrKeyset) {
 		t.Fatal("empty verifier accepted")
 	}
-	if _, err := NewVerifier([][]byte{make([]byte, 10)}); !errors.Is(err, pql.ErrKeyset) {
+	if _, err := NewVerifier([][]byte{make([]byte, 10)}, NewReplayCache(0)); !errors.Is(err, pql.ErrKeyset) {
 		t.Fatal("bad public accepted")
 	}
 }
@@ -195,7 +195,7 @@ func TestReplayCacheFullFailsClosedAndExpires(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := NewVerifier([][]byte{k.Public()}, WithClock(func() time.Time { return now }), WithReplayCache(NewReplayCache(2)))
+	v, err := NewVerifier([][]byte{k.Public()}, NewReplayCache(2), WithClock(func() time.Time { return now }))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -246,13 +246,62 @@ func TestToleranceOption(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := NewVerifier([][]byte{k.Public()}, WithTolerance(0)); err == nil {
+	if _, err := NewVerifier([][]byte{k.Public()}, NewReplayCache(0), WithTolerance(0)); err == nil {
 		t.Fatal("zero tolerance accepted")
 	}
-	v, err := NewVerifier([][]byte{k.Public()}, WithTolerance(time.Minute), WithClock(fixedClock(t0)))
+	v, err := NewVerifier([][]byte{k.Public()}, NewReplayCache(0), WithTolerance(time.Minute), WithClock(fixedClock(t0)))
 	if err != nil {
 		t.Fatal(err)
 	}
 	_, err = v.Verify(mustSign(t, k, nil, t0.Add(-2*time.Minute)), nil)
 	wantReason(t, err, ReasonExpired)
+}
+
+// A verifier cannot be built without a replay cache, and a cache shared by two verifiers stops a
+// delivery accepted by one from being replayed to the other.
+func TestVerifierNeedsReplayCache(t *testing.T) {
+	k, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := NewVerifier([][]byte{k.Public()}, nil); err == nil {
+		t.Fatal("nil replay cache accepted")
+	}
+	shared := NewReplayCache(0)
+	a, err := NewVerifier([][]byte{k.Public()}, shared, WithClock(fixedClock(t0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, err := NewVerifier([][]byte{k.Public()}, shared, WithClock(fixedClock(t0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := mustSign(t, k, []byte("x"), t0)
+	if _, err := a.Verify(h, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = b.Verify(h, []byte("x"))
+	wantReason(t, err, ReasonReplay)
+}
+
+// A zero-value ReplayCache works like NewReplayCache(0): no panic, replays refused, not "full".
+func TestZeroReplayCache(t *testing.T) {
+	k, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c ReplayCache
+	v, err := NewVerifier([][]byte{k.Public()}, &c, WithClock(fixedClock(t0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := mustSign(t, k, []byte("z"), t0)
+	if _, err := v.Verify(h, []byte("z")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = v.Verify(h, []byte("z"))
+	wantReason(t, err, ReasonReplay)
+	if c.Len() != 1 {
+		t.Fatalf("len %d", c.Len())
+	}
 }

@@ -19,7 +19,7 @@ The full program is [`docs/examples/go/main.go`](../examples/go/main.go).
 
 ```go
 sealKeys, err := keyset.Create(keyset.Seal)                  // PQL-DEFAULT
-privateJSON, err := keyset.Marshal(sealKeys)                 // a secret: secret store only
+privateJSON, err := keyset.MarshalSecret(sealKeys)           // a secret: secret store only
 publicJSON, err := keyset.Marshal(keyset.Public(sealKeys))   // safe to hand to senders
 ```
 
@@ -34,6 +34,11 @@ plaintext, err := seal.OpenText(receiver, text)              // or seal.Open(rec
 ```
 
 Every failure returns exactly `pql.ErrOpen` (`errors.Is(err, pql.ErrOpen)`) and a nil plaintext.
+
+**Database fields: use `seal_batch`, not bare `seal`.** A `seal` envelope is not bound to where it
+is stored, so someone who can write to the database can move one row's envelope into another row
+and it still opens. `seal_batch` binds each field to a context (table, column, row id), refuses an
+empty one, and a moved field fails to open.
 
 ## 3. Sign and verify
 
@@ -59,9 +64,9 @@ keyset.Create(keyset.Sign, keyset.WithSuite(keyset.SuiteCNSA))
 ```
 
 The `pql` command line (`cli/`) seals, opens, signs and verifies with keysets of any suite;
-`pql keys new` and `pql keys add` create PQL-DEFAULT keys only in v0.1, even on a HIGH/CNSA
-keyset, so create and rotate HIGH/CNSA keysets with the SDK. `keyset.Add` without `WithSuite` also
-adds a PQL-DEFAULT key; name the suite when you rotate (see [migration.md](../migration.md)).
+`pql keys new` creates PQL-DEFAULT keysets, so create HIGH/CNSA keysets with the SDK. `pql keys add`
+and `keyset.Add` without `WithSuite` add a key of the primary key's suite, so rotation keeps the
+keyset's level (see [migration.md](../migration.md)).
 
 ## 6. Run the tests
 

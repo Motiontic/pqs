@@ -1,11 +1,13 @@
 """pqlock.policy unit tests (pql.policy.yaml, PRD section 8)."""
 
+import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from pqlock import policy
+from pqlock import fips, policy
+from pqlock.fips import _testing as fips_testing
 from pqlock.errors import PolicyError
 
 PRD_EXAMPLE = """\
@@ -79,11 +81,19 @@ class Policy(unittest.TestCase):
                 policy.load(text)
 
     def test_fips_requires_fips_engine(self) -> None:
-        with mock.patch.object(policy, "_engine_fips", return_value=False):
-            with self.assertRaises(PolicyError):
-                policy.load("fips: true")
-        with mock.patch.object(policy, "_engine_fips", return_value=True):
-            self.assertTrue(policy.load("fips: true").fips)
+        # fips: true calls pqlock.fips.enable() (more in pqlock/fips/test_fips.py).
+        with mock.patch.dict(os.environ, {"PQL_TEST_HOOKS": "1"}):
+            try:
+                fips_testing.set_engine_fips(False)
+                with self.assertRaisesRegex(PolicyError, "FIPS mode"):
+                    policy.load("fips: true")
+                self.assertFalse(fips.enabled())
+                self.assertFalse(policy.load("fips: false").fips)
+                fips_testing.set_engine_fips(True)
+                self.assertTrue(policy.load("fips: true").fips)
+                self.assertTrue(fips.enabled())
+            finally:
+                fips_testing.reset()
 
     def test_type(self) -> None:
         with self.assertRaises(TypeError):

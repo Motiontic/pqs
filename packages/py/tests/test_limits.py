@@ -164,7 +164,7 @@ class Webhooks(unittest.TestCase):
 
     def test_header_max_before_regex(self) -> None:
         key = W.generate_key()
-        v = W.Verifier([key.public], clock=lambda: NOW)
+        v = W.Verifier([key.public], cache=W.ReplayCache(), clock=lambda: NOW)
         prefix = f"t={NOW},kid={key.kid},sig="
         spy = mock.Mock(wraps=W._HEADER_RE)
         with mock.patch.object(W, "_HEADER_RE", spy):
@@ -244,10 +244,10 @@ class Audit(unittest.TestCase):
         log.append({"decision": "accepted"}, now_ms=NOW * 1000)
         line = log.text().rstrip("\n")
         pub = keyset.public(self.ks)
-        self.assertTrue(audit.verify(" " * (MAX - len(line)) + line + "\n", pub).ok)
-        r = audit.verify(" " * (MAX + 1 - len(line)) + line + "\n", pub)
+        self.assertTrue(audit.verify(" " * (MAX - len(line)) + line + "\n", pub, length=1, head=log.head).ok)
+        r = audit.verify(" " * (MAX + 1 - len(line)) + line + "\n", pub, unanchored=True)
         self.assertEqual((r.ok, r.first_bad, r.reason), (False, 0, "malformed"))
-        r = audit.verify(DEEP + "\n", pub)
+        r = audit.verify(DEEP + "\n", pub, unanchored=True)
         self.assertEqual((r.ok, r.reason), (False, "malformed"))
 
 
@@ -298,7 +298,7 @@ class AuditWriterLimit(unittest.TestCase):
         with self.assertRaises(PQLError):
             audit.append("", "x" * (MAX_LINE - 100), ks)
         log.append("ok")
-        self.assertTrue(audit.verify(log.text(), keyset.public(ks)).ok)
+        self.assertTrue(audit.verify(log.text(), keyset.public(ks), length=len(log), head=log.head).ok)
 
 
 if __name__ == "__main__":

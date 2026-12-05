@@ -11,17 +11,27 @@
 // handshake (fail closed). With fallback on, the hybrid group is still preferred whenever both
 // sides support it; fallback only changes what happens with a classical-only peer.
 //
+// FIPS mode (pql.fips): X25519 is not FIPS-approved, so the helpers use SecP256r1MLKEM768 (0x11EB,
+// ML-KEM-768 + P-256) instead, and secp256r1 as the fallback group. They throw PQLError if the engine
+// cannot do SecP256r1MLKEM768.
+//
 // Negotiated group: negotiatedGroup(socket) reports it. Node only exposes it on client sockets, so
 // server sockets must be created with accept(), which reads the group from the ServerHello this
 // server writes (TLS 1.3 sends ServerHello in the clear; nothing is decrypted or computed).
 import tls from 'node:tls';
 import { Duplex } from 'node:stream';
 import { PQLError } from '../errors.ts';
+import { isOn as fipsOn } from '../fips/internal.ts';
 
 /** The hybrid group PQL turns on (IANA TLS Supported Groups 0x11EC). */
 export const HYBRID_GROUP = 'X25519MLKEM768';
 /** The classical group allowed only when the fallback flag is set. */
 export const FALLBACK_GROUP = 'X25519';
+
+/** The hybrid group used in FIPS mode (IANA 0x11EB): ML-KEM-768 + P-256, both FIPS-approved. */
+export const FIPS_HYBRID_GROUP = 'SecP256r1MLKEM768';
+/** The classical group the fallback flag allows in FIPS mode. */
+export const FIPS_FALLBACK_GROUP = 'secp256r1';
 
 /** IANA TLS Supported Groups codepoints this module can name. */
 export const GROUP_NAMES: Readonly<Record<number, string>> = Object.freeze({
@@ -56,7 +66,25 @@ function fallbackOf(opts: HybridOptions): boolean {
  * just because the client listed X25519 first (":" in one tuple would allow that downgrade).
  */
 export function groups(opts: HybridOptions = {}): string {
-  return fallbackOf(opts) ? `${HYBRID_GROUP}/${FALLBACK_GROUP}` : HYBRID_GROUP;
+  const fallback = fallbackOf(opts);
+  if (fipsOn()) {
+    requireFipsGroup();
+    return fallback ? `${FIPS_HYBRID_GROUP}/${FIPS_FALLBACK_GROUP}` : FIPS_HYBRID_GROUP;
+  }
+  return fallback ? `${HYBRID_GROUP}/${FALLBACK_GROUP}` : HYBRID_GROUP;
+}
+
+let fipsGroupOk: boolean | undefined;
+function requireFipsGroup(): void {
+  if (fipsGroupOk === undefined) {
+    try {
+      tls.createSecureContext({ ecdhCurve: FIPS_HYBRID_GROUP, minVersion: TLS13 });
+      fipsGroupOk = true;
+    } catch {
+      fipsGroupOk = false;
+    }
+  }
+  if (!fipsGroupOk) throw new PQLError(`pql: FIPS mode needs the ${FIPS_HYBRID_GROUP} TLS group, which this engine does not offer (X25519MLKEM768 is not FIPS-approved)`);
 }
 
 function hybrid<T extends tls.SecureContextOptions & { minVersion?: tls.SecureVersion; maxVersion?: tls.SecureVersion }>(

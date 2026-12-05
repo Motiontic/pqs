@@ -140,5 +140,47 @@ class SignVerify(unittest.TestCase):
             sign.verify("m", sign.sign(b"m", self.ks), self.ks)
 
 
+class Ed25519SmallOrder(unittest.TestCase):
+    """A composite public key whose Ed25519 half has small order is refused, whatever the engine."""
+
+    SMALL = (
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    )
+
+    def test_refused_at_load_and_verify(self) -> None:
+        ks = keyset.create("sign")
+        good = ks.primary.public
+        sig = sign.sign(b"msg", ks)
+        self.assertFalse(S.ed25519_small_order(good[-32:]))
+        S.check_public(S.SUITE_DEFAULT, "sign", good)
+        for h in self.SMALL:
+            for sign_bit in (0, 0x80):
+                e = bytearray(bytes.fromhex(h))
+                e[31] |= sign_bit
+                pk = good[:-32] + bytes(e)
+                with self.subTest(h=h, sign_bit=sign_bit):
+                    self.assertTrue(S.ed25519_small_order(bytes(e)))
+                    with self.assertRaisesRegex(ValueError, "small order"):
+                        S.check_public(S.SUITE_DEFAULT, "sign", pk)
+                    self.assertFalse(S.composite_verify(pk, b"", b"msg", sig[-S.COMPOSITE_SIG_LEN:]))
+
+    def test_load_refuses_small_order_public_keyset(self) -> None:
+        import json
+
+        doc = json.loads(keyset.dump(keyset.public(keyset.create("sign"))))
+        pk = S.from_b64u(doc["keys"][0]["public"])
+        pk = pk[:-32] + bytes.fromhex(self.SMALL[1])
+        doc["keys"][0]["public"] = S.b64u(pk)
+        doc["keys"][0]["kid"] = S.kid(S.SUITE_DEFAULT, "sign", pk).hex()
+        with self.assertRaisesRegex(KeysetError, "not a valid key"):
+            keyset.load(json.dumps(doc))
+
+
 if __name__ == "__main__":
     unittest.main()

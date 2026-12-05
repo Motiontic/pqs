@@ -7,12 +7,14 @@ import (
 	"testing"
 
 	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/internal/fipstest"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/rotate"
 )
 
 func newKS(t *testing.T) *keyset.Keyset {
 	t.Helper()
+	fipstest.SkipDefaultSeal(t)
 	ks, err := keyset.Create(keyset.Seal)
 	if err != nil {
 		t.Fatal(err)

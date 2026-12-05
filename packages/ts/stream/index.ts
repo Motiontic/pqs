@@ -19,6 +19,7 @@ import { PQLError, PQLOpenError } from '../errors.ts';
 import { asBytes } from '../internal/bytes.ts';
 import type { Keyset } from '../keyset/index.ts';
 import { KIND_STREAM, PREFIX_LEN, RECORD_LEN, newDataKey, openDataKey } from '../rotate/index.ts';
+import { openRefusal } from '../fips/internal.ts';
 
 export const CHUNK_SIZE = 64 * 1024;
 export const TAG_LEN = 16;
@@ -156,7 +157,7 @@ async function* openInner(keyset: Keyset, source: Source): AsyncGenerator<Buffer
 export async function* openStream(keyset: Keyset, source: Source): AsyncGenerator<Buffer> {
   try {
     yield* openInner(keyset, source);
-  } catch {
-    throw new PQLOpenError('pql: open failed');
+  } catch (e) {
+    throw openRefusal(e) ?? new PQLOpenError('pql: open failed');
   }
 }

@@ -18,6 +18,8 @@ from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
 from cryptography.hazmat.primitives.kdf.hkdf import HKDF
 
+from . import fips as _fips
+
 # ---- identifiers -------------------------------------------------------------------------------
 VERSION = 0x00
 SUITE_DEFAULT = 0x0001
@@ -27,6 +29,7 @@ SUITE_LEGACY = 0x00FF
 # Suites this SDK seals, signs, opens and verifies with (suites.md table). PQL-LEGACY is not one.
 SUITE_NAMES = {"PQL-DEFAULT": SUITE_DEFAULT, "PQL-HIGH": SUITE_HIGH, "PQL-CNSA": SUITE_CNSA}
 SUITE_IDS = frozenset(SUITE_NAMES.values())
+SUITE_BY_ID = {v: k for k, v in SUITE_NAMES.items()}
 # Token keys exist only for PQL-DEFAULT in v0.1 (suites.md, top).
 TOKEN_SUITES = frozenset({SUITE_DEFAULT})
 PURPOSES = {"seal": 0x01, "sign": 0x02, "token": 0x03}
@@ -162,7 +165,14 @@ def header_hash(suite: int, header: bytes) -> bytes:
     return sha256(header) if suite == SUITE_DEFAULT else sha384(header)
 
 
+def fips_seal_check(suite: int) -> None:
+    """The FIPS choke point for sealing: every KEM encapsulation, decapsulation and seal key
+    schedule passes here. In FIPS mode only PQL-CNSA may seal or open (pqlock.fips)."""
+    _fips._check_seal_suite(SUITE_BY_ID.get(suite, f"suite 0x{suite:04x}"))
+
+
 def seal_hkdf(suite: int, ikm: bytes, salt: bytes, info: bytes, length: int) -> bytes:
+    fips_seal_check(suite)
     if suite == SUITE_DEFAULT:
         return hkdf_sha256(ikm, salt, info, length)
     if suite in (SUITE_HIGH, SUITE_CNSA):
@@ -258,9 +268,33 @@ def composite_sign(secret: CompositeSecret, ctx: bytes, message: bytes) -> bytes
     return secret.sk_d.sign(mp, COMPOSITE_LABEL) + secret.sk_e.sign(mp)
 
 
+# The Ed25519 public keys of small order (libsodium's blocklist: canonical and non-canonical
+# encodings), compared with the sign bit cleared. Engines disagree on whether to accept them, so PQL
+# refuses them itself and every SDK gives the same answer. A table compare, not curve math.
+_ED25519_SMALL_ORDER = frozenset(
+    bytes.fromhex(h)
+    for h in (
+        "0000000000000000000000000000000000000000000000000000000000000000",
+        "0100000000000000000000000000000000000000000000000000000000000000",
+        "26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05",
+        "c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a",
+        "ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+        "eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f",
+    )
+)
+
+
+def ed25519_small_order(pk: bytes) -> bool:
+    """True if a 32-byte Ed25519 public key has small order (public data: no constant time needed)."""
+    return len(pk) == ED25519_PK_LEN and (pk[:31] + bytes([pk[31] & 0x7F])) in _ED25519_SMALL_ORDER
+
+
 def composite_verify(public: bytes, ctx: bytes, message: bytes, signature: bytes) -> bool:
     """True iff both halves verify. Both halves are always evaluated."""
     if len(public) != COMPOSITE_PK_LEN or len(signature) != COMPOSITE_SIG_LEN:
+        return False
+    if ed25519_small_order(public[MLDSA65_PK_LEN:]):
         return False
     mp = composite_message(ctx, message)
     pk_d = mldsa.MLDSA65PublicKey.from_public_bytes(public[:MLDSA65_PK_LEN])
@@ -389,6 +423,7 @@ def cnsa_decaps(secret: mlkem.MLKEM1024PrivateKey, ciphertext: bytes) -> bytes:
 # ---- suite-generic KEM ---------------------------------------------------------------------------
 def kem_encaps(suite: int, public: bytes) -> tuple[bytes, bytes]:
     """Returns (kem_ciphertext, shared_secret) for the suite."""
+    fips_seal_check(suite)
     if suite == SUITE_DEFAULT:
         return xwing_encaps(public)
     if suite == SUITE_HIGH:
@@ -399,6 +434,7 @@ def kem_encaps(suite: int, public: bytes) -> tuple[bytes, bytes]:
 
 
 def kem_decaps(suite: int, secret: bytes, ciphertext: bytes) -> bytes:
+    fips_seal_check(suite)
     if suite == SUITE_DEFAULT:
         return xwing_decaps(XWingSecret(secret), ciphertext)
     if suite == SUITE_HIGH:
@@ -524,9 +560,11 @@ def public_from_secret(purpose: str, secret: bytes, suite: int = SUITE_DEFAULT) 
 def check_public(suite: int, purpose: str, public: bytes) -> None:
     """Structural check of a PQL-HIGH / PQL-CNSA public key through the engine (lengths, the P-384
     point encoding and curve membership, ML-KEM / ML-DSA key import). Raises ValueError.
-    PQL-DEFAULT public keys are checked only by length, as in v0."""
+    PQL-DEFAULT public keys are checked by length, and sign keys also for a small-order Ed25519 half."""
     if len(public) != public_len(suite, purpose):
         raise ValueError("public key has the wrong length")
+    if suite == SUITE_DEFAULT and purpose == "sign" and ed25519_small_order(public[MLDSA65_PK_LEN:]):
+        raise ValueError("Ed25519 public key has small order")
     if suite == SUITE_HIGH:
         if purpose == "seal":
             mlkem.MLKEM1024PublicKey.from_public_bytes(public[:MLKEM1024_PK_LEN])

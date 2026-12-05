@@ -27,6 +27,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
@@ -92,9 +93,15 @@ func Reason(err error) string {
 
 // ---------- keys ----------
 
-// SigningKey is a webhook sender's ML-DSA-44 key.
-type SigningKey struct {
-	seed   []byte
+// SigningKey is a webhook sender's ML-DSA-44 key. It never prints its seed (see Format).
+//
+// The key material is two pointers away (embedded *signingKey, then the seed and engine key
+// pointers): fmt cannot call Format on a SigningKey held by value in an unexported field, and
+// prints it through reflection, then only addresses.
+type SigningKey struct{ *signingKey }
+
+type signingKey struct {
+	seed   *[]byte
 	sk     *mldsa.PrivateKey
 	public []byte
 	kid    string
@@ -123,7 +130,8 @@ func NewSigningKey(seed []byte) (*SigningKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &SigningKey{seed: bytes.Clone(seed), sk: sk, public: pub, kid: kid}, nil
+	sd := bytes.Clone(seed)
+	return &SigningKey{&signingKey{seed: &sd, sk: sk, public: pub, kid: kid}}, nil
 }
 
 // KeyID returns the kid of an ML-DSA-44 public key (16 lowercase hex characters).
@@ -138,13 +146,63 @@ func KeyID(public []byte) (string, error) {
 }
 
 // KeyID returns the key's kid.
-func (k *SigningKey) KeyID() string { return k.kid }
+func (k *SigningKey) KeyID() string {
+	if k == nil || k.signingKey == nil {
+		return ""
+	}
+	return k.kid
+}
 
 // Public returns a copy of the 1312-byte public key.
-func (k *SigningKey) Public() []byte { return bytes.Clone(k.public) }
+func (k *SigningKey) Public() []byte {
+	if k == nil || k.signingKey == nil {
+		return nil
+	}
+	return bytes.Clone(k.public)
+}
 
 // Seed returns a copy of the 32-byte secret seed. It is a secret: never log or commit it.
-func (k *SigningKey) Seed() []byte { return bytes.Clone(k.seed) }
+func (k *SigningKey) Seed() []byte {
+	if k == nil || k.signingKey == nil || k.seed == nil {
+		return nil
+	}
+	return bytes.Clone(*k.seed)
+}
+
+// A SigningKey never prints its seed: every fmt verb, String, GoString and slog show only the kid,
+// the algorithm and "secret: <redacted>". Value receivers cover a key printed by value too.
+
+func (k SigningKey) summary() string {
+	kid := ""
+	if k.signingKey != nil {
+		kid = k.kid
+	}
+	return "SigningKey{kid: " + kid + ", suite: ML-DSA-44, secret: <redacted>}"
+}
+
+// String describes the key without its seed.
+func (k SigningKey) String() string { return k.summary() }
+
+// GoString is String: %#v never dumps the fields.
+func (k SigningKey) GoString() string { return k.summary() }
+
+// Format writes the redacted description for every verb (%q quotes it).
+func (k SigningKey) Format(f fmt.State, verb rune) {
+	s := k.summary()
+	if verb == 'q' {
+		s = strconv.Quote(s)
+	}
+	fmt.Fprint(f, s)
+}
+
+// LogValue gives slog the kid, the algorithm and a redacted secret.
+func (k SigningKey) LogValue() slog.Value {
+	kid := ""
+	if k.signingKey != nil {
+		kid = k.kid
+	}
+	return slog.GroupValue(slog.String("kid", kid), slog.String("suite", "ML-DSA-44"), slog.String("secret", "<redacted>"))
+}
 
 // ---------- sign ----------
 
@@ -167,7 +225,7 @@ func signedMessage(kid string, t int64, body []byte) (m []byte, ok bool) {
 
 // Sign returns the PQL-Webhook-Signature header value for body, timestamped at.
 func Sign(k *SigningKey, body []byte, at time.Time) (string, error) {
-	if k == nil || k.sk == nil {
+	if k == nil || k.signingKey == nil || k.sk == nil {
 		return "", fmt.Errorf("%w: no webhook signing key", pql.ErrKeyset)
 	}
 	t := at.Unix()
@@ -244,7 +302,8 @@ func parseHeader(h string) (parsed, bool) {
 // ---------- replay cache ----------
 
 // ReplayCache remembers accepted deliveries until their timestamp leaves the tolerance window.
-// It is safe for concurrent use. A full cache rejects new deliveries (fail closed) rather than
+// It is safe for concurrent use. The zero value is an empty cache of DefaultCacheSize, the same
+// as NewReplayCache(0). A full cache rejects new deliveries (fail closed) rather than
 // forgetting ones that could still be replayed.
 type ReplayCache struct {
 	mu   sync.Mutex
@@ -265,6 +324,12 @@ func NewReplayCache(max int) *ReplayCache {
 func (c *ReplayCache) add(key [32]byte, expires, now int64) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.seen == nil {
+		c.seen = make(map[[32]byte]int64)
+	}
+	if c.max <= 0 {
+		c.max = DefaultCacheSize
+	}
 	if exp, ok := c.seen[key]; ok && exp >= now {
 		return ReasonReplay
 	}
@@ -305,23 +370,23 @@ type Option func(*Verifier)
 // WithTolerance sets the timestamp window (default 5 minutes). It must be positive.
 func WithTolerance(d time.Duration) Option { return func(v *Verifier) { v.tolerance = d } }
 
-// WithReplayCache shares a replay cache between verifiers (default: a new cache per verifier).
-func WithReplayCache(c *ReplayCache) Option { return func(v *Verifier) { v.cache = c } }
-
 // WithClock replaces time.Now (tests).
 func WithClock(now func() time.Time) Option { return func(v *Verifier) { v.now = now } }
 
-// NewVerifier trusts the given ML-DSA-44 public keys.
-func NewVerifier(publics [][]byte, opts ...Option) (*Verifier, error) {
-	v := &Verifier{keys: make(map[string]*mldsa.PublicKey), tolerance: DefaultTolerance, now: time.Now}
+// NewVerifier trusts the given ML-DSA-44 public keys and records accepted deliveries in cache.
+// The cache is required (a nil cache is an error): share one cache between every verifier and
+// every process instance that accepts the same deliveries, or a delivery accepted by one can be
+// replayed to another.
+func NewVerifier(publics [][]byte, cache *ReplayCache, opts ...Option) (*Verifier, error) {
+	if cache == nil {
+		return nil, errors.New("pql: webhook verifier needs a replay cache (NewReplayCache)")
+	}
+	v := &Verifier{keys: make(map[string]*mldsa.PublicKey), tolerance: DefaultTolerance, cache: cache, now: time.Now}
 	for _, o := range opts {
 		o(v)
 	}
 	if v.tolerance <= 0 {
 		return nil, errors.New("pql: webhook tolerance must be positive")
-	}
-	if v.cache == nil {
-		v.cache = NewReplayCache(0)
 	}
 	if len(publics) == 0 {
 		return nil, fmt.Errorf("%w: no trusted webhook keys", pql.ErrKeyset)

@@ -36,10 +36,10 @@ func TestLogLineLimit(t *testing.T) {
 	line := bytes.TrimSuffix(b, []byte("\n"))
 	at := append(append([]byte{}, line...), bytes.Repeat([]byte(" "), pql.MaxAuditLineBytes-len(line))...)
 	over := append(append([]byte{}, at...), ' ')
-	if r := Verify(logPublicKS, append(at, '\n'), Anchor{}); !r.OK || r.Entries != 1 {
+	if r := Verify(logPublicKS, append(at, '\n'), Anchor{Unanchored: true}); !r.OK || r.Entries != 1 {
 		t.Fatalf("at the limit: %+v", r)
 	}
-	if r := Verify(logPublicKS, over, Anchor{}); r.OK || r.FirstBad != 0 || r.Reason != "malformed" {
+	if r := Verify(logPublicKS, over, Anchor{Unanchored: true}); r.OK || r.FirstBad != 0 || r.Reason != "malformed" {
 		t.Fatalf("over the limit: %+v", r)
 	}
 	for _, in := range [][]byte{at, append(append([]byte{}, at...), '\n'), append(append(append([]byte{}, b...), at...), '\n')} {
@@ -66,7 +66,7 @@ func TestAppendRefusesOversizedLine(t *testing.T) {
 	if _, err := l.Append("ok", time.Time{}); err != nil {
 		t.Fatal(err)
 	}
-	if r := Verify(agentPublic, l.Bytes(), Anchor{}); !r.OK {
+	if r := Verify(agentPublic, l.Bytes(), Anchor{Unanchored: true}); !r.OK {
 		t.Fatalf("verify: %+v", r)
 	}
 }

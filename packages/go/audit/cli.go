@@ -13,11 +13,14 @@ import (
 )
 
 const cliUsage = `Usage:
-  pql audit verify -k PUBLIC_SIGN_KEYSET [--length N] [--head HEX] [LOG]
+  pql audit verify -k PUBLIC_SIGN_KEYSET (--length N --head HEX | --unanchored) [LOG]
 
 Checks a pql-audit/v0 log (JSON Lines; LOG defaults to stdin). Prints "ok <entries> <head>" and
 exits 0, or prints "bad entry <index>: <reason>" for the first bad entry and exits 1.
---length and --head are an anchor kept elsewhere; with them a truncated log is detected too.
+--length and --head are the anchor kept elsewhere (the writer's entry count and last hash); with
+them a truncated or rolled-back log is detected. They are required unless --unanchored says
+explicitly to verify without them (then a log cut after any entry still verifies); --unanchored
+cannot be combined with --length or --head.
 Exit status: 0 ok, 1 bad log / keyset / I/O, 2 usage error.
 `
 
@@ -43,6 +46,7 @@ func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	fs.StringVar(ksPath, "keyset", "", "public sign keyset")
 	length := fs.Int("length", 0, "expected entry count")
 	head := fs.String("head", "", "expected hash of the last entry")
+	unanchored := fs.Bool("unanchored", false, "verify without an anchor (truncation is not detected)")
 	// Flags may come before or after LOG.
 	var pos []string
 	rest := args[1:]
@@ -70,6 +74,14 @@ func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	if *length < 0 || (*head != "" && !hex64RE.MatchString(*head)) {
 		return usageErr("--length must be >= 0 and --head 64 lowercase hex characters")
 	}
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	if !*unanchored && (!set["length"] || !set["head"]) {
+		return usageErr("--length and --head are required (or --unanchored to skip the truncation check)")
+	}
+	if *unanchored && (set["length"] || set["head"]) {
+		return usageErr("--unanchored cannot be combined with --length or --head")
+	}
 	ks, err := keyset.LoadFile(*ksPath)
 	if err != nil {
 		fmt.Fprintf(stderr, "%v\n", err)
@@ -93,7 +105,7 @@ func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "pql: %v\n", err)
 		return 1
 	}
-	r := Verify(ks, log, Anchor{Length: *length, Head: *head})
+	r := Verify(ks, log, Anchor{Length: *length, Head: *head, Unanchored: *unanchored})
 	if !r.OK {
 		fmt.Fprintf(stdout, "bad entry %d: %s\n", r.FirstBad, r.Reason)
 		return 1

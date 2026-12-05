@@ -7,7 +7,7 @@ from pqlock.errors import OpenError
 sk = keyset.create("seal")
 pub = keyset.load(keyset.dump(keyset.public(sk)))
 env = seal.to_text(seal.seal(b"smoke", pub))
-assert seal.open(env, keyset.load(keyset.dump(sk))) == b"smoke"
+assert seal.open(env, keyset.load(keyset.dump(sk, secret=True))) == b"smoke"
 try:
     seal.open(env[:-4] + "AAAA", sk)
     raise SystemExit("tampered envelope opened")

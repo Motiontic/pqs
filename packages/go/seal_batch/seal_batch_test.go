@@ -2,17 +2,20 @@ package sealbatch
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
 
 	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/internal/fipstest"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/rotate"
 )
 
 func newKS(t *testing.T) *keyset.Keyset {
 	t.Helper()
+	fipstest.SkipDefaultSeal(t)
 	ks, err := keyset.Create(keyset.Seal)
 	if err != nil {
 		t.Fatal(err)
@@ -143,5 +146,45 @@ func TestLongContextRejected(t *testing.T) {
 	s, _ := New(ks)
 	if _, err := s.Seal(Context{Row: strings.Repeat("x", 70000)}, nil); err == nil {
 		t.Fatal("long context accepted")
+	}
+}
+
+// Table, Column and Row must each be non-empty, on Seal and on Open (the same rule in every SDK).
+func TestEmptyContextPartRefused(t *testing.T) {
+	ks := newKS(t)
+	s, err := New(ks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	good := Context{"customers", "email", "1"}
+	f, err := s.Seal(good, []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := Open(ks, s.Record())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]Context{
+		"zero":   {},
+		"table":  {"", "email", "1"},
+		"column": {"customers", "", "1"},
+		"row":    {"customers", "email", ""},
+	} {
+		if _, err := s.Seal(c, []byte("x")); !errors.Is(err, pql.ErrKeyset) || !strings.Contains(err.Error(), "empty Context") {
+			t.Errorf("seal, empty %s: %v", name, err)
+		}
+		if _, _, err := SealBatch(ks, []Item{{c, []byte("x")}}); !errors.Is(err, pql.ErrKeyset) {
+			t.Errorf("SealBatch, empty %s: %v", name, err)
+		}
+		if _, err := o.Open(c, f); err != pql.ErrOpen {
+			t.Errorf("open, empty %s: %v", name, err)
+		}
+		if _, err := AAD(s.ID(), c); !errors.Is(err, pql.ErrKeyset) {
+			t.Errorf("AAD, empty %s: %v", name, err)
+		}
+	}
+	if pt, err := o.Open(good, f); err != nil || string(pt) != "x" {
+		t.Fatalf("open: %v", err)
 	}
 }

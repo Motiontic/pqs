@@ -25,12 +25,17 @@ JSON format is [spec/keyset.md](../../spec/keyset.md). Secrets never appear in `
 
 ```ts
 const envelope = seal.seal(keyset.load(publicJson), Buffer.from('card 4242 4242 4242 4242'));
-const text = seal.toText(envelope);                     // "pql1.…" for TEXT columns / JSON
+const text = seal.toText(envelope);                     // "pql1.…" for messages / JSON
 const plaintext = seal.open(keyset.load(privateJson), text);
 ```
 
 `open` takes bytes or text and throws `PQLOpenError`, and only that, on any failure: wrong key,
 truncation, a flipped bit anywhere, a rewritten suite id. It never returns partial plaintext.
+
+**Database fields: use `seal_batch`, not bare `seal`.** A `seal` envelope is not bound to where it
+is stored, so someone who can write to the database can copy one row's envelope into another row
+and it still opens. `seal_batch` binds each field to a context you give it (table, column, row id)
+and refuses an empty context, so a moved field fails to open.
 
 ## 3. Sign and verify
 
@@ -58,11 +63,10 @@ keyset.create('seal', { suite: 'PQL-HIGH' });   // ML-KEM-1024 + P-384
 keyset.create('sign', { suite: 'PQL-CNSA' });   // ML-DSA-87 only
 ```
 
-Set the app-wide choice in `pql.policy.yaml` (`suite: PQL-HIGH`, read with `policy.load()`).
-Token keysets are PQL-DEFAULT only in v0.1.
+Pass the suite when you create a keyset. Token keysets are PQL-DEFAULT only in v0.2.
 
-`keyset.add(ks)` without `{ suite }` adds a PQL-DEFAULT key, even to a PQL-HIGH keyset. Name the
-suite when you rotate: `keyset.add(ks, { suite: 'PQL-HIGH' })` (see [migration.md](../migration.md)).
+`keyset.add(ks)` without `{ suite }` adds a key of the primary key's suite, so a PQL-HIGH keyset
+stays PQL-HIGH.
 
 ## 6. Run the tests
 

@@ -20,21 +20,26 @@ contains key material. Triage by **what an attacker records today and decrypts l
 | Finding | Harvest-now-decrypt-later risk | Move to |
 |---|---|---|
 | RSA-OAEP / ECDH / ECIES protecting stored or transmitted data | high: recorded ciphertext breaks once a CRQC exists | `seal` |
-| TLS key exchange (X25519, P-256 ECDHE) | high for long-lived secrets in transit | hybrid TLS (`pqlock.tls`, X25519MLKEM768) |
+| TLS key exchange (X25519, P-256 ECDHE) | high for long-lived secrets in transit | hybrid TLS (Node `tls` from `pqlock`, Go `tls` package; X25519MLKEM768) |
 | RS256 / ES256 login tokens, short-lived | low today (forgery needs a CRQC at signing time) | `tokens` (ML-DSA-65) |
 | Code / release / webhook signatures | medium: long-lived trust anchors | `sign`, `webhooks` |
 | SSH host keys, X.509 certs | depends on your PKI | outside PQL v0.1 (track in the CBOM) |
 
 ### 2. Policy
 
-Commit `pql.policy.yaml` at the app root:
+Commit `pql.policy.yaml` at the app root and read it at startup with `policy.load()`:
 
     suite: PQL-DEFAULT
+    fips: false
     legacy: verify-only      # old classical tokens/data readable, never created
     rotate_every: 90d
     cbom: ./cbom.json
 
-`legacy: deny` once nothing classical is left.
+In 0.2 PQL enforces one field: `fips: true` turns on FIPS mode (see the threat model) and fails
+startup if the engine is not in FIPS mode. The other fields record your decisions for your own code
+and reviews; PQL does not act on them yet. What actually keeps classical tokens out is that
+`tokens.check` never accepts a classical `alg`, and classical JWTs are only readable through the
+separate `legacy` module, which you delete once nothing classical is left.
 
 ### 3. Keys
 
@@ -53,15 +58,17 @@ the legacy path when the backfill reaches zero.
 `tokens.check` and old ones with `legacy.verifyJwt(token, legacy.loadJwks(jwks), {iss, aud})`,
 which accepts **only** RS256 (>= 2048-bit) and ES256, refuses `none`/HS256 confusion, and never
 issues. `tokens.check` never accepts a classical `alg`, so the two paths cannot be confused.
-After the longest old token expires, delete the legacy path and set `legacy: deny`.
+After the longest old token expires, delete the legacy code path (and set `legacy: deny` to record it).
 
-**Transport.** Put hybrid TLS in front (`pqlock.tls.serverOptions()` / `clientConfig()`, groups
+**Transport.** Put hybrid TLS in front (Node: `tls.serverOptions()` / `clientConfig()` from
+`pqlock`; Go: the `tls` package; Python has no TLS helper yet, so set the groups in your server or
+proxy; groups
 X25519MLKEM768 first) and watch `negotiatedGroup()` to see how many clients still fall back.
 
 ### 5. Verify you are done
 
 `pql scan --fail-on-vulnerable` exits 0 (or only lists findings you have accepted in the CBOM), the
-CBOM shows no quantum-vulnerable algorithms in use, and `legacy: deny` is set.
+CBOM shows no quantum-vulnerable algorithms in use, and no code imports the `legacy` module.
 
 ## Part 2: rotating keys and changing suites
 
@@ -78,9 +85,9 @@ rejected rather than reinterpreted.
 Equivalent calls: TS `keyset.add(ks, { suite: 'PQL-HIGH' })`, Python `keyset.add(ks,
 suite="PQL-HIGH")`, Go `keyset.Add(ks, keyset.WithSuite(keyset.SuiteHigh))`.
 
-Always name the suite when you add a key. `add` without a suite creates a **PQL-DEFAULT** key in
-every SDK, even on a PQL-HIGH or PQL-CNSA keyset, and promoting that key moves new data down to
-PQL-DEFAULT. Check `suite` on each key in the keyset file before you promote.
+`add` without a suite creates a key of the primary key's suite in every SDK (since 0.2; 0.1 added
+a PQL-DEFAULT key), so rotating a PQL-HIGH or PQL-CNSA keyset keeps it at that level. Pass a suite
+only to move a keyset to another suite on purpose.
 
 Limits in v0.1:
 

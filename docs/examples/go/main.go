@@ -23,7 +23,7 @@ func must[T any](v T, err error) T {
 func main() {
 	// 1. Keys. One keyset per purpose. A private keyset is a secret: store it like a password.
 	sealKeys := must(keyset.Create(keyset.Seal))                // PQL-DEFAULT: X-Wing + AES-256-GCM
-	privateJSON := must(keyset.Marshal(sealKeys))               // goes to your secret store
+	privateJSON := must(keyset.MarshalSecret(sealKeys))         // goes to your secret store
 	publicJSON := must(keyset.Marshal(keyset.Public(sealKeys))) // safe to ship to senders
 
 	// 2. Seal with the public keyset, open with the private one.

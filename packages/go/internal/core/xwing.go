@@ -30,7 +30,11 @@ type XWingPublic struct {
 }
 
 // XWingPrivate is an X-Wing secret key expanded from its 32-byte seed.
-type XWingPrivate struct {
+// The key material sits behind one more pointer (the embedded *xwingPrivate): a XWingPrivate held by value in
+// an unexported field prints, through reflection, only that pointer (see redact.go).
+type XWingPrivate struct{ *xwingPrivate }
+
+type xwingPrivate struct {
 	dk  *mlkem.DecapsulationKey768
 	skX *ecdh.PrivateKey
 	pub *XWingPublic
@@ -42,6 +46,7 @@ func XWingFromSeed(seed []byte) (*XWingPrivate, error) {
 		return nil, errXWing
 	}
 	expanded := sha3.SumSHAKE256(seed, 96)
+	defer clear(expanded) // the engine keys below hold their own copies
 	dk, err := mlkem.NewDecapsulationKey768(expanded[:64])
 	if err != nil {
 		return nil, errXWing
@@ -52,7 +57,7 @@ func XWingFromSeed(seed []byte) (*XWingPrivate, error) {
 	}
 	ek := dk.EncapsulationKey()
 	raw := append(append(make([]byte, 0, XWingPKLen), ek.Bytes()...), skX.PublicKey().Bytes()...)
-	return &XWingPrivate{dk: dk, skX: skX, pub: &XWingPublic{ek: ek, pkX: skX.PublicKey(), raw: raw}}, nil
+	return &XWingPrivate{&xwingPrivate{dk: dk, skX: skX, pub: &XWingPublic{ek: ek, pkX: skX.PublicKey(), raw: raw}}}, nil
 }
 
 // ParseXWingPublic parses a 1216-byte X-Wing public key.
@@ -92,15 +97,20 @@ func (p *XWingPublic) Encaps() (ct, ss []byte, err error) {
 	ssM, ctM := p.ek.Encapsulate()
 	ekX, err := ecdh.X25519().GenerateKey(nil) // nil: the engine's own secure randomness
 	if err != nil {
+		clear(ssM)
 		return nil, nil, errXWing
 	}
 	ssX, err := ekX.ECDH(p.pkX)
 	if err != nil {
+		clear(ssM)
 		return nil, nil, errXWing
 	}
 	ctX := ekX.PublicKey().Bytes()
 	ct = append(append(make([]byte, 0, XWingCTLen), ctM...), ctX...)
-	return ct, combine(ssM, ssX, ctX, p.pkX.Bytes()), nil
+	ss = combine(ssM, ssX, ctX, p.pkX.Bytes())
+	clear(ssM)
+	clear(ssX)
+	return ct, ss, nil
 }
 
 // Decaps runs X-Wing Decaps(seed, ct). ML-KEM uses implicit rejection; only a wrong length or an
@@ -113,6 +123,7 @@ func (x *XWingPrivate) Decaps(ct []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errXWing
 	}
+	defer clear(ssM)
 	ctX := ct[MLKEMCTLen:]
 	peer, err := ecdh.X25519().NewPublicKey(ctX)
 	if err != nil {
@@ -122,5 +133,6 @@ func (x *XWingPrivate) Decaps(ct []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errXWing
 	}
+	defer clear(ssX)
 	return combine(ssM, ssX, ctX, x.pub.pkX.Bytes()), nil
 }

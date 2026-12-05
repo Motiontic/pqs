@@ -6,7 +6,9 @@
 
     log = audit.AuditLog(log_sign_keyset)
     log.append({"decision": "accepted"})
-    result = audit.verify(log.text(), log_public_keyset)        # result.ok / result.first_bad
+    anchor = (len(log), log.head)                                # keep it somewhere the log is not
+    result = audit.verify(log.text(), log_public_keyset, length=anchor[0], head=anchor[1])
+    # result.ok / result.first_bad; audit.verify(text, ks, unanchored=True) skips truncation checks
 
 Signatures are PQLG composite ML-DSA-65 + Ed25519 (pqlock.sign); hashes are SHA-256 (hashlib).
 """
@@ -190,10 +192,13 @@ def verify_call(
     *,
     now_ms: int | None = None,
     max_skew_ms: int = DEFAULT_MAX_SKEW_MS,
-    replay: ReplayCache | None = None,
+    replay: ReplayCache,
 ) -> dict[str, Any]:
     """Verify a call (dict or JSON text). Returns it when accepted; raises CallError naming the
-    first failed check otherwise. The nonce is recorded only for accepted calls."""
+    first failed check otherwise. ``replay`` is required: one ReplayCache shared across calls; the
+    nonce is recorded only for accepted calls."""
+    if not isinstance(replay, ReplayCache):
+        raise TypeError("replay must be a pqlock.audit.ReplayCache shared across calls")
     c = parse_call(call) if isinstance(call, (str, bytes)) else call
     if not isinstance(c, dict) or len(c) != len(_CALL_KEYS) or any(k not in c for k in _CALL_KEYS):
         raise CallError("malformed")
@@ -227,7 +232,7 @@ def verify_call(
     skew = max_skew_ms if max_skew_ms > 0 else DEFAULT_MAX_SKEW_MS
     if abs(now - c["ts"]) > skew:
         raise CallError("stale")
-    if replay is not None and not replay.add(c["agent"], c["nonce"], c["ts"] + skew, now):
+    if not replay.add(c["agent"], c["nonce"], c["ts"] + skew, now):
         raise CallError("replay")
     return {k: c[k] for k in _CALL_KEYS}
 
@@ -327,10 +332,27 @@ class VerifyResult:
     reason: str | None = None
 
 
-def verify(log_text: str | bytes, keyset: Keyset, *, length: int | None = None, head: str | None = None) -> VerifyResult:
+def verify(
+    log_text: str | bytes,
+    keyset: Keyset,
+    *,
+    length: int | None = None,
+    head: str | None = None,
+    unanchored: bool = False,
+) -> VerifyResult:
     """Verify an audit log with the writer's public sign keyset; report the first bad entry.
-    ``length`` / ``head`` are an anchor kept elsewhere, to detect truncation."""
+
+    ``length`` (entry count) and ``head`` (hash of the last entry, ZERO_HASH for an empty log) are an
+    anchor kept somewhere the log is not; without one a log cut short still verifies. Both are
+    required unless the caller passes ``unanchored=True`` explicitly (and then neither)."""
     _require_sign(keyset)
+    if not isinstance(unanchored, bool):
+        raise TypeError("unanchored must be True or False")
+    if unanchored:
+        if length is not None or head is not None:
+            raise PQLError("pql: audit: verify takes an anchor (length and head) or unanchored=True, not both")
+    elif not (_is_safe_int(length) and isinstance(head, str) and _HEX64_RE.fullmatch(head) is not None):
+        raise PQLError("pql: audit: verify needs an anchor (length and head of the log) or unanchored=True")
     if isinstance(log_text, (bytes, bytearray)):
         try:
             log_text = bytes(log_text).decode("utf-8")
@@ -373,8 +395,10 @@ def verify(log_text: str | bytes, keyset: Keyset, *, length: int | None = None, 
             return bad(i, "signature")
         prev, last_ts = e["hash"], e["ts"]
     n = len(lines)
-    if length is not None and length > 0 and n != length:
+    if unanchored:
+        return VerifyResult(True, n, prev, -1)
+    if n != length:
         return bad(min(n, length), "length")
-    if head and prev != head:
+    if prev != head:
         return bad(max(n - 1, 0), "head")
     return VerifyResult(True, n, prev, -1)

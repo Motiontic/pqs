@@ -9,9 +9,20 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"slices"
 	"testing"
 	"time"
+
+	"github.com/Motiontic/pqs/packages/go/fips"
 )
+
+// groups returns the hybrid and classical groups the helpers use in the current mode.
+func groups() (hybrid, classical tls.CurveID) {
+	if fips.Enabled() {
+		return FIPSHybridGroup, FIPSFallbackGroup
+	}
+	return HybridGroup, FallbackGroup
+}
 
 func testCert(t *testing.T) (tls.Certificate, *x509.CertPool) {
 	t.Helper()
@@ -86,21 +97,23 @@ func configs(t *testing.T, srvFallback, cliFallback bool) (*tls.Config, *tls.Con
 
 func classical(cli *tls.Config) *tls.Config {
 	c := cli.Clone()
-	c.CurvePreferences = []tls.CurveID{tls.X25519}
+	_, cl := groups()
+	c.CurvePreferences = []tls.CurveID{cl}
 	return c
 }
 
 func TestDefaultsAreHybridOnly(t *testing.T) {
+	hy, cl := groups()
 	srv, cli := configs(t, false, false)
 	for _, c := range []*tls.Config{srv, cli} {
 		if c.MinVersion != tls.VersionTLS13 {
 			t.Errorf("MinVersion = %x", c.MinVersion)
 		}
-		if len(c.CurvePreferences) != 1 || c.CurvePreferences[0] != tls.X25519MLKEM768 {
+		if len(c.CurvePreferences) != 1 || c.CurvePreferences[0] != hy {
 			t.Errorf("CurvePreferences = %v", c.CurvePreferences)
 		}
 	}
-	if g := Groups(Options{Fallback: true}); len(g) != 2 || g[0] != tls.X25519MLKEM768 || g[1] != tls.X25519 {
+	if g := Groups(Options{Fallback: true}); len(g) != 2 || g[0] != hy || g[1] != cl {
 		t.Errorf("fallback groups = %v", g)
 	}
 }
@@ -140,10 +153,11 @@ func TestRejectsWeakeningBase(t *testing.T) {
 }
 
 func TestHybridNegotiated(t *testing.T) {
+	hy, _ := groups()
 	for _, cf := range []bool{false, true} {
 		srv, cli := configs(t, false, cf)
 		c, s, err := handshake(t, srv, cli)
-		if err != nil || c != "X25519MLKEM768" || s != "X25519MLKEM768" {
+		if err != nil || c != hy.String() || s != hy.String() {
 			t.Errorf("client fallback=%v: client %q server %q err %v", cf, c, s, err)
 		}
 	}
@@ -157,13 +171,14 @@ func TestFallbackOffRefusesClassicalClient(t *testing.T) {
 }
 
 func TestFallbackOnAcceptsClassicalClient(t *testing.T) {
+	hy, cl := groups()
 	srv, cli := configs(t, true, false)
 	c, s, err := handshake(t, srv, classical(cli))
-	if err != nil || c != "X25519" || s != "X25519" {
+	if err != nil || c != cl.String() || s != cl.String() {
 		t.Errorf("client %q server %q err %v", c, s, err)
 	}
 	c, s, err = handshake(t, srv, cli)
-	if err != nil || c != "X25519MLKEM768" || s != "X25519MLKEM768" {
+	if err != nil || c != hy.String() || s != hy.String() {
 		t.Errorf("hybrid client vs fallback server: client %q server %q err %v", c, s, err)
 	}
 }
@@ -177,13 +192,34 @@ func TestNegotiatedGroupBeforeHandshake(t *testing.T) {
 // A client that supports the hybrid but lists X25519 first still gets the hybrid from a fallback
 // server: the server's preference wins, not the client's first key share.
 func TestFallbackServerPrefersHybridOverClientOrder(t *testing.T) {
+	hy, cl := groups()
 	srv, cli := configs(t, true, true)
-	cli.CurvePreferences = []tls.CurveID{tls.X25519, tls.X25519MLKEM768}
+	cli.CurvePreferences = []tls.CurveID{cl, hy}
 	c, s, err := handshake(t, srv, cli)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c != "X25519MLKEM768" || s != "X25519MLKEM768" {
-		t.Fatalf("got client=%s server=%s, want X25519MLKEM768 on both", c, s)
+	if c != hy.String() || s != hy.String() {
+		t.Fatalf("got client=%s server=%s, want %s on both", c, s, hy)
+	}
+}
+
+// FIPS mode never offers X25519MLKEM768 or X25519, and a PQL server in FIPS mode refuses a client
+// that has only X25519MLKEM768.
+func TestFIPSGroups(t *testing.T) {
+	if !fips.Enabled() {
+		t.Skip("FIPS mode is off (run with GODEBUG=fips140=on)")
+	}
+	for _, fb := range []bool{false, true} {
+		g := Groups(Options{Fallback: fb})
+		if slices.Contains(g, tls.X25519MLKEM768) || slices.Contains(g, tls.X25519) || g[0] != tls.SecP256r1MLKEM768 {
+			t.Errorf("fallback=%v: FIPS groups %v", fb, g)
+		}
+	}
+	srv, cli := configs(t, true, false)
+	x := cli.Clone()
+	x.CurvePreferences = []tls.CurveID{tls.X25519MLKEM768}
+	if _, _, err := handshake(t, srv, x); err == nil {
+		t.Fatal("FIPS-mode server accepted an X25519MLKEM768-only client")
 	}
 }

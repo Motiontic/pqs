@@ -124,10 +124,12 @@ def open_iter(data: Iterable[bytes], keyset: Keyset) -> Iterator[bytes]:
     ends without one)."""
     try:
         yield from _open_iter(data, keyset)
-    except GeneratorExit:
+    except (GeneratorExit, OpenError):  # OpenError: already the one error, keeps a FIPS mode message
         raise
     except Exception as e:
-        _log.debug("pql: open stream failed: %r", e)
+        # Only the type: the exception may come from the caller's iterator (an S3 or DB client
+        # error can carry URLs or credentials).
+        _log.debug("pql: open stream failed: %s", type(e).__name__)
         raise OpenError("pql: open failed") from None
 
 

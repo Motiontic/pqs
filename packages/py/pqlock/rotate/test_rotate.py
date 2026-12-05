@@ -69,5 +69,21 @@ class RotateTest(unittest.TestCase):
         self.assertTrue(all(rotate.record_kid(r) == ks.primary.kid_hex for r in stored))
 
 
+class StoreLogs(unittest.TestCase):
+    def test_store_failure_logs_only_the_type(self) -> None:
+        ks = keyset.create("seal")
+        rec = rotate.new_data_key(ks, rotate.KIND_BATCH)[0]
+        ks = keyset.add(ks)
+        ks = keyset.promote(ks, ks.keys[-1].kid)
+
+        def store(old, new):
+            raise RuntimeError("postgres://app:s3cret@db failed")
+
+        with self.assertLogs("pqlock", "DEBUG") as logs:
+            st = rotate.rewrap_all([rec], ks, store)
+        self.assertEqual((st.seen, st.rewrapped, st.failed), (1, 0, 1))
+        self.assertEqual(logs.output, ["DEBUG:pqlock:pql: rewrap_all: RuntimeError"])
+
+
 if __name__ == "__main__":
     unittest.main()

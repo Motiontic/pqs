@@ -12,6 +12,10 @@
 // handshake (fail closed). With fallback on, the hybrid group is still chosen whenever both sides
 // support it; fallback only changes what happens with a classical-only peer.
 //
+// FIPS mode (package fips): X25519 is not FIPS-approved, so the helpers never offer
+// X25519MLKEM768 or X25519. They offer SecP256r1MLKEM768 (FIPSHybridGroup, codepoint 0x11EB)
+// instead, and with Fallback classical P-256 (FIPSFallbackGroup).
+//
 // NegotiatedGroup(conn.ConnectionState()) reports the group on either end of a finished handshake.
 package tls
 
@@ -19,6 +23,8 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+
+	"github.com/Motiontic/pqs/packages/go/fips"
 )
 
 // HybridGroup is the hybrid key-exchange group PQL turns on.
@@ -27,17 +33,31 @@ const HybridGroup = tls.X25519MLKEM768
 // FallbackGroup is the classical group allowed only with Options.Fallback.
 const FallbackGroup = tls.X25519
 
+// FIPSHybridGroup is the hybrid group PQL turns on in FIPS mode, in place of HybridGroup.
+const FIPSHybridGroup = tls.SecP256r1MLKEM768
+
+// FIPSFallbackGroup is the classical group Options.Fallback allows in FIPS mode.
+const FIPSFallbackGroup = tls.CurveP256
+
 // ErrConfig is returned (wrapped) when a base config would weaken the hybrid settings.
 var ErrConfig = errors.New("pql: invalid tls config")
 
 // Options are the PQL settings layered on a crypto/tls Config.
 type Options struct {
-	// Fallback also allows classical X25519 when the peer has no X25519MLKEM768. Default false.
+	// Fallback also allows a classical group (X25519; P-256 in FIPS mode) when the peer has no
+	// hybrid group. Default false.
 	Fallback bool
 }
 
-// Groups returns the key-exchange groups for these options, most preferred first.
+// Groups returns the key-exchange groups for these options, most preferred first. In FIPS mode
+// they are SecP256r1MLKEM768 (and P-256 with Fallback); X25519MLKEM768 is never offered.
 func Groups(o Options) []tls.CurveID {
+	if fips.Enabled() {
+		if o.Fallback {
+			return []tls.CurveID{FIPSHybridGroup, FIPSFallbackGroup}
+		}
+		return []tls.CurveID{FIPSHybridGroup}
+	}
 	if o.Fallback {
 		return []tls.CurveID{HybridGroup, FallbackGroup}
 	}

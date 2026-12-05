@@ -20,8 +20,12 @@ const rawPublic = (k: crypto.KeyObject): Buffer => k.export({ format: 'raw-publi
 /** Range check on the bytes (1 <= d < n): OpenSSL would silently reduce an out-of-range scalar. */
 export function p384Private(sk: Uint8Array): crypto.KeyObject {
   const d = Buffer.from(sk);
-  if (d.length !== P384_SK_LEN || d.every((x) => x === 0) || Buffer.compare(d, P384_N) >= 0) throw new PQLError('pql: bad p-384 private key');
-  return crypto.createPrivateKey({ key: d, format: 'raw-private', asymmetricKeyType: 'ec', namedCurve: 'P-384' } as never);
+  try {
+    if (d.length !== P384_SK_LEN || d.every((x) => x === 0) || Buffer.compare(d, P384_N) >= 0) throw new PQLError('pql: bad p-384 private key');
+    return crypto.createPrivateKey({ key: d, format: 'raw-private', asymmetricKeyType: 'ec', namedCurve: 'P-384' } as never);
+  } finally {
+    d.fill(0); // our copy; the engine keeps its own
+  }
 }
 /** Uncompressed SEC1 only (first byte 0x04); OpenSSL would also accept the hybrid 0x06/0x07 form. */
 export function p384Public(pk: Uint8Array): crypto.KeyObject {
@@ -39,13 +43,25 @@ export interface HighKemPrivate {
 export function highKemFromSecret(secret: Uint8Array): HighKemPrivate {
   if (secret.length !== SIZES['PQL-HIGH'].secret.seal) throw new PQLError('pql: bad PQL-HIGH seal secret');
   const s = Buffer.from(secret);
-  const skM = crypto.createPrivateKey({ key: s.subarray(0, MLKEM_SEED_LEN), format: 'raw-seed', asymmetricKeyType: 'ml-kem-1024' } as never);
-  const skE = p384Private(s.subarray(MLKEM_SEED_LEN));
+  let skM: crypto.KeyObject;
+  let skE: crypto.KeyObject;
+  try {
+    skM = crypto.createPrivateKey({ key: s.subarray(0, MLKEM_SEED_LEN), format: 'raw-seed', asymmetricKeyType: 'ml-kem-1024' } as never);
+    skE = p384Private(s.subarray(MLKEM_SEED_LEN));
+  } finally {
+    s.fill(0);
+  }
   const pkE = rawPublic(crypto.createPublicKey(skE));
   return { skM, skE, pkE, publicKey: Buffer.concat([rawPublic(crypto.createPublicKey(skM)), pkE]) };
 }
-const highCombiner = (ssM: Uint8Array, ssE: Uint8Array, ctE: Uint8Array, pkE: Uint8Array): Buffer =>
-  sha3_256(Buffer.concat([ssM, ssE, ctE, pkE, HIGH_KEM_LABEL]));
+function highCombiner(ssM: Uint8Array, ssE: Uint8Array, ctE: Uint8Array, pkE: Uint8Array): Buffer {
+  const input = Buffer.concat([ssM, ssE, ctE, pkE, HIGH_KEM_LABEL]);
+  try {
+    return sha3_256(input);
+  } finally {
+    input.fill(0); // holds both component shared secrets
+  }
+}
 
 type KemApi = { encapsulate(k: crypto.KeyObject): { sharedKey: Buffer; ciphertext: Buffer }; decapsulate(k: crypto.KeyObject, c: Buffer): Buffer };
 const kem = crypto as unknown as KemApi;
@@ -57,24 +73,34 @@ export function highKemEncaps(publicKey: Uint8Array): Encapsulation {
   const pk = Buffer.from(publicKey);
   const pkE = pk.subarray(MLKEM1024_PK_LEN);
   const { sharedKey: ssM, ciphertext: ctM } = kem.encapsulate(mlkem1024Public(pk.subarray(0, MLKEM1024_PK_LEN)));
-  const eph = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' });
-  const ctE = rawPublic(eph.publicKey);
-  const ssE = crypto.diffieHellman({ privateKey: eph.privateKey, publicKey: p384Public(pkE) });
-  const sharedSecret = highCombiner(ssM, ssE, ctE, pkE);
-  ssM.fill(0);
-  ssE.fill(0);
-  return { ciphertext: Buffer.concat([ctM, ctE]), sharedSecret };
+  try {
+    const eph = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' });
+    const ctE = rawPublic(eph.publicKey);
+    const ssE = crypto.diffieHellman({ privateKey: eph.privateKey, publicKey: p384Public(pkE) });
+    try {
+      return { ciphertext: Buffer.concat([ctM, ctE]), sharedSecret: highCombiner(ssM, ssE, ctE, pkE) };
+    } finally {
+      ssE.fill(0);
+    }
+  } finally {
+    ssM.fill(0);
+  }
 }
 export function highKemDecaps(sk: HighKemPrivate, ciphertext: Uint8Array): Buffer {
   if (ciphertext.length !== SIZES['PQL-HIGH'].kemCt) throw new PQLError('pql: bad PQL-HIGH kem ciphertext');
   const ct = Buffer.from(ciphertext);
   const ctE = ct.subarray(MLKEM1024_CT_LEN);
   const ssM = kem.decapsulate(sk.skM, ct.subarray(0, MLKEM1024_CT_LEN));
-  const ssE = crypto.diffieHellman({ privateKey: sk.skE, publicKey: p384Public(ctE) });
-  const ss = highCombiner(ssM, ssE, ctE, sk.pkE);
-  ssM.fill(0);
-  ssE.fill(0);
-  return ss;
+  try {
+    const ssE = crypto.diffieHellman({ privateKey: sk.skE, publicKey: p384Public(ctE) });
+    try {
+      return highCombiner(ssM, ssE, ctE, sk.pkE);
+    } finally {
+      ssE.fill(0);
+    }
+  } finally {
+    ssM.fill(0);
+  }
 }
 
 export interface CnsaKemPrivate {
@@ -83,7 +109,13 @@ export interface CnsaKemPrivate {
 }
 export function cnsaKemFromSecret(secret: Uint8Array): CnsaKemPrivate {
   if (secret.length !== SIZES['PQL-CNSA'].secret.seal) throw new PQLError('pql: bad PQL-CNSA seal secret');
-  const skM = crypto.createPrivateKey({ key: Buffer.from(secret), format: 'raw-seed', asymmetricKeyType: 'ml-kem-1024' } as never);
+  const s = Buffer.from(secret);
+  let skM: crypto.KeyObject;
+  try {
+    skM = crypto.createPrivateKey({ key: s, format: 'raw-seed', asymmetricKeyType: 'ml-kem-1024' } as never);
+  } finally {
+    s.fill(0);
+  }
   return { skM, publicKey: rawPublic(crypto.createPublicKey(skM)) };
 }
 export function cnsaKemEncaps(publicKey: Uint8Array): Encapsulation {
@@ -99,7 +131,12 @@ export function cnsaKemDecaps(sk: CnsaKemPrivate, ciphertext: Uint8Array): Buffe
 // ---------- signatures ----------
 export const mldsa87FromSeed = (seed: Uint8Array): crypto.KeyObject => {
   if (seed.length !== 32) throw new PQLError('pql: ml-dsa-87 seed must be 32 bytes');
-  return crypto.createPrivateKey({ key: Buffer.from(seed), format: 'raw-seed', asymmetricKeyType: 'ml-dsa-87' } as never);
+  const s = Buffer.from(seed);
+  try {
+    return crypto.createPrivateKey({ key: s, format: 'raw-seed', asymmetricKeyType: 'ml-dsa-87' } as never);
+  } finally {
+    s.fill(0);
+  }
 };
 export const mldsa87Public = (pk: Uint8Array): crypto.KeyObject => {
   if (pk.length !== MLDSA87_PK_LEN) throw new PQLError('pql: bad ml-dsa-87 public key');
@@ -118,8 +155,14 @@ export interface Composite87Public {
 export function composite87FromSecret(secret: Uint8Array): Composite87Private {
   if (secret.length !== SIZES['PQL-HIGH'].secret.sign) throw new PQLError('pql: bad PQL-HIGH sign secret');
   const s = Buffer.from(secret);
-  const skD = mldsa87FromSeed(s.subarray(0, 32));
-  const skE = p384Private(s.subarray(32));
+  let skD: crypto.KeyObject;
+  let skE: crypto.KeyObject;
+  try {
+    skD = mldsa87FromSeed(s.subarray(0, 32));
+    skE = p384Private(s.subarray(32));
+  } finally {
+    s.fill(0);
+  }
   return { skD, skE, publicKey: Buffer.concat([rawPublic(crypto.createPublicKey(skD)), rawPublic(crypto.createPublicKey(skE))]) };
 }
 export function composite87Public(publicKey: Uint8Array): Composite87Public {

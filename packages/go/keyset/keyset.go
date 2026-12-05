@@ -53,11 +53,15 @@ func ParseSuite(s string) (Suite, error) {
 // Option configures Create and Add.
 type Option func(*options)
 
-type options struct{ suite Suite }
+type options struct {
+	suite Suite
+	set   bool // WithSuite was given
+}
 
-// WithSuite picks the suite of the new key (default PQL-DEFAULT). Token keysets accept only
-// PQL-DEFAULT in v0.1.
-func WithSuite(s Suite) Option { return func(o *options) { o.suite = s } }
+// WithSuite picks the suite of the new key. Without it, Create makes a PQL-DEFAULT key and Add a
+// key of the primary key's suite. Token keysets accept only PQL-DEFAULT in v0.1. In FIPS mode
+// (package fips) seal keysets accept only PQL-CNSA.
+func WithSuite(s Suite) Option { return func(o *options) { o.suite, o.set = s, true } }
 
 func collect(opts []Option) options {
 	o := options{suite: SuiteDefault}
@@ -96,14 +100,20 @@ func LoadFile(path string) (*Keyset, error) {
 	return core.Load(b)
 }
 
-// Add adds a new active key to a private keyset and returns its kid (lowercase hex). The key is
-// PQL-DEFAULT unless WithSuite says otherwise; a keyset may mix suites (add a PQL-HIGH key,
-// promote it, keep the old key to open old data).
+// Add adds a new active key to a private keyset and returns its kid (lowercase hex). The key has
+// the primary key's suite unless WithSuite says otherwise; a keyset may mix suites (add a
+// PQL-HIGH key, promote it, keep the old key to open old data).
 func Add(ks *Keyset, opts ...Option) (string, error) {
 	if ks == nil {
 		return "", fmt.Errorf("%w: nil keyset", pql.ErrKeyset)
 	}
-	k, err := ks.AddSuite(collect(opts).suite)
+	var k *Key
+	var err error
+	if o := collect(opts); o.set {
+		k, err = ks.AddSuite(o.suite)
+	} else {
+		k, err = ks.Add()
+	}
 	if err != nil {
 		return "", err
 	}
@@ -128,12 +138,22 @@ func Retire(ks *Keyset, kid string) error {
 	return ks.Retire(b)
 }
 
-// Marshal returns the keyset file bytes (secrets included when present).
+// Marshal returns the PUBLIC keyset file bytes: secrets are never written, even when ks holds
+// them. Use MarshalSecret for the private file.
 func Marshal(ks *Keyset) ([]byte, error) {
 	if ks == nil {
 		return nil, fmt.Errorf("%w: nil keyset", pql.ErrKeyset)
 	}
 	return ks.Marshal()
+}
+
+// MarshalSecret returns the PRIVATE keyset file bytes, secrets included. ks must be private. The
+// result is a secret: write it with mode 0600, keep it in a secret store, never commit it.
+func MarshalSecret(ks *Keyset) ([]byte, error) {
+	if ks == nil {
+		return nil, fmt.Errorf("%w: nil keyset", pql.ErrKeyset)
+	}
+	return ks.MarshalSecret()
 }
 
 // Public returns a copy of ks without secret material: what an encrypt-only or verify-only

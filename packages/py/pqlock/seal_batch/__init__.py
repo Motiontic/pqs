@@ -4,6 +4,10 @@ One X-Wing encapsulation per batch: the batch's data key is wrapped once in a da
 (pqlock.rotate) and each field is AES-256-GCM under it, bound to its context (table, column, row id)
 through the associated data. Same bytes as the Go and TS SDKs.
 
+Table, column and row id must each be a non-empty string, on seal and on open: the context is what
+stops a field being copied into another row, column or table. (A bare pqlock.seal envelope carries
+no context and can be moved between rows.)
+
 Field v0 (29 bytes of overhead):  0x00 || nonce (12) || AES-256-GCM(dk, nonce, aad, pt) || tag
     aad = "PQLF v0" || batch id (16) || u16 len || table || u16 len || column || u16 len || row
 
@@ -40,9 +44,12 @@ _LABEL = b"PQLF v0"
 
 
 def aad(batch_id: bytes, context: Context) -> bytes:
-    """Associated data binding a field to its batch and (table, column, row)."""
+    """Associated data binding a field to its batch and (table, column, row). Each part must be a
+    non-empty string (KeysetError otherwise; open maps it to OpenError)."""
     if not (isinstance(context, (tuple, list)) and len(context) == 3 and all(isinstance(p, str) for p in context)):
         raise TypeError("context must be (table, column, row) strings")
+    if any(p == "" for p in context):
+        raise KeysetError("pql: seal_batch: empty context part; give the table, column and row id the field belongs to")
     out = bytearray(_LABEL + batch_id)
     for p in context:
         b = p.encode("utf-8")

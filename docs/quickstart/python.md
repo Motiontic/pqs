@@ -2,7 +2,7 @@
 
 PQL for Python is a pure-Python package on pyca `cryptography` >= 47 (OpenSSL >= 3.5).
 
-    pip install pql==0.1.0        # in this repo: PYTHONPATH=packages/py
+    pip install pqlock           # in this repo: PYTHONPATH=packages/py
 
 The full program is [`docs/examples/quickstart.py`](../examples/quickstart.py). Note the argument
 order: the data comes first, the keyset last (`seal.seal(plaintext, keyset)`).
@@ -14,7 +14,7 @@ from pqlock import keyset, seal, sign, tokens
 from pqlock.errors import OpenError, VerifyError
 
 seal_keys = keyset.create("seal")                  # PQL-DEFAULT
-private_json = keyset.dump(seal_keys)              # a secret: secret store only
+private_json = keyset.dump(seal_keys, secret=True)  # a secret: secret store only
 public_json = keyset.dump(keyset.public(seal_keys))  # safe to hand to senders
 ```
 
@@ -29,6 +29,11 @@ plaintext = seal.open(text, keyset.load(private_json))
 ```
 
 `open` raises `OpenError`, and only that, for every failure, with no partial plaintext.
+
+**Database fields: use `seal_batch`, not bare `seal`.** A `seal` envelope is not bound to where it
+is stored, so someone who can write to the database can move one row's envelope into another row
+and it still opens. `seal_batch` binds each field to a context (table, column, row id), refuses an
+empty one, and a moved field fails to open.
 
 ## 3. Sign and verify
 
@@ -53,8 +58,8 @@ keyset.create("seal", suite="PQL-HIGH")
 keyset.create("sign", suite="PQL-CNSA")
 ```
 
-`keyset.add(ks)` without `suite=` adds a PQL-DEFAULT key, even to a PQL-HIGH keyset. Name the suite
-when you rotate: `keyset.add(ks, suite="PQL-HIGH")` (see [migration.md](../migration.md)).
+`keyset.add(ks)` without `suite=` adds a key of the primary key's suite, so a PQL-HIGH keyset stays
+PQL-HIGH (see [migration.md](../migration.md)).
 
 ## 6. Run the tests
 

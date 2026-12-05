@@ -27,9 +27,9 @@ def produce(job: dict) -> None:
     suite = job.get("suite", "PQL-DEFAULT")  # PQL-DEFAULT | PQL-HIGH | PQL-CNSA; absent = PQL-DEFAULT
     seal_ks = keyset.create("seal", suite=suite)
     sign_ks = keyset.create("sign", suite=suite)
-    write_secret(ks["seal_private"], keyset.dump(seal_ks))
+    write_secret(ks["seal_private"], keyset.dump(seal_ks, secret=True))
     Path(ks["seal_public"]).write_text(keyset.dump(keyset.public(seal_ks)), encoding="utf-8")
-    write_secret(ks["sign_private"], keyset.dump(sign_ks))
+    write_secret(ks["sign_private"], keyset.dump(sign_ks, secret=True))
     Path(ks["sign_public"]).write_text(keyset.dump(keyset.public(sign_ks)), encoding="utf-8")
     # Seal with the public (encrypt-only) keyset as reloaded from its file, like a real sender.
     seal_pub = keyset.load(Path(ks["seal_public"]).read_bytes())

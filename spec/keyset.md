@@ -59,14 +59,32 @@ from the file is the only way to stop it opening/verifying; there is no `destroy
 - `suite` is per key: `PQL-DEFAULT`, `PQL-HIGH` or `PQL-CNSA`. One keyset may mix suites (that is
   how an application migrates: `add` a PQL-HIGH key, `promote` it, keep the old key to open old
   data). `seal`/`sign` use the primary key's suite; `open`/`verify` use the suite in the bytes and
-  require the key with that `kid` to carry it. `create`/`add` take the suite as an option
-  (default PQL-DEFAULT). The kid includes the suite id (§2).
+  require the key with that `kid` to carry it. `create` takes the suite as an option (default
+  PQL-DEFAULT); `add` without a suite uses the primary key's suite. The kid includes the suite id
+  (§2).
 - `secret` is present in a **private** keyset and absent in a **public** keyset (what a verifier or
-  encryptor-only service loads). A public seal keyset can seal but not open.
+  encryptor-only service loads). A public seal keyset can seal but not open. A keyset where some
+  keys have `secret` and some do not is rejected.
+- Serializing writes the public form unless the caller explicitly asks for the secrets.
 - Loaders recompute `public` from `secret` and `kid` from `public`, and reject the file on mismatch,
-  unknown fields at the top level, duplicate kids, zero or several primaries, or a key whose suite is
-  unknown. PQL-LEGACY keys never appear in `seal`/`sign`/`token` keysets.
+  duplicate kids, zero or several primaries, or a key whose suite is unknown. PQL-LEGACY keys never
+  appear in `seal`/`sign`/`token` keysets.
 - Base64url here is unpadded, as in envelope.md §4.
+
+### 4.1 Strict parsing
+
+Every SDK parses a keyset file by the same rules, so a file either loads everywhere or nowhere.
+
+- The file is valid UTF-8 without a byte-order mark.
+- Member names are matched exactly and case-sensitively. A member not listed in this section is
+  rejected, at the top level and inside each key object.
+- A member name appears at most once in each object, at any depth. A repeated name (after
+  decoding escapes) is rejected, never resolved to one of its values.
+- `null` is never a valid member value; an optional member is absent, not `null`.
+- `pql_keyset` is the JSON integer `0`, written exactly `0` (not `0.0`, `0e0` or `-0`).
+- `created` matches `YYYY-MM-DDTHH:MM:SS[.F]Z`, where `F` is 1 to 9 digits, and `T` and `Z` are
+  uppercase. It must be a real UTC calendar time: year 0001–9999, month 01–12, a day that exists
+  in that month (Gregorian leap years), hour 00–23, minute 00–59, second 00–59.
 
 A private keyset is a secret. PQL never writes one to a repository: `.gitignore` excludes `*.key`,
 `*.pem` and `.env`, test keys are generated inside the sandbox, and the only committed keys are the

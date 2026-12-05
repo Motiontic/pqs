@@ -6,11 +6,13 @@ import (
 	"testing"
 
 	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/internal/fipstest"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 )
 
 func newSealKS(t *testing.T) *keyset.Keyset {
 	t.Helper()
+	fipstest.SkipDefaultSeal(t)
 	ks, err := keyset.Create(keyset.Seal)
 	if err != nil {
 		t.Fatal(err)
@@ -145,6 +147,7 @@ func TestSuitesRoundTrip(t *testing.T) {
 	minLen := map[keyset.Suite]int{keyset.SuiteDefault: 1195, keyset.SuiteHigh: 1740, keyset.SuiteCNSA: 1643}
 	for s, n := range minLen {
 		t.Run(s.String(), func(t *testing.T) {
+			fipstest.SkipSeal(t, s)
 			ks, err := keyset.Create(keyset.Seal, keyset.WithSuite(s))
 			if err != nil {
 				t.Fatal(err)
@@ -183,7 +186,7 @@ func TestMixedSuiteRotation(t *testing.T) {
 	if err := keyset.Promote(ks, kid); err != nil {
 		t.Fatal(err)
 	}
-	b, _ := keyset.Marshal(ks)
+	b, _ := keyset.MarshalSecret(ks)
 	ks, err = keyset.Load(b)
 	if err != nil {
 		t.Fatal(err)

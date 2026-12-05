@@ -123,6 +123,12 @@ func TestCheckRejects(t *testing.T) {
 			t.Errorf("wrong %s accepted", name)
 		}
 	}
+	// Empty Iss or Aud in CheckOptions is refused whatever the token says.
+	for name, o := range map[string]CheckOptions{"no iss": {Aud: aud, Now: now}, "no aud": {Iss: iss, Now: now}, "zero": {}} {
+		if _, err := Check(ks, tok, o); !errors.Is(err, pql.ErrVerify) || !strings.Contains(err.Error(), "CheckOptions.Iss") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 	if _, err := Check(newKS(t), tok, opts()); !errors.Is(err, pql.ErrVerify) {
 		t.Error("other keyset accepted")
 	}
@@ -286,5 +292,32 @@ func TestReferenceBrokenStore(t *testing.T) {
 	ref, _ := IssueReference(context.Background(), ks, NewMemoryStore(nil), base(), nil)
 	if _, err := CheckReference(context.Background(), ks, &brokenStore{}, ref.Cookie, CheckOptions{Iss: iss, Aud: aud}); !errors.Is(err, pql.ErrVerify) {
 		t.Error("broken store accepted")
+	}
+}
+
+// Issue never mints a token Check could not accept: iss must be a non-empty string, aud a
+// non-empty string or a non-empty array of non-empty strings (the same messages in every SDK).
+func TestIssueRejectsEmptyIssAud(t *testing.T) {
+	ks := newKS(t)
+	const issMsg = "pql: claim iss must be a non-empty string"
+	const audMsg = "pql: claim aud must be a non-empty string or an array of non-empty strings"
+	for name, c := range map[string]struct {
+		claims Claims
+		want   string
+	}{
+		"empty iss":         {Claims{"iss": "", "sub": "u", "aud": aud}, issMsg},
+		"number iss":        {Claims{"iss": 1, "sub": "u", "aud": aud}, issMsg},
+		"empty aud":         {Claims{"iss": iss, "sub": "u", "aud": ""}, audMsg},
+		"empty aud array":   {Claims{"iss": iss, "sub": "u", "aud": []string{}}, audMsg},
+		"empty aud element": {Claims{"iss": iss, "sub": "u", "aud": []string{aud, ""}}, audMsg},
+		"number aud":        {Claims{"iss": iss, "sub": "u", "aud": []any{aud, 1}}, audMsg},
+	} {
+		_, err := Issue(ks, c.claims, &IssueOptions{Now: now})
+		if err == nil || err.Error() != c.want || errors.Is(err, pql.ErrKeyset) {
+			t.Errorf("%s: got %v, want %q", name, err, c.want)
+		}
+	}
+	if _, err := Issue(ks, Claims{"iss": iss, "sub": "u", "aud": []string{aud, "x"}}, &IssueOptions{Now: now}); err != nil {
+		t.Fatalf("valid array aud: %v", err)
 	}
 }

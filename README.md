@@ -56,10 +56,10 @@ All three SDKs read and write the same bytes, so you can seal in Python and open
 
 | Module | Use it to |
 |---|---|
-| `seal` / `stream` / `seal_batch` | encrypt fields, messages, files and backups (hybrid KEM + AES-256-GCM) |
+| `seal` / `stream` / `seal_batch` | encrypt messages, files and backups (`seal`, `stream`) and database fields bound to their row (`seal_batch` with a table/column/row context) |
 | `sign` | detached signatures for releases, documents, API calls |
 | `tokens` | post-quantum login tokens (ML-DSA-65 JWS, with a reference mode for cookies) |
-| `keyset` / `rotate` / `policy` | create, rotate and pin keys; choose a suite app-wide in `pql.policy.yaml` |
+| `keyset` / `rotate` / `policy` | create, rotate and pin keys; `fips: true` in `pql.policy.yaml` turns on FIPS mode |
 | `webhooks` | signed webhooks |
 | `tls` | hybrid TLS (X25519MLKEM768) between services |
 | `audit` | a hash-chained, signed audit log |

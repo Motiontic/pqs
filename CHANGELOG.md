@@ -23,6 +23,54 @@ wire format.
   as 0.2.0. This includes `open`: an envelope that 0.1.0 sealed from more than 64 MiB of
   plaintext no longer opens (open it with 0.1.0 and re-seal with `stream`).
 
+### Added
+- **FIPS mode** in every SDK: TS `fips.enable()` / `fips.enabled()`, Python
+  `pqlock.fips.enable()` / `enabled()`, and Go package `fips` (`Enable() error`, `Enabled()`).
+  - It refuses to turn on unless the engine's FIPS 140-3 module is active. It turns on by
+    itself when the engine is already in FIPS mode, and it cannot be turned off.
+  - `seal`/`open` then work with PQL-CNSA keys only, and `seal_batch`, `stream` and `rotate`
+    are refused (their v0 record uses PQL-DEFAULT). Signatures, tokens, webhooks, audit and
+    legacy verify stay available. TLS uses SecP256r1MLKEM768.
+  - `fips: true` in `pql.policy.yaml` turns it on (Go previously ignored the field).
+  - PQL is not itself a validated module: validation belongs to the engine vendor.
+
+### Changed (breaking API)
+- **Secrets are written only on request.** Python `keyset.dump(ks)` and Go `keyset.Marshal(ks)`
+  now write the public form; use `dump(ks, secret=True)` / `keyset.MarshalSecret(ks)` for a
+  private keyset (TS already required `{ secret: true }`).
+- **Replay protection is required.** The webhook `Verifier` and audit `verifyCall` take a replay
+  cache argument, and audit `verify` requires an anchor unless you pass `unanchored`.
+- `keyset.add` without a suite keeps the primary key's suite (0.1 added a PQL-DEFAULT key).
+- `seal_batch` rejects an empty table, column or row, on seal and on open.
+- Audit `verify` with an anchor of length 0 now requires an empty log (0.1 skipped the check).
+- `keyset.add` refuses a public keyset.
+- Tokens: `iss` and `aud` must be non-empty in every SDK, both in issued claims and in the
+  expected values `check` takes. Python `tokens.issue` validates claims like TS and Go.
+- Loading a keyset that mixes public-only and private keys fails in every SDK, and every SDK
+  parses keyset files by the strict rules in [spec/keyset.md](spec/keyset.md) §4.1 (valid UTF-8,
+  no BOM, exact member names that appear once per object, no `null`, `pql_keyset` written `0`, a
+  real `...Z` time in `created`). Files that some SDKs accepted before may now fail to load.
+- Python `tokens.check` now rejects tokens whose claims break the rules in
+  [spec/tokens.md](spec/tokens.md) §1 (an empty `jti` or `aud` element, a non-string `sub`), as
+  TS and Go already did.
+- Go: `keyset.Key.TokPriv` is now a `*core.TokenPrivate` (it was `*mldsa.PrivateKey`), so it
+  never prints its seed. Use the `tokens` package rather than the field.
+- Asking for secrets from a public keyset (`serialize(ks, {secret: true})`, `dump(ks,
+  secret=True)`, `MarshalSecret`) fails instead of writing the public form.
+
+### Security
+- Go keys, keysets and every private-key type print `secret: <redacted>` with every `fmt` verb
+  and through `slog`.
+- Shared secrets, data keys and seed expansions are cleared after use in Go, and zero-filled in
+  TS where PQL owns the buffer (`seal`/`open` and the one-shot `sealBatch`/`openBatch`).
+- Ed25519 small-order public keys are rejected at import in every SDK.
+- CLI files that receive plaintext or secrets are created or reset to mode 0600. Python debug
+  logs record only the exception type from caller callbacks and iterators.
+- FIPS mode checks the engine again on every seal and open, so turning the engine's FIPS mode
+  off later stops sealing instead of continuing outside the validated module.
+- `docs/threat-model.md` is rewritten for 0.2.0, and every claim in it now maps to code and a
+  test.
+
 ## [0.1.0] - 2026-12-05
 
 First public preview. **Unaudited: not for production data until an independent audit is

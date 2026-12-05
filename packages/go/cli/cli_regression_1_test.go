@@ -15,7 +15,7 @@ import (
 func TestFlagsAfterPositional(t *testing.T) {
 	d := t.TempDir()
 	ks, pub := filepath.Join(d, "s.key"), filepath.Join(d, "s.pub")
-	must(t, run(t, "", "keys", "new", "--purpose", "seal", "--out", ks))
+	must(t, run(t, "", "keys", "new", "--purpose", "seal", "--suite", sealSuite(), "--out", ks))
 	must(t, run(t, "", "keys", "public", ks, "-o", pub)) // documented order
 	b, err := os.ReadFile(pub)
 	if err != nil || bytes.Contains(b, []byte(`"secret"`)) {

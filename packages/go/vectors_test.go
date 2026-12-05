@@ -12,10 +12,12 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
 	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/fips"
 	"github.com/Motiontic/pqs/packages/go/internal/core"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/seal"
@@ -23,6 +25,40 @@ import (
 )
 
 const vecDir = "../../spec/vectors"
+
+// isOpenFailure is the fail-closed check for negative vectors: exactly pql.ErrOpen, or in FIPS
+// mode an error wrapping it (the FIPS refusal names FIPS mode).
+func isOpenFailure(err error) bool {
+	if fips.Enabled() {
+		return errors.Is(err, pql.ErrOpen)
+	}
+	return err == pql.ErrOpen
+}
+
+// fipsRefusesVector checks, in FIPS mode, that a vector of a non-CNSA suite is refused at every
+// seal entry point with the module's normal error naming FIPS mode. It reports whether it did.
+func fipsRefusesVector(t *testing.T, ks *core.Keyset, key *core.Key, env, pt, kemCT, ss, nonce []byte, text string) bool {
+	t.Helper()
+	if core.SealSuiteAllowed(key.Suite) {
+		return false
+	}
+	if got, err := seal.Open(ks, env); !errors.Is(err, pql.ErrOpen) || got != nil || !strings.Contains(err.Error(), "FIPS mode") {
+		t.Fatalf("FIPS mode opened a %s envelope: %v", key.Suite, err)
+	}
+	if got, err := seal.OpenText(ks, text); !errors.Is(err, pql.ErrOpen) || got != nil {
+		t.Fatalf("FIPS mode opened a %s text envelope: %v", key.Suite, err)
+	}
+	if _, err := core.SealWith(key, pt, kemCT, ss, nonce); !errors.Is(err, pql.ErrKeyset) || !strings.Contains(err.Error(), "FIPS mode") {
+		t.Fatalf("FIPS mode sealed to a %s key with hooks: %v", key.Suite, err)
+	}
+	primary := *key
+	primary.Status = core.StatusPrimary
+	own := &core.Keyset{Purpose: core.PurposeSeal, Keys: []*core.Key{&primary}}
+	if _, err := seal.Seal(own, pt); !errors.Is(err, pql.ErrKeyset) || !strings.Contains(err.Error(), "FIPS mode") {
+		t.Fatalf("FIPS mode sealed to a %s key: %v", key.Suite, err)
+	}
+	return true
+}
 
 func readVec(t *testing.T, name string, v any) {
 	t.Helper()
@@ -137,6 +173,9 @@ func TestVectorsSeal(t *testing.T) {
 	for _, v := range f.Vectors {
 		t.Run(v.Name, func(t *testing.T) {
 			env, pt := unhex(t, v.Envelope), unhex(t, v.Plaintext)
+			if fipsRefusesVector(t, ks, keys[v.Key], env, pt, unhex(t, v.Hooks.KemCiphertext), unhex(t, v.Hooks.SharedSecret), unhex(t, v.Hooks.Nonce), v.Text) {
+				return
+			}
 			got, err := seal.Open(ks, env)
 			if err != nil || !bytes.Equal(got, pt) {
 				t.Fatalf("open: %v", err)
@@ -169,6 +208,9 @@ func TestVectorsSeal(t *testing.T) {
 		})
 	}
 	// Fresh (random) seals round-trip through the public API.
+	if !core.SealSuiteAllowed(core.SuiteDefault) {
+		return
+	}
 	for _, n := range []int{0, 1, 31, 32, 1024} {
 		pt := bytes.Repeat([]byte{0x5a}, n)
 		env, err := seal.Seal(ks, pt)
@@ -208,7 +250,7 @@ func TestVectorsSealNegative(t *testing.T) {
 			} else {
 				pt, err = seal.Open(ks, unhex(t, v.Envelope))
 			}
-			if err != pql.ErrOpen || pt != nil {
+			if !isOpenFailure(err) || pt != nil {
 				t.Fatalf("want exactly pql.ErrOpen and no plaintext, got %v, %d bytes", err, len(pt))
 			}
 		})
@@ -435,6 +477,9 @@ func TestVectorsSuitesSeal(t *testing.T) {
 				t.Fatal("vector key suite/kid mismatch")
 			}
 			env, pt := unhex(t, v.Envelope), unhex(t, v.Plaintext)
+			if fipsRefusesVector(t, ks, key, env, pt, unhex(t, v.Hooks.KemCiphertext), unhex(t, v.Hooks.SharedSecret), unhex(t, v.Hooks.Nonce), v.Text) {
+				return
+			}
 			got, err := seal.Open(ks, env)
 			if err != nil || !bytes.Equal(got, pt) {
 				t.Fatalf("open: %v", err)
@@ -493,7 +538,7 @@ func TestVectorsSuitesSealNegative(t *testing.T) {
 			} else {
 				pt, err = seal.Open(ks, unhex(t, v.Envelope))
 			}
-			if err != pql.ErrOpen || pt != nil {
+			if !isOpenFailure(err) || pt != nil {
 				t.Fatalf("want exactly pql.ErrOpen and no plaintext, got %v, %d bytes", err, len(pt))
 			}
 		})
@@ -586,7 +631,7 @@ func TestVectorsSuitesKeysetNegative(t *testing.T) {
 	// reason, not because the loader rejects PQL-HIGH / PQL-CNSA files.
 	_, keys := loadSuites(t)
 	for _, labels := range [][]string{f.SealKeyset, f.SignKeyset} {
-		b, err := keys.keyset(t, labels).Marshal()
+		b, err := keys.keyset(t, labels).MarshalSecret()
 		if err != nil {
 			t.Fatal(err)
 		}

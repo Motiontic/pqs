@@ -34,7 +34,7 @@ func keys(t *testing.T) {
 		agentKS = must(keyset.Create(keyset.Sign))
 		otherKS = must(keyset.Create(keyset.Sign))
 		logKS = must(keyset.Create(keyset.Sign))
-		sealKS = must(keyset.Create(keyset.Seal))
+		sealKS = must(keyset.Create(keyset.Seal, keyset.WithSuite(keyset.SuiteCNSA))) // CNSA: allowed in FIPS mode too
 		if err != nil {
 			panic(err)
 		}
@@ -112,14 +112,14 @@ func TestCallRoundTripAndRefusals(t *testing.T) {
 
 	// A different key signing for agent-1 is a forgery.
 	forged, _ := SignCall(otherKS, "agent-1", "add", `{"a":1,"b":2}`, now)
-	if got := reason(VerifyCall(forged, opts(now, nil))); got != ReasonSignature {
+	if got := reason(VerifyCall(forged, opts(now, NewReplayCache()))); got != ReasonSignature {
 		t.Errorf("forged: %s", got)
 	}
 	// Freshness.
-	if got := reason(VerifyCall(c, opts(now.Add(3*time.Minute), nil))); got != ReasonStale {
+	if got := reason(VerifyCall(c, opts(now.Add(3*time.Minute), NewReplayCache()))); got != ReasonStale {
 		t.Errorf("old: %s", got)
 	}
-	if got := reason(VerifyCall(c, opts(now.Add(-3*time.Minute), nil))); got != ReasonStale {
+	if got := reason(VerifyCall(c, opts(now.Add(-3*time.Minute), NewReplayCache()))); got != ReasonStale {
 		t.Errorf("future: %s", got)
 	}
 	// A refused call never enters the replay cache.
@@ -197,13 +197,74 @@ func TestLogVerifies(t *testing.T) {
 	if !bytes.Contains(b, []byte(`<&>`)) {
 		t.Fatalf("event HTML-escaped: %s", b)
 	}
-	if r := Verify(logPublicKS, nil, Anchor{}); !r.OK || r.Entries != 0 || r.Head != zeroHash {
+	if r := Verify(logPublicKS, nil, Anchor{Unanchored: true}); !r.OK || r.Entries != 0 || r.Head != zeroHash {
 		t.Fatalf("empty: %+v", r)
+	}
+	if r := Verify(logPublicKS, nil, Anchor{Length: 0, Head: zeroHash}); !r.OK || r.Entries != 0 {
+		t.Fatalf("empty, anchored: %+v", r)
+	}
+}
+
+// Verify fails closed without an anchor: the zero Anchor, a Length without a Head, or a
+// malformed Head is refused unless Unanchored says so explicitly, and Unanchored cannot carry a
+// Length or Head.
+func TestLogVerifyNeedsAnchor(t *testing.T) {
+	l, b := writeLog(t, 3)
+	head, _ := l.Head()
+	for name, a := range map[string]Anchor{
+		"zero":                {},
+		"length":              {Length: 3},
+		"bad head":            {Length: 3, Head: "abc"},
+		"upper head":          {Length: 3, Head: strings.ToUpper(head)},
+		"negative":            {Length: -1, Head: head},
+		"unanchored + length": {Unanchored: true, Length: 3},
+		"unanchored + head":   {Unanchored: true, Head: head},
+		"unanchored + both":   {Unanchored: true, Length: 3, Head: head},
+	} {
+		if r := Verify(logPublicKS, b, a); r.OK || r.Reason != ReasonAnchor {
+			t.Errorf("%s: %+v", name, r)
+		}
+	}
+	if r := Verify(logPublicKS, b, Anchor{Length: 3, Head: head}); !r.OK {
+		t.Errorf("anchored: %+v", r)
+	}
+	// Anchored: a log cut after entry 1 is caught by length even with the right old head.
+	cut := b[:bytes.IndexByte(b, '\n')+1]
+	if r := Verify(logPublicKS, cut, Anchor{Length: 3, Head: head}); r.OK || r.Reason != "length" {
+		t.Errorf("cut: %+v", r)
+	}
+	if r := Verify(logPublicKS, cut, Anchor{Unanchored: true}); !r.OK {
+		t.Errorf("unanchored cut: %+v", r)
+	}
+	// Length 0 means the log must be empty: a non-empty log fails even with its own head.
+	if r := Verify(logPublicKS, b, Anchor{Length: 0, Head: head}); r.OK || r.Reason != "length" {
+		t.Errorf("length 0 on a 3-entry log: %+v", r)
+	}
+	// The head is checked even when the length matches.
+	if r := Verify(logPublicKS, b, Anchor{Length: 3, Head: zeroHash}); r.OK || r.Reason != "head" {
+		t.Errorf("wrong head: %+v", r)
+	}
+}
+
+// VerifyCall fails closed without a replay cache.
+func TestVerifyCallNeedsReplayCache(t *testing.T) {
+	keys(t)
+	now := time.UnixMilli(1_800_000_000_000)
+	c, err := SignCall(agentKS, "agent-1", "add", "{}", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := VerifyCall(c, opts(now, nil)); !errors.Is(err, ErrNoReplayCache) {
+		t.Fatalf("no cache: %v", err)
+	}
+	if err := VerifyCall(c, opts(now, NewReplayCache())); err != nil {
+		t.Fatalf("with cache: %v", err)
 	}
 }
 
 func TestLogFindsFirstBadEntry(t *testing.T) {
-	_, b := writeLog(t, 5)
+	l5, b := writeLog(t, 5)
+	head5, _ := l5.Head()
 	lines := strings.Split(strings.TrimSuffix(string(b), "\n"), "\n")
 	join := func(ls []string) []byte { return []byte(strings.Join(ls, "\n") + "\n") }
 	edit := func(i int, f func(m map[string]any)) []byte {
@@ -239,24 +300,24 @@ func TestLogFindsFirstBadEntry(t *testing.T) {
 		"truncated anchor": {join(lines[:3]), 3, "length"},
 	}
 	for name, c := range cases {
-		anchor := Anchor{}
+		anchor := Anchor{Unanchored: true}
 		if name == "truncated anchor" {
-			anchor.Length = 5
+			anchor = Anchor{Length: 5, Head: head5}
 		}
 		r := Verify(logPublicKS, c.log, anchor)
 		if r.OK || r.FirstBad != c.bad || r.Reason != c.reason {
 			t.Errorf("%s: got %+v, want entry %d %s", name, r, c.bad, c.reason)
 		}
 	}
-	// Without an anchor a truncated log still verifies; with a head anchor it does not.
-	if r := Verify(logPublicKS, join(lines[:3]), Anchor{}); !r.OK {
+	// Without an anchor a truncated log still verifies; with one it does not.
+	if r := Verify(logPublicKS, join(lines[:3]), Anchor{Unanchored: true}); !r.OK {
 		t.Errorf("truncated without anchor: %+v", r)
 	}
-	if r := Verify(logPublicKS, join(lines[:3]), Anchor{Head: strings.Repeat("ab", 32)}); r.OK || r.Reason != "head" || r.FirstBad != 2 {
+	if r := Verify(logPublicKS, join(lines[:3]), Anchor{Length: 3, Head: strings.Repeat("ab", 32)}); r.OK || r.Reason != "head" || r.FirstBad != 2 {
 		t.Errorf("head anchor: %+v", r)
 	}
 	// The wrong keyset fails at entry 0.
-	if r := Verify(agentPublic, join(lines), Anchor{}); r.OK || r.FirstBad != 0 || r.Reason != "signature" {
+	if r := Verify(agentPublic, join(lines), Anchor{Unanchored: true}); r.OK || r.FirstBad != 0 || r.Reason != "signature" {
 		t.Errorf("wrong key: %+v", r)
 	}
 }
@@ -266,7 +327,7 @@ func TestLogResignedByOtherKey(t *testing.T) {
 	// An attacker with their own key rebuilds a whole valid-looking chain: still rejected at 0.
 	l := NewLog(otherKS)
 	_, _ = l.Append("evil", time.Time{})
-	if r := Verify(logPublicKS, l.Bytes(), Anchor{}); r.OK || r.FirstBad != 0 || r.Reason != "signature" {
+	if r := Verify(logPublicKS, l.Bytes(), Anchor{Unanchored: true}); r.OK || r.FirstBad != 0 || r.Reason != "signature" {
 		t.Fatalf("%+v", r)
 	}
 }
@@ -302,14 +363,19 @@ func TestCLI(t *testing.T) {
 		code int
 		want string
 	}{
-		{[]string{"verify", "-k", pubPath, logPath}, "", 0, "ok 3 " + head},
+		{[]string{"verify", "-k", pubPath, "--unanchored", logPath}, "", 0, "ok 3 " + head},
 		{[]string{"verify", logPath, "-k", pubPath, "--length", "3", "--head", head}, "", 0, "ok 3"},
-		{[]string{"verify", "-k", pubPath}, string(b), 0, "ok 3"},
-		{[]string{"verify", "-k", pubPath, "--", logPath}, "", 0, "ok 3"},
-		{[]string{"verify", "-k", pubPath, badPath}, "", 1, "bad entry 1: hash"},
-		{[]string{"verify", "-k", pubPath, "--length", "4", logPath}, "", 1, "bad entry 3: length"},
-		{[]string{"verify", "-k", sealPath, logPath}, "", 1, "sign keyset"},
-		{[]string{"verify", "-k", filepath.Join(dir, "missing"), logPath}, "", 1, ""},
+		{[]string{"verify", "-k", pubPath, "--unanchored"}, string(b), 0, "ok 3"},
+		{[]string{"verify", "-k", pubPath, "--unanchored", "--", logPath}, "", 0, "ok 3"},
+		{[]string{"verify", "-k", pubPath, "--unanchored", badPath}, "", 1, "bad entry 1: hash"},
+		{[]string{"verify", "-k", pubPath, "--length", "4", "--head", head, logPath}, "", 1, "bad entry 3: length"},
+		{[]string{"verify", "-k", pubPath, "--unanchored", "--length", "4", logPath}, "", 2, "cannot be combined"},
+		{[]string{"verify", "-k", pubPath, "--unanchored", "--head", head, logPath}, "", 2, "cannot be combined"},
+		{[]string{"verify", "-k", pubPath, logPath}, "", 2, "--length and --head are required"},
+		{[]string{"verify", "-k", pubPath, "--length", "3", logPath}, "", 2, "--length and --head are required"},
+		{[]string{"verify", "-k", pubPath, "--head", head, logPath}, "", 2, "--length and --head are required"},
+		{[]string{"verify", "-k", sealPath, "--unanchored", logPath}, "", 1, "sign keyset"},
+		{[]string{"verify", "-k", filepath.Join(dir, "missing"), "--unanchored", logPath}, "", 1, ""},
 		{[]string{"verify", logPath}, "", 2, "-k KEYSET is required"},
 		{[]string{"verify", "-k", pubPath, "a", "b"}, "", 2, "at most one LOG"},
 		{[]string{"verify", "-k", pubPath, "--head", "XYZ", logPath}, "", 2, "--head"},
@@ -321,5 +387,22 @@ func TestCLI(t *testing.T) {
 		if code != c.code || !strings.Contains(out, c.want) {
 			t.Errorf("%v: code %d out %q, want %d %q", c.args, code, out, c.code, c.want)
 		}
+	}
+}
+
+// A zero-value ReplayCache works like NewReplayCache(): no panic, replays refused.
+func TestZeroReplayCache(t *testing.T) {
+	keys(t)
+	now := time.UnixMilli(1_800_000_000_000)
+	c, err := SignCall(agentKS, "agent-1", "add", "{}", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r ReplayCache
+	if got := reason(VerifyCall(c, opts(now, &r))); got != "accepted" {
+		t.Fatalf("first: %s", got)
+	}
+	if got := reason(VerifyCall(c, opts(now, &r))); got != ReasonReplay {
+		t.Fatalf("replay: %s", got)
 	}
 }

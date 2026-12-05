@@ -14,7 +14,7 @@ class WebhooksTest(unittest.TestCase):
     def setUp(self) -> None:
         self.now = T0
         self.key = W.generate_key()
-        self.v = W.Verifier([self.key.public], clock=lambda: self.now)
+        self.v = W.Verifier([self.key.public], cache=W.ReplayCache(), clock=lambda: self.now)
 
     def reject(self, reason: str, header: str, body: bytes) -> None:
         with self.assertRaises(W.WebhookError) as cm:
@@ -37,9 +37,9 @@ class WebhooksTest(unittest.TestCase):
         with self.assertRaises(KeysetError):
             W.SigningKey.from_seed(b"x" * 31)
         with self.assertRaises(KeysetError):
-            W.Verifier([])
+            W.Verifier([], cache=W.ReplayCache())
         with self.assertRaises(KeysetError):
-            W.Verifier([b"x" * 10])
+            W.Verifier([b"x" * 10], cache=W.ReplayCache())
 
     def test_replay(self) -> None:
         body = b"hello"
@@ -136,9 +136,23 @@ class WebhooksTest(unittest.TestCase):
         with self.assertRaises(TypeError):
             W.verify([self.key.public], h, b"x", cache=None)  # type: ignore[arg-type]
 
+    def test_verifier_needs_cache(self) -> None:
+        # No private default cache: a Verifier rebuilt per request would accept every replay.
+        with self.assertRaises(TypeError):
+            W.Verifier([self.key.public])  # type: ignore[call-arg]
+        for bad in (None, {}, object()):
+            with self.subTest(bad=bad), self.assertRaises(TypeError):
+                W.Verifier([self.key.public], cache=bad)  # type: ignore[arg-type]
+        cache = W.ReplayCache()
+        h = W.sign(self.key, b"x", T0)
+        W.Verifier([self.key.public], cache=cache, clock=lambda: T0).verify(h, b"x")
+        with self.assertRaises(W.WebhookError) as cm:  # a second Verifier sharing the cache sees the replay
+            W.Verifier([self.key.public], cache=cache, clock=lambda: T0).verify(h, b"x")
+        self.assertEqual(cm.exception.reason, W.REPLAY)
+
     def test_bad_args(self) -> None:
         with self.assertRaises(ValueError):
-            W.Verifier([self.key.public], tolerance=0)
+            W.Verifier([self.key.public], cache=W.ReplayCache(), tolerance=0)
         with self.assertRaises(ValueError):
             W.sign(self.key, b"x", -1)
         with self.assertRaises(TypeError):

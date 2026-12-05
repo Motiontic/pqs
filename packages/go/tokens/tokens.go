@@ -50,7 +50,8 @@ type IssueOptions struct {
 	TTL time.Duration // used when claims has no exp
 }
 
-// CheckOptions are the expected issuer and audience, and the time to check at (zero: now).
+// CheckOptions are the expected issuer and audience, and the time to check at (zero: now). Iss
+// and Aud are required: Check refuses every token when either is empty.
 type CheckOptions struct {
 	Iss string
 	Aud string
@@ -131,7 +132,7 @@ func Issue(ks *keyset.Keyset, claims Claims, opts *IssueOptions) (string, error)
 	if len(input) > pql.MaxTokenBytes-1-4412 {
 		return "", errors.New("pql: claims too large for a token")
 	}
-	sig, err := k.TokPriv.Sign(nil, []byte(input), nil) // pure ML-DSA-65, empty context, hedged
+	sig, err := k.TokPriv.Sign([]byte(input)) // pure ML-DSA-65, empty context, hedged
 	if err != nil {
 		return "", fmt.Errorf("pql: sign: %v", err)
 	}
@@ -139,8 +140,12 @@ func Issue(ks *keyset.Keyset, claims Claims, opts *IssueOptions) (string, error)
 }
 
 // Check verifies a token against any token key in the keyset (any status) and returns its claims.
-// Every failure returns pql.ErrVerify (spec/tokens.md section 2).
+// Every failure returns pql.ErrVerify (spec/tokens.md section 2). Empty opts.Iss or opts.Aud is a
+// caller error: it returns an error wrapping pql.ErrVerify that says so, whatever the token.
 func Check(ks *keyset.Keyset, token string, opts CheckOptions) (Claims, error) {
+	if opts.Iss == "" || opts.Aud == "" {
+		return nil, errNoIssAud
+	}
 	c, ok := check(ks, token, opts)
 	if !ok {
 		return nil, pql.ErrVerify
@@ -233,6 +238,8 @@ func parseObject(b []byte) (map[string]any, error) {
 
 const maxSafeInt = 1<<53 - 1
 
+var errNoIssAud = fmt.Errorf("%w: tokens.Check needs CheckOptions.Iss and CheckOptions.Aud", pql.ErrVerify)
+
 // intClaim accepts integers representable exactly in a JSON number (|v| <= 2^53-1), like the TS SDK.
 func intClaim(v any) (int64, bool) {
 	switch n := v.(type) {
@@ -270,25 +277,29 @@ func audContains(aud any, want string) bool {
 }
 
 func claimsProblem(c map[string]any) string {
-	if _, ok := c["iss"].(string); !ok {
-		return "claim iss must be a string"
+	if iss, ok := c["iss"].(string); !ok || iss == "" {
+		return "claim iss must be a non-empty string"
 	}
 	if _, ok := c["sub"].(string); !ok {
 		return "claim sub must be a string"
 	}
+	const audProblem = "claim aud must be a non-empty string or an array of non-empty strings"
 	switch a := c["aud"].(type) {
 	case string:
+		if a == "" {
+			return audProblem
+		}
 	case []any:
 		if len(a) == 0 {
-			return "claim aud must be a string or an array of strings"
+			return audProblem
 		}
 		for _, x := range a {
-			if _, ok := x.(string); !ok {
-				return "claim aud must be a string or an array of strings"
+			if s, ok := x.(string); !ok || s == "" {
+				return audProblem
 			}
 		}
 	default:
-		return "claim aud must be a string or an array of strings"
+		return audProblem
 	}
 	if _, ok := intClaim(c["iat"]); !ok {
 		return "claim iat must be an integer"

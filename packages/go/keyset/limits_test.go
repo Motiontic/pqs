@@ -13,7 +13,7 @@ import (
 // MaxKeysetBytes (spec/limits.md): a keyset padded with trailing whitespace to exactly the limit
 // loads, from bytes and from a file; one byte more fails with ErrKeyset.
 func TestKeysetLimit(t *testing.T) {
-	ks, err := Create(Seal)
+	ks, err := Create(Sign) // file limits do not depend on the purpose; sign works in FIPS mode
 	if err != nil {
 		t.Fatal(err)
 	}
