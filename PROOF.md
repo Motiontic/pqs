@@ -88,8 +88,9 @@ The legacy verify call takes the app's policy next to `iss` and `aud`:
     - Nits: `policy.isLoaded` is now public (documented in SPEC and CHANGELOG).
       `WeakSet.prototype.has` could be replaced by code already running in the process (not
       ordinary pollution, so out of scope). One redundant test case.
-- **Witness:** pending. Results go here once this PR's preview runs 8/8 (uc1 exercises the
-  `verify-only` path end to end).
+- **Witness: 8/8 use cases pass** against real PostgreSQL and MinIO
+  ([report](https://app.witness.motiontic.com/d/PQS-21/report/1)). uc1 reads old ES256 tokens
+  through the `verify-only` policy end to end.
 
 ### Risk
 - **Breaking change for apps that read old tokens.** `verifyJwt` now refuses until the app
