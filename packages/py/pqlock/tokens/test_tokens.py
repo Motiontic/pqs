@@ -140,7 +140,7 @@ class IssueClaims(unittest.TestCase):
 
     def test_good_claims(self) -> None:
         for claims in (
-            {"iss": "", "sub": "", "aud": "a"},
+            {"iss": ISS, "sub": "", "aud": "a"},
             {"iss": ISS, "sub": "u1", "aud": [AUD, "other"]},
             {"iss": ISS, "sub": "u1", "aud": AUD, "iat": NOW, "exp": NOW + 5, "jti": "j"},
             {"iss": ISS, "sub": "u1", "aud": AUD, "iat": float(NOW)},
@@ -161,6 +161,26 @@ class StoreLogs(unittest.TestCase):
         with self.assertLogs("pqlock", "DEBUG") as logs, self.assertRaises(VerifyError):
             tokens.check_reference(cookie, keyset.create("token"), Broken(), iss=ISS, aud=AUD)  # type: ignore[arg-type]
         self.assertEqual(logs.output, ["DEBUG:pqlock:pql: reference store failed: OSError"])
+
+
+class NonEmptyIssAud(unittest.TestCase):
+    """iss and aud must be non-empty: issue refuses empty claims, check refuses empty expectations."""
+
+    def test_rules(self) -> None:
+        ks = keyset.create("token")
+        for claims in (
+            {"iss": "", "sub": "u", "aud": "api"},
+            {"iss": "https://i", "sub": "u", "aud": ""},
+            {"iss": "https://i", "sub": "u", "aud": []},
+            {"iss": "https://i", "sub": "u", "aud": ["api", ""]},
+        ):
+            with self.subTest(claims), self.assertRaisesRegex(PQLError, "non-empty"):
+                tokens.issue(claims, ks)
+        t = tokens.issue({"iss": "https://i", "sub": "u", "aud": "api"}, ks)
+        self.assertEqual(tokens.check(t, ks, iss="https://i", aud="api")["sub"], "u")
+        for iss, aud in (("", "api"), ("https://i", "")):
+            with self.subTest(iss=iss, aud=aud), self.assertRaises(VerifyError):
+                tokens.check(t, ks, iss=iss, aud=aud)
 
 
 if __name__ == "__main__":

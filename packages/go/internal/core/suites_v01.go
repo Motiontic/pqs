@@ -100,7 +100,11 @@ type HighKEMPublic struct {
 }
 
 // HighKEMPrivate is a PQL-HIGH seal secret key: ML-KEM-1024 seed d || z (64) || P-384 scalar (48).
-type HighKEMPrivate struct {
+// The key material sits behind one more pointer (the embedded *highKEMPrivate): a HighKEMPrivate held by value in
+// an unexported field prints, through reflection, only that pointer (see redact.go).
+type HighKEMPrivate struct{ *highKEMPrivate }
+
+type highKEMPrivate struct {
 	dk  *mlkem.DecapsulationKey1024
 	skE *ecdh.PrivateKey
 	pub *HighKEMPublic
@@ -121,7 +125,7 @@ func HighKEMFromSecret(secret []byte) (*HighKEMPrivate, error) {
 	}
 	ek := dk.EncapsulationKey()
 	raw := append(append(make([]byte, 0, HighKEMPKLen), ek.Bytes()...), skE.PublicKey().Bytes()...)
-	return &HighKEMPrivate{dk: dk, skE: skE, pub: &HighKEMPublic{ek: ek, pkE: skE.PublicKey(), raw: raw}}, nil
+	return &HighKEMPrivate{&highKEMPrivate{dk: dk, skE: skE, pub: &HighKEMPublic{ek: ek, pkE: skE.PublicKey(), raw: raw}}}, nil
 }
 
 // ParseHighKEMPublic parses a 1665-byte PQL-HIGH seal public key.
@@ -204,7 +208,11 @@ type CNSAKEMPublic struct {
 }
 
 // CNSAKEMPrivate is an ML-KEM-1024 key from its 64-byte seed d || z.
-type CNSAKEMPrivate struct {
+// The key material sits behind one more pointer (the embedded *cnsaKEMPrivate): a CNSAKEMPrivate held by value in
+// an unexported field prints, through reflection, only that pointer (see redact.go).
+type CNSAKEMPrivate struct{ *cnsaKEMPrivate }
+
+type cnsaKEMPrivate struct {
 	dk  *mlkem.DecapsulationKey1024
 	pub *CNSAKEMPublic
 }
@@ -219,7 +227,7 @@ func CNSAKEMFromSecret(secret []byte) (*CNSAKEMPrivate, error) {
 		return nil, errSuite
 	}
 	ek := dk.EncapsulationKey()
-	return &CNSAKEMPrivate{dk: dk, pub: &CNSAKEMPublic{ek: ek, raw: ek.Bytes()}}, nil
+	return &CNSAKEMPrivate{&cnsaKEMPrivate{dk: dk, pub: &CNSAKEMPublic{ek: ek, raw: ek.Bytes()}}}, nil
 }
 
 // ParseCNSAKEMPublic parses a 1568-byte ML-KEM-1024 encapsulation key.
@@ -258,7 +266,11 @@ func (x *CNSAKEMPrivate) Decaps(ct []byte) ([]byte, error) {
 // ---------- PQL-HIGH sign: composite ML-DSA-87 + ECDSA-P384-SHA512 (section 6.3) ----------
 
 // Composite87Private is a PQL-HIGH sign key: ML-DSA-87 seed (32) || P-384 scalar (48).
-type Composite87Private struct {
+// The key material sits behind one more pointer (the embedded *composite87Private): a Composite87Private held by value in
+// an unexported field prints, through reflection, only that pointer (see redact.go).
+type Composite87Private struct{ *composite87Private }
+
+type composite87Private struct {
 	skD *mldsa.PrivateKey
 	skE *ecdsa.PrivateKey
 	pub *Composite87Public
@@ -289,7 +301,7 @@ func Composite87FromSecret(secret []byte) (*Composite87Private, error) {
 		return nil, errSuite
 	}
 	raw := append(append(make([]byte, 0, Composite87PKLen), skD.PublicKey().Bytes()...), pkE...)
-	return &Composite87Private{skD: skD, skE: skE, pub: &Composite87Public{pkD: skD.PublicKey(), pkE: &skE.PublicKey, raw: raw}}, nil
+	return &Composite87Private{&composite87Private{skD: skD, skE: skE, pub: &Composite87Public{pkD: skD.PublicKey(), pkE: &skE.PublicKey, raw: raw}}}, nil
 }
 
 // ParseComposite87Public parses a 2689-byte PQL-HIGH sign public key.
@@ -363,7 +375,11 @@ func (p *Composite87Public) Verify(ctx, msg, sig []byte) bool {
 // ---------- PQL-CNSA sign: ML-DSA-87 (section 7.2) ----------
 
 // MLDSA87Private is a PQL-CNSA sign key from its 32-byte seed.
-type MLDSA87Private struct {
+// The key material sits behind one more pointer (the embedded *mldsa87Private): a MLDSA87Private held by value in
+// an unexported field prints, through reflection, only that pointer (see redact.go).
+type MLDSA87Private struct{ *mldsa87Private }
+
+type mldsa87Private struct {
 	sk  *mldsa.PrivateKey
 	pub *MLDSA87Public
 }
@@ -383,7 +399,7 @@ func MLDSA87FromSeed(seed []byte) (*MLDSA87Private, error) {
 	if err != nil {
 		return nil, errSuite
 	}
-	return &MLDSA87Private{sk: sk, pub: &MLDSA87Public{pk: sk.PublicKey(), raw: sk.PublicKey().Bytes()}}, nil
+	return &MLDSA87Private{&mldsa87Private{sk: sk, pub: &MLDSA87Public{pk: sk.PublicKey(), raw: sk.PublicKey().Bytes()}}}, nil
 }
 
 // ParseMLDSA87Public parses a 2592-byte ML-DSA-87 public key.

@@ -249,6 +249,8 @@ export function toPublic(ks: Keyset): Keyset {
 /** Keyset file object (spec/keyset.md §4). Secrets are written only with { secret: true }. */
 export function toJSON(ks: Keyset, opts: { secret?: boolean } = {}): KeysetJSON {
   assertKeyset(ks);
+  // Asking for secrets from a public keyset is a mistake: fail loudly rather than write the public form.
+  if (opts.secret === true && ks.keys.some((k) => !SECRETS.has(k))) throw new PQLError('pql: { secret: true } needs a private keyset');
   return {
     pql_keyset: FORMAT_VERSION,
     purpose: ks.purpose,
@@ -281,7 +283,7 @@ function validCreated(s: unknown): s is string {
   const [y, mo, d, h, mi, se] = m.slice(1, 7).map(Number);
   const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
   const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-  return mo >= 1 && mo <= 12 && d >= 1 && d <= days[mo - 1] && h <= 23 && mi <= 59 && se <= 59;
+  return y >= 1 && mo >= 1 && mo <= 12 && d >= 1 && d <= days[mo - 1] && h <= 23 && mi <= 59 && se <= 59;
 }
 
 const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
@@ -311,13 +313,45 @@ function parseText(input: string | Uint8Array): unknown {
     throw new PQLError('pql: keyset is not valid JSON');
   }
   if (badVersion) throw new PQLError('pql: unsupported keyset format version (pql_keyset must be written 0)');
+  rejectDuplicateMembers(text);
   return obj;
+}
+
+const JSON_WS = new Set([0x20, 0x09, 0x0a, 0x0d]);
+
+/**
+ * Throws if any object repeats a member name (escapes decoded, at any depth). JSON.parse keeps the
+ * last value silently, and parsers disagree on what an overwritten value may contain, so
+ * spec/keyset.md §4.1 rejects duplicates outright. Runs only on text JSON.parse has accepted, so it
+ * tracks object nesting and member names and needs no other JSON grammar.
+ */
+function rejectDuplicateMembers(text: string): void {
+  const stack: (Set<string> | null)[] = []; // a Set of names per open object, null per open array
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i);
+    if (c === 0x7b) stack.push(new Set()); // {
+    else if (c === 0x5b) stack.push(null); // [
+    else if (c === 0x7d || c === 0x5d) stack.pop(); // } ]
+    else if (c === 0x22) { // a string: skip to its closing quote, past backslash escapes
+      let j = i + 1;
+      while (text.charCodeAt(j) !== 0x22) j += text.charCodeAt(j) === 0x5c ? 2 : 1;
+      let k = j + 1;
+      while (JSON_WS.has(text.charCodeAt(k))) k++;
+      const names = stack[stack.length - 1];
+      if (names && text.charCodeAt(k) === 0x3a) { // followed by ':' inside an object: a member name
+        const name = JSON.parse(text.slice(i, j + 1)) as string;
+        if (names.has(name)) throw new PQLError('pql: keyset repeats a member name');
+        names.add(name);
+      }
+      i = j;
+    }
+  }
 }
 
 /**
  * Load a keyset file (JSON text or the parsed object) by the strict rules of spec/keyset.md §4.1:
- * UTF-8 without a byte-order mark, exact case-sensitive member names, `pql_keyset` written exactly
- * `0`, `created` a real UTC calendar time ending in Z. Also rejects another format version, unknown or reserved suites, bad statuses, zero or several primaries, duplicate
+ * UTF-8 without a byte-order mark, exact case-sensitive member names that appear once per object,
+ * `pql_keyset` written exactly `0`, `created` a real UTC calendar time (year 0001-9999) ending in Z. Also rejects another format version, unknown or reserved suites, bad statuses, zero or several primaries, duplicate
  * kids, a mix of keys with and without secrets (a keyset is all public or all private), and any key whose `public` does not match its `secret` or whose `kid` does not match its
  * `public`. JSON text over MAX_KEYSET_BYTES (1 MiB) is rejected before parsing.
  */

@@ -283,3 +283,25 @@ func TestVerifierNeedsReplayCache(t *testing.T) {
 	_, err = b.Verify(h, []byte("x"))
 	wantReason(t, err, ReasonReplay)
 }
+
+// A zero-value ReplayCache works like NewReplayCache(0): no panic, replays refused, not "full".
+func TestZeroReplayCache(t *testing.T) {
+	k, err := GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c ReplayCache
+	v, err := NewVerifier([][]byte{k.Public()}, &c, WithClock(fixedClock(t0)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := mustSign(t, k, []byte("z"), t0)
+	if _, err := v.Verify(h, []byte("z")); err != nil {
+		t.Fatal(err)
+	}
+	_, err = v.Verify(h, []byte("z"))
+	wantReason(t, err, ReasonReplay)
+	if c.Len() != 1 {
+		t.Fatalf("len %d", c.Len())
+	}
+}

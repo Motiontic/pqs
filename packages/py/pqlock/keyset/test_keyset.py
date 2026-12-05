@@ -126,7 +126,8 @@ class KeysetMisuse(unittest.TestCase):
         full = keyset.dump(ks, secret=True)
         self.assertEqual(full.count('"secret"'), 2)
         self.assertEqual(keyset.load(full), ks)
-        self.assertEqual(keyset.dump(keyset.public(ks), secret=True), text)  # nothing secret to write
+        with self.assertRaises(KeysetError):  # asking for secrets a public keyset does not have
+            keyset.dump(keyset.public(ks), secret=True)
         for bad in (1, "yes", None):
             with self.subTest(bad=bad), self.assertRaises(TypeError):
                 keyset.dump(ks, secret=bad)  # type: ignore[arg-type]
@@ -261,9 +262,34 @@ class KeysetStrictJSON(unittest.TestCase):
             with self.subTest(v), self.assertRaises(KeysetError):
                 keyset.load(self.text.replace('"pql_keyset": 0', f'"pql_keyset": {v}'))
 
-    def test_duplicate_member_last_wins(self) -> None:
-        text = self.text.replace('"pql_keyset": 0', '"pql_keyset": 1, "pql_keyset": 0')
-        self.assertEqual(len(keyset.load(text).keys), 1)
+    def test_duplicate_member_rejected(self) -> None:
+        # spec/keyset.md 4.1: a member name appears once per object, at any depth.
+        t = self.text
+        for d in (
+            t.replace('"pql_keyset": 0', '"pql_keyset": 1, "pql_keyset": 0'),
+            t.replace('"pql_keyset": 0', '"pql_keyset": 0, "pql_keyset": 0'),
+            t.replace('"pql_keyset": 0', '"pql_k\\u0065yset": 0, "pql_keyset": 0'),
+            t.replace('"kid":', '"kid": 5, "kid":', 1),
+        ):
+            with self.subTest(d[:60]), self.assertRaises(KeysetError):
+                keyset.load(d)
+
+    def test_minus_zero_and_year_zero(self) -> None:
+        with self.assertRaises(KeysetError):
+            keyset.load(self.text.replace('"pql_keyset": 0', '"pql_keyset": -0'))
+        o = json.loads(self.text)
+        for c in ("0000-01-01T00:00:00Z", "0000-02-29T00:00:00Z"):
+            o["keys"][0]["created"] = c
+            with self.subTest(c), self.assertRaises(KeysetError):
+                keyset.load(json.dumps(o))
+
+    def test_null_member_value(self) -> None:
+        o = json.loads(keyset.dump(keyset.create("sign"), secret=True))
+        for m in ("secret", "status", "created", "public", "kid", "suite"):
+            bad = json.loads(json.dumps(o))
+            bad["keys"][0][m] = None
+            with self.subTest(m), self.assertRaises(KeysetError):
+                keyset.load(json.dumps(bad))
 
     def test_mixed_public_private(self) -> None:
         o = json.loads(keyset.dump(keyset.add(keyset.create("seal")), secret=True))
@@ -369,6 +395,14 @@ class KeysetLoadRejects(unittest.TestCase):
         for purpose in ([], ["seal"], {}, {"seal": 1}, 1, None):
             with self.subTest(purpose=purpose), self.assertRaises(KeysetError):
                 keyset.load({"pql_keyset": 0, "purpose": purpose, "keys": [{}]})
+
+
+class DumpSecretNeedsPrivate(unittest.TestCase):
+    def test_refuses_public(self) -> None:
+        ks = keyset.create("sign")
+        self.assertIn('"secret"', keyset.dump(ks, secret=True))
+        with self.assertRaisesRegex(KeysetError, "private keyset"):
+            keyset.dump(keyset.public(ks), secret=True)
 
 
 if __name__ == "__main__":

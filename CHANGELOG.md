@@ -44,20 +44,25 @@ wire format.
 - `seal_batch` rejects an empty table, column or row, on seal and on open.
 - Audit `verify` with an anchor of length 0 now requires an empty log (0.1 skipped the check).
 - `keyset.add` refuses a public keyset.
-- Go `tokens.Check` rejects empty `Iss` or `Aud` options. Python `tokens.issue` validates claims
-  like TS and Go.
+- Tokens: `iss` and `aud` must be non-empty in every SDK, both in issued claims and in the
+  expected values `check` takes. Python `tokens.issue` validates claims like TS and Go.
 - Loading a keyset that mixes public-only and private keys fails in every SDK, and every SDK
-  parses keyset files by the strict rules in [spec/keyset.md](spec/keyset.md) §4.1 (no BOM,
-  exact member names, `pql_keyset` written `0`, a real `...Z` time in `created`). Files that
-  some SDKs accepted before may now fail to load.
+  parses keyset files by the strict rules in [spec/keyset.md](spec/keyset.md) §4.1 (valid UTF-8,
+  no BOM, exact member names that appear once per object, no `null`, `pql_keyset` written `0`, a
+  real `...Z` time in `created`). Files that some SDKs accepted before may now fail to load.
+- Asking for secrets from a public keyset (`serialize(ks, {secret: true})`, `dump(ks,
+  secret=True)`, `MarshalSecret`) fails instead of writing the public form.
 
 ### Security
-- Go keys and keysets print `secret: <redacted>` with every `fmt` verb and through `slog`.
+- Go keys, keysets and every private-key type print `secret: <redacted>` with every `fmt` verb
+  and through `slog`.
 - Shared secrets, data keys and seed expansions are cleared after use in Go, and zero-filled in
-  TS where PQL owns the buffer.
+  TS where PQL owns the buffer (`seal`/`open` and the one-shot `sealBatch`/`openBatch`).
 - Ed25519 small-order public keys are rejected at import in every SDK.
 - CLI files that receive plaintext or secrets are created or reset to mode 0600. Python debug
-  logs record only the exception type from caller callbacks.
+  logs record only the exception type from caller callbacks and iterators.
+- FIPS mode checks the engine again on every seal and open, so turning the engine's FIPS mode
+  off later stops sealing instead of continuing outside the validated module.
 - `docs/threat-model.md` is rewritten for 0.2.0, and every claim in it now maps to code and a
   test.
 

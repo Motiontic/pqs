@@ -256,5 +256,21 @@ class Allowed(Hooked):
         self.assertEqual(keyset.load(text).primary.suite, "PQL-DEFAULT")
 
 
+class EngineLeavesFIPS(Hooked):
+    def test_seal_refused_once_the_engine_leaves_fips(self) -> None:
+        from pqlock import keyset, seal
+        from pqlock.errors import KeysetError, OpenError
+
+        self.fips_on()
+        ks = keyset.create("seal", suite="PQL-CNSA")
+        env = seal.seal(b"x", ks)
+        _testing.set_engine_fips(False)  # the engine left FIPS mode; PQL's FIPS mode stays on
+        self.assertTrue(fips.enabled())
+        with self.assertRaisesRegex(KeysetError, "no longer active"):
+            seal.seal(b"x", ks)
+        with self.assertRaises(OpenError):
+            seal.open(env, ks)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -131,13 +131,16 @@ def _is_safe_int(v: object) -> bool:
 
 def _claims_problem(c: Mapping) -> str | None:
     """Same rules and messages as claimsProblem in the TS and Go SDKs."""
-    if not isinstance(c.get("iss"), str):
-        return "claim iss must be a string"
+    if not isinstance(c.get("iss"), str) or not c["iss"]:
+        return "claim iss must be a non-empty string"
     if not isinstance(c.get("sub"), str):
         return "claim sub must be a string"
     aud = c.get("aud")
-    if not (isinstance(aud, str) or (isinstance(aud, list) and aud and all(isinstance(a, str) for a in aud))):
-        return "claim aud must be a string or an array of strings"
+    def non_empty(a: object) -> bool:
+        return isinstance(a, str) and a != ""
+
+    if not (non_empty(aud) or (isinstance(aud, list) and aud and all(non_empty(a) for a in aud))):
+        return "claim aud must be a non-empty string or an array of non-empty strings"
     if not _is_safe_int(c.get("iat")):
         return "claim iat must be an integer"
     if not _is_safe_int(c.get("exp")):
@@ -157,6 +160,9 @@ def _is_int(v: object) -> bool:
 
 
 def _check(token: str, keyset: Keyset, iss: str, aud: str, now: int) -> dict:
+    # The expected issuer and audience are required and non-empty in every SDK.
+    if not (isinstance(iss, str) and iss and isinstance(aud, str) and aud):
+        raise ValueError("expected iss and aud must be non-empty strings")
     if not isinstance(token, str):
         raise ValueError("token must be a string")
     if too_long(token, MAX_TOKEN_BYTES):

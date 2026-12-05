@@ -155,3 +155,18 @@ test('issue refuses a token that check would reject for size', () => {
   const tok = tokens.issue(ks, { iss: 'i', aud: 'a', sub: 's', pad: 'x'.repeat(1000) });
   assert.equal(tokens.check(ks, tok, { iss: 'i', aud: 'a' }).sub, 's');
 });
+
+test('iss and aud must be non-empty: issue refuses empty claims, check refuses empty expectations', () => {
+  for (const claims of [
+    { iss: '', sub: 'u', aud: 'api' },
+    { iss: 'https://i', sub: 'u', aud: '' },
+    { iss: 'https://i', sub: 'u', aud: [] },
+    { iss: 'https://i', sub: 'u', aud: ['api', ''] },
+  ]) {
+    assert.throws(() => tokens.issue(ks, claims as never), /non-empty/, JSON.stringify(claims));
+  }
+  const t = tokens.issue(ks, { iss: 'https://i', sub: 'u', aud: 'api' });
+  assert.equal(tokens.check(ks, t, { iss: 'https://i', aud: 'api' }).sub, 'u');
+  assert.throws(() => tokens.check(ks, t, { iss: '', aud: 'api' }), PQLVerifyError);
+  assert.throws(() => tokens.check(ks, t, { iss: 'https://i', aud: '' }), PQLVerifyError);
+});

@@ -389,3 +389,20 @@ func TestCLI(t *testing.T) {
 		}
 	}
 }
+
+// A zero-value ReplayCache works like NewReplayCache(): no panic, replays refused.
+func TestZeroReplayCache(t *testing.T) {
+	keys(t)
+	now := time.UnixMilli(1_800_000_000_000)
+	c, err := SignCall(agentKS, "agent-1", "add", "{}", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var r ReplayCache
+	if got := reason(VerifyCall(c, opts(now, &r))); got != "accepted" {
+		t.Fatalf("first: %s", got)
+	}
+	if got := reason(VerifyCall(c, opts(now, &r))); got != ReasonReplay {
+		t.Fatalf("replay: %s", got)
+	}
+}

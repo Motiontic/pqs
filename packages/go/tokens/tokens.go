@@ -132,7 +132,7 @@ func Issue(ks *keyset.Keyset, claims Claims, opts *IssueOptions) (string, error)
 	if len(input) > pql.MaxTokenBytes-1-4412 {
 		return "", errors.New("pql: claims too large for a token")
 	}
-	sig, err := k.TokPriv.Sign(nil, []byte(input), nil) // pure ML-DSA-65, empty context, hedged
+	sig, err := k.TokPriv.Sign([]byte(input)) // pure ML-DSA-65, empty context, hedged
 	if err != nil {
 		return "", fmt.Errorf("pql: sign: %v", err)
 	}
@@ -277,25 +277,29 @@ func audContains(aud any, want string) bool {
 }
 
 func claimsProblem(c map[string]any) string {
-	if _, ok := c["iss"].(string); !ok {
-		return "claim iss must be a string"
+	if iss, ok := c["iss"].(string); !ok || iss == "" {
+		return "claim iss must be a non-empty string"
 	}
 	if _, ok := c["sub"].(string); !ok {
 		return "claim sub must be a string"
 	}
+	const audProblem = "claim aud must be a non-empty string or an array of non-empty strings"
 	switch a := c["aud"].(type) {
 	case string:
+		if a == "" {
+			return audProblem
+		}
 	case []any:
 		if len(a) == 0 {
-			return "claim aud must be a string or an array of strings"
+			return audProblem
 		}
 		for _, x := range a {
-			if _, ok := x.(string); !ok {
-				return "claim aud must be a string or an array of strings"
+			if s, ok := x.(string); !ok || s == "" {
+				return audProblem
 			}
 		}
 	default:
-		return "claim aud must be a string or an array of strings"
+		return audProblem
 	}
 	if _, ok := intClaim(c["iat"]); !ok {
 		return "claim iat must be an integer"

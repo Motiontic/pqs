@@ -48,6 +48,8 @@ It never implements primitive math, and it adds no runtime dependencies beyond t
 - Promise: no valid `PQLG`, token, webhook or audit entry without the key.
 - How:
   - Composite signatures always verify both halves, and stripping a half changes the length, which fails.
+  - Ed25519 public keys of small order are refused at import in every SDK (a fixed table), so no
+    engine's choice about them matters.
   - PQL-CNSA uses ML-DSA-87 alone.
 
 **Downgrade attacker.**
@@ -72,6 +74,9 @@ It never implements primitive math, and it adds no runtime dependencies beyond t
 - Promise: no crash, no hang, no exception other than the documented one, and no allocation or work beyond a fixed size.
 - How:
   - Strict parsers: canonical base64url, exact lengths per suite, unknown fields rejected.
+  - Keyset files parse by one rule in every SDK ([spec/keyset.md](../spec/keyset.md) §4.1): valid
+    UTF-8, no BOM, exact member names that appear once, no `null`, `pql_keyset` written `0`, a real
+    `created` time. A file loads in every SDK or in none.
   - Every input has a maximum size ([spec/limits.md](../spec/limits.md)), checked before any decode, parse or allocation.
   - Files are read bounded, and size arithmetic cannot overflow.
   - Coverage is in [How it is tested](#how-it-is-tested).
@@ -88,20 +93,22 @@ It never implements primitive math, and it adds no runtime dependencies beyond t
 | What | Where | When |
 |---|---|---|
 | Spec vectors and the cross-language matrix (seal/sign in each SDK, open/verify in each) | `spec/vectors`, `conformance/` | every PR (`make ci`) |
-| **Differential fuzzing**: mutated envelopes, signatures, tokens and keysets go to all three SDKs, which must agree exactly on accept/reject | `conformance/diff.mjs` | every PR |
-| **Wycheproof** (C2SP) vectors for every primitive PQL calls, through the same call PQL makes in production | `vectors/wycheproof/` | every PR |
 | NIST ACVP vectors for ML-KEM and ML-DSA | `timing/acvp` | every PR |
-| **Fuzzing** of every parser that takes untrusted input, in every SDK, including inputs grown past their limits | `fuzz/` | every PR (blocking), and continuously with ClusterFuzzLite |
+| Fuzzing of the parsers that take untrusted input, in every SDK | `fuzz/` | every PR |
+| FIPS-mode restrictions (Go under `GODEBUG=fips140=on`; TS and Python through a test-only engine-state hook) | `packages/*/fips` | every PR |
 | Statistical timing tests | `timing/` | every PR (non-blocking: shared runners are noisy) |
 | 8 end-to-end use cases against real PostgreSQL and MinIO | `usecases/`, Witness | every PR |
 | CodeQL and OpenSSF Scorecard | GitHub | every PR and push to `main` |
 
 ## FIPS mode
 
-`fips.enable()` (or `fips: true` in `pql.policy.yaml`) turns FIPS mode on. It also turns on by
-itself when the engine is already in FIPS mode. Once on, it cannot be turned off.
+`fips.enable()` (or `fips: true` in `pql.policy.yaml`, read with `policy.load`) turns FIPS mode
+on. It also turns on by itself when the engine is already in FIPS mode. Once on, it cannot be
+turned off.
 - PQL refuses to run unless the engine's FIPS 140-3 module is active: Node `crypto.getFips()`,
-  pyca `is_fips_enabled()`, Go `crypto/fips140.Enabled()`.
+  pyca `is_fips_enabled()`, Go `crypto/fips140.Enabled()`. It checks again on every seal and open,
+  so if the application later turns the engine's FIPS mode off (Node `crypto.setFips(false)`),
+  sealing and opening are refused.
 - It allows only FIPS-approved algorithms. `seal`/`open` and creating seal keys work with
   PQL-CNSA only: ML-KEM-1024, AES-256-GCM, HKDF-SHA384.
   - PQL-DEFAULT uses X25519.
@@ -133,12 +140,13 @@ approved algorithms and runs inside the validated module the engine provides.
 ## Out of scope
 
 - **Engine bugs.** PQL inherits the security of OpenSSL, pyca `cryptography` and Go's standard
-  library. Wycheproof and ACVP vectors run through each engine on every PR. They are known-answer
+  library. ACVP vectors run through each engine on every PR. They are known-answer
   and edge-case tests, not a proof.
 - **Compromised host.** An attacker who can read process memory or the secret store has the keys.
   - Go: PQL clears shared secrets, data keys and seed expansions once used.
-  - Node: PQL zero-fills the shared-secret and data-key buffers it owns. Key objects held by
-    `node:crypto` are outside its reach.
+  - Node: PQL zero-fills the shared secrets, data keys and seed copies it owns in `seal`/`open`
+    and the one-shot `sealBatch`/`openBatch`. A long-lived `Sealer` or `Opener` keeps its data key
+    until it is garbage-collected. Key objects held by `node:crypto` are outside its reach.
   - Python: PQL cannot clear memory (immutable `bytes`).
   - In all three, the engines may keep their own copies.
 - **Microarchitectural side channels inside the engines** (cache, power, EM). The timing tests
@@ -166,8 +174,7 @@ approved algorithms and runs inside the validated module the engine provides.
 - PQL-HIGH relies on P-384 in addition to ML-KEM-1024 / ML-DSA-87. PQL-CNSA has no classical
   fallback if ML-KEM or ML-DSA is broken classically.
 - Some engine paths can't be exercised through every SDK: ML-KEM decapsulation with an expanded
-  key, and derandomized encapsulation. Seed-only APIs have no way to call them. The Wycheproof and
-  ACVP runners print how many cases each SDK skips and why.
+  key, and derandomized encapsulation. Seed-only APIs have no way to call them.
 - `pql.policy.yaml` enforces only `fips`. `suite`, `legacy`, `rotate_every` and `cbom` record
   decisions; PQL does not act on them yet.
 

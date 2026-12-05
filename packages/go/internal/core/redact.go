@@ -7,7 +7,7 @@ import (
 	"strings"
 )
 
-// Keys and keysets never print their secrets. Every fmt verb (%v %+v %#v %s %q %x ...), String,
+// Keys, keysets and every private-key type in this package never print their secrets. Every fmt verb (%v %+v %#v %s %q %x ...), String,
 // GoString and slog show only the kid, suite, status and "secret: <redacted>". Value receivers,
 // so a Key or Keyset printed by value is covered too.
 
@@ -90,4 +90,61 @@ func writeRedacted(f fmt.State, verb rune, s string) {
 		s = strconv.Quote(s)
 	}
 	fmt.Fprint(f, s)
+}
+
+// secretBytes holds a key's secret bytes two pointers away from the Key. fmt cannot call
+// Key.Format on a Key held by value in an unexported field, so it prints the fields through
+// reflection; with a verb a pointer does not support (%s, %q) it even prints the struct one
+// pointer away. Two pointers keep the bytes out of every such print: the Key shows *secretBytes,
+// and *secretBytes shows only the address of the slice. Printed directly it shows "<redacted>".
+type secretBytes struct{ p *[]byte }
+
+func newSecretBytes(b []byte) *secretBytes {
+	c := append([]byte(nil), b...)
+	return &secretBytes{p: &c}
+}
+
+func (s secretBytes) String() string                   { return Redacted }
+func (s secretBytes) GoString() string                 { return Redacted }
+func (s secretBytes) Format(f fmt.State, verb rune)    { writeRedacted(f, verb, Redacted) }
+func (s secretBytes) LogValue() slog.Value             { return slog.StringValue(Redacted) }
+func (x XWingPrivate) String() string                  { return "XWingPrivate{secret: " + Redacted + "}" }
+func (x XWingPrivate) GoString() string                { return x.String() }
+func (x XWingPrivate) Format(f fmt.State, verb rune)   { writeRedacted(f, verb, x.String()) }
+func (x XWingPrivate) LogValue() slog.Value            { return redactedLog("XWingPrivate") }
+func (x HighKEMPrivate) String() string                { return "HighKEMPrivate{secret: " + Redacted + "}" }
+func (x HighKEMPrivate) GoString() string              { return x.String() }
+func (x HighKEMPrivate) Format(f fmt.State, verb rune) { writeRedacted(f, verb, x.String()) }
+func (x HighKEMPrivate) LogValue() slog.Value          { return redactedLog("HighKEMPrivate") }
+func (x CNSAKEMPrivate) String() string                { return "CNSAKEMPrivate{secret: " + Redacted + "}" }
+func (x CNSAKEMPrivate) GoString() string              { return x.String() }
+func (x CNSAKEMPrivate) Format(f fmt.State, verb rune) { writeRedacted(f, verb, x.String()) }
+func (x CNSAKEMPrivate) LogValue() slog.Value          { return redactedLog("CNSAKEMPrivate") }
+func (c CompositePrivate) String() string              { return "CompositePrivate{secret: " + Redacted + "}" }
+func (c CompositePrivate) GoString() string            { return c.String() }
+func (c CompositePrivate) Format(f fmt.State, verb rune) {
+	writeRedacted(f, verb, c.String())
+}
+func (c CompositePrivate) LogValue() slog.Value { return redactedLog("CompositePrivate") }
+func (c Composite87Private) String() string     { return "Composite87Private{secret: " + Redacted + "}" }
+func (c Composite87Private) GoString() string   { return c.String() }
+func (c Composite87Private) Format(f fmt.State, verb rune) {
+	writeRedacted(f, verb, c.String())
+}
+func (c Composite87Private) LogValue() slog.Value { return redactedLog("Composite87Private") }
+func (c MLDSA87Private) String() string           { return "MLDSA87Private{secret: " + Redacted + "}" }
+func (c MLDSA87Private) GoString() string         { return c.String() }
+func (c MLDSA87Private) Format(f fmt.State, verb rune) {
+	writeRedacted(f, verb, c.String())
+}
+func (c MLDSA87Private) LogValue() slog.Value { return redactedLog("MLDSA87Private") }
+func (t TokenPrivate) String() string         { return "TokenPrivate{secret: " + Redacted + "}" }
+func (t TokenPrivate) GoString() string       { return t.String() }
+func (t TokenPrivate) Format(f fmt.State, verb rune) {
+	writeRedacted(f, verb, t.String())
+}
+func (t TokenPrivate) LogValue() slog.Value { return redactedLog("TokenPrivate") }
+
+func redactedLog(typ string) slog.Value {
+	return slog.GroupValue(slog.String("type", typ), slog.String("secret", Redacted))
 }

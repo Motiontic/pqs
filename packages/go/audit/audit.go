@@ -109,7 +109,7 @@ type CallError struct{ Reason string }
 func (e *CallError) Error() string { return "pql: call refused: " + e.Reason }
 
 // ReplayCache remembers accepted (agent, nonce) pairs for the freshness window. Safe for
-// concurrent use.
+// concurrent use. The zero value is an empty cache, the same as NewReplayCache().
 type ReplayCache struct {
 	mu   sync.Mutex
 	seen map[string]int64 // agent "\n" nonce -> expiry (ms)
@@ -122,6 +122,9 @@ func NewReplayCache() *ReplayCache { return &ReplayCache{seen: map[string]int64{
 func (r *ReplayCache) add(agent, nonce string, expiry, now int64) bool {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if r.seen == nil {
+		r.seen = map[string]int64{}
+	}
 	for k, exp := range r.seen {
 		if exp < now {
 			delete(r.seen, k)

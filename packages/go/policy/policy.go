@@ -31,7 +31,8 @@ const (
 	LegacyDeny       = "deny"
 )
 
-// Policy is a loaded policy.
+// Policy is a loaded policy. Load is what enforces fips: it calls fips.Enable for "fips: true",
+// while a Policy built by hand with FIPS: true turns nothing on.
 type Policy struct {
 	Suite       string        // "PQL-DEFAULT", "PQL-HIGH" or "PQL-CNSA"
 	FIPS        bool          // FIPS mode: Load turned it on (fips.Enable) for the whole process

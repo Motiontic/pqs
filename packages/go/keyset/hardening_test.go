@@ -152,10 +152,64 @@ func TestLoadStrictRules(t *testing.T) {
 			t.Errorf("created %s: %v", ok, err)
 		}
 	}
-	// Duplicate exact names are last-wins (the same in every SDK).
-	dup := replace(`"purpose": "sign"`, `"purpose": "seal", "purpose": "sign"`)
-	if ks, err := Load(dup); err != nil || ks.Purpose != Sign {
-		t.Fatalf("duplicate purpose (last wins): %v", err)
+}
+
+// spec/keyset.md section 4.1, second round (the same in every SDK): duplicate member names at any
+// depth, invalid UTF-8, null member values and year 0000 are all refused.
+func TestLoadStrictRules2(t *testing.T) {
+	ks := mustCreate(t, Sign)
+	if _, err := Add(ks); err != nil {
+		t.Fatal(err)
+	}
+	good := mustMarshal(t, ks) // private: has "secret"
+	pubGood := mustMarshal(t, Public(ks))
+	replace := func(b []byte, old, new string) []byte {
+		if !bytes.Contains(b, []byte(old)) {
+			t.Fatalf("fixture has no %q", old)
+		}
+		return bytes.Replace(b, []byte(old), []byte(new), 1)
+	}
+	kid0 := ks.Keys[0].KidHex()
+	bad := map[string][]byte{
+		"dup purpose, same value":   replace(good, `"purpose": "sign"`, `"purpose": "sign", "purpose": "sign"`),
+		"dup purpose, other first":  replace(good, `"purpose": "sign"`, `"purpose": "seal", "purpose": "sign"`),
+		"dup purpose, number first": replace(good, `"purpose": "sign"`, `"purpose": 1, "purpose": "sign"`),
+		"dup pql_keyset":            replace(good, `"pql_keyset": 0`, `"pql_keyset": 0, "pql_keyset": 0`),
+		"dup keys":                  replace(good, `"keys": [`, `"keys": [], "keys": [`),
+		"dup kid in a key":          replace(good, `"kid": "`+kid0+`"`, `"kid": "`+kid0+`", "kid": "`+kid0+`"`),
+		"dup secret in a key":       replace(good, `"secret": "`, `"secret": "x", "secret": "`),
+		"dup with invalid utf-8":    replace(good, `"purpose": "sign"`, "\"purpose\": \"\xff\", \"purpose\": \"sign\""),
+		"invalid utf-8 in a value":  replace(good, `"status": "primary"`, "\"status\": \"primary\xc3\""),
+		"invalid utf-8 overlong":    replace(good, `"purpose": "sign"`, "\"purpose\": \"sign\xc0\xaf\""),
+		"null secret":               replace(pubGood, `"public": "`, `"secret": null, "public": "`),
+		"null purpose":              replace(good, `"purpose": "sign"`, `"purpose": null`),
+		"null pql_keyset":           replace(good, `"pql_keyset": 0`, `"pql_keyset": null`),
+		"null keys":                 replace(good, `"keys": [`, `"keys": null, "x": [`),
+		"null created":              replace(good, `"status": "primary"`, `"status": "primary", "created": null`),
+		"created year 0000":         edit(t, good, func(m map[string]any) { key0(m)["created"] = "0000-01-01T00:00:00Z" }),
+	}
+	for name, b := range bad {
+		t.Run(name, func(t *testing.T) {
+			if _, err := Load(b); !errors.Is(err, pql.ErrKeyset) {
+				t.Fatalf("want ErrKeyset, got %v", err)
+			}
+		})
+	}
+	// "secret": null used to load as a public key in Go only.
+	if _, err := Load(replace(pubGood, `"public": "`, `"secret": null, "public": "`)); err == nil || !strings.Contains(err.Error(), "null") {
+		t.Fatalf("null secret: %v", err)
+	}
+	if _, err := Load(replace(good, `"purpose": "sign"`, `"purpose": 1, "purpose": "sign"`)); err == nil || !strings.Contains(err.Error(), "duplicate") {
+		t.Fatalf("duplicate purpose: %v", err)
+	}
+	// The same names in different objects are not duplicates; year 0001 and 9999 load.
+	for _, y := range []string{"0001-01-01T00:00:00Z", "9999-12-31T23:59:59.999999999Z"} {
+		if _, err := Load(edit(t, good, func(m map[string]any) { key0(m)["created"] = y })); err != nil {
+			t.Errorf("created %s: %v", y, err)
+		}
+	}
+	if _, err := Load(good); err != nil {
+		t.Fatal(err)
 	}
 }
 

@@ -8,6 +8,9 @@ import tls from 'node:tls';
 import { PQLError, PQLOpenError } from '../errors.ts';
 import * as pql from '../index.ts';
 import { setEngineFipsForTest } from './internal.ts';
+
+// The engine-state hook is gated, as in Python; this test file opts in.
+process.env.PQL_TEST_HOOKS = '1';
 import { selfSigned } from '../tls/selfsigned.ts';
 
 const { fips, keyset, seal, sign, tokens, webhooks, audit, legacy, stream, rotate, sealBatch, policy } = pql;
@@ -187,4 +190,24 @@ test('tls: a FIPS-mode server negotiates SecP256r1MLKEM768 and refuses an X25519
   });
   assert.deepEqual(await connect(pql.tls.clientConfig({})), { client: 'SecP256r1MLKEM768', server: 'SecP256r1MLKEM768' });
   await assert.rejects(connect({ ecdhCurve: 'X25519MLKEM768', minVersion: 'TLSv1.3' }));
+});
+
+test('the test hook refuses to run without PQL_TEST_HOOKS=1', () => {
+  process.env.PQL_TEST_HOOKS = '0';
+  try {
+    assert.throws(() => setEngineFipsForTest(false), /test-only hook/);
+  } finally {
+    process.env.PQL_TEST_HOOKS = '1';
+  }
+});
+
+test('FIPS mode refuses to seal once the engine leaves its FIPS provider', () => {
+  setEngineFipsForTest(true);
+  pql.fips.enable();
+  const cnsa = pql.keyset.create('seal', { suite: 'PQL-CNSA' });
+  const env = pql.seal.seal(cnsa, Buffer.from('x'));
+  setEngineFipsForTest(false, true); // the app calls crypto.setFips(false); FIPS mode stays on
+  assert.equal(pql.fips.enabled(), true);
+  assert.throws(() => pql.seal.seal(cnsa, Buffer.from('x')), /no longer runs a FIPS provider/);
+  assert.throws(() => pql.seal.open(cnsa, env), PQLOpenError);
 });

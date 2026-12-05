@@ -117,15 +117,15 @@ def _check_fips(purpose: str, suite: str) -> None:
 
 
 def _valid_created(created: object) -> bool:
-    """YYYY-MM-DDTHH:MM:SS[.1-9 digits]Z with a real calendar date and time: month 01-12, a day
-    that exists (leap years included), hour 00-23, minute 00-59, second 00-59."""
+    """YYYY-MM-DDTHH:MM:SS[.1-9 digits]Z with a real calendar date and time: year 0001-9999, month
+    01-12, a day that exists (leap years included), hour 00-23, minute 00-59, second 00-59."""
     if not isinstance(created, str):
         return False
     m = _CREATED.fullmatch(created)
     if m is None:
         return False
     try:
-        _dt.datetime(*(int(m.group(i)) for i in range(1, 7)))  # rejects 24:00:00 and :60
+        _dt.datetime(*(int(m.group(i)) for i in range(1, 7)))  # rejects year 0000, 24:00:00 and :60
     except ValueError:
         return False
     return True
@@ -223,6 +223,8 @@ def dump(ks: Keyset, *, secret: bool = False) -> str:
     _require(ks)
     if not isinstance(secret, bool):
         raise TypeError("secret must be True or False")
+    if secret and not ks.is_private:  # asking for secrets from a public keyset is a mistake: fail loudly
+        raise KeysetError("pql: dump(secret=True) needs a private keyset")
     keys = []
     for k in ks.keys:
         d = {"kid": k.kid.hex(), "suite": k.suite, "status": k.status, "created": k.created, "public": S.b64u(k.public)}
@@ -262,7 +264,9 @@ def load(source: Source) -> Keyset:
             except UnicodeDecodeError:
                 raise KeysetError("pql: keyset is not valid UTF-8") from None
         try:
-            source = json.loads(source, parse_constant=_reject_constant)
+            source = json.loads(
+                source, parse_constant=_reject_constant, parse_int=_parse_int, object_pairs_hook=_no_duplicates
+            )
         except (ValueError, UnicodeDecodeError, RecursionError):
             raise KeysetError("pql: keyset is not valid JSON") from None
     if not isinstance(source, Mapping):
@@ -272,6 +276,23 @@ def load(source: Source) -> Keyset:
 
 def _reject_constant(name: str) -> None:
     raise ValueError(f"non-standard JSON constant {name}")
+
+
+def _no_duplicates(pairs: list[tuple[str, object]]) -> dict[str, object]:
+    # spec/keyset.md 4.1: a member name appears once per object (json would keep the last silently).
+    obj: dict[str, object] = {}
+    for name, value in pairs:
+        if name in obj:
+            raise ValueError("duplicate member name")
+        obj[name] = value
+    return obj
+
+
+def _parse_int(text: str) -> int:
+    # json gives int("-0") == 0; spec/keyset.md 4.1 wants the literal 0, as TS and Go check.
+    if text == "-0":
+        raise ValueError("-0 is not the integer literal 0")
+    return int(text)
 
 
 def _from_obj(obj: Mapping) -> Keyset:

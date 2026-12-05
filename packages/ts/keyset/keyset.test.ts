@@ -181,7 +181,7 @@ test('add keeps the primary key suite unless a suite is given; it needs a privat
   assert.throws(() => keyset.add(keyset.toPublic(ks)), /private keyset/);
 });
 
-// spec/keyset.md §4.1: one strict rule in every SDK (checked across SDKs by conformance/diff.mjs).
+// spec/keyset.md §4.1: one strict rule in every SDK.
 test('strict parsing: no byte-order mark, valid UTF-8', () => {
   const text = keyset.serialize(keyset.create('sign'));
   assert.equal(keyset.load(text).keys.length, 1);
@@ -208,9 +208,30 @@ test('strict parsing: member names are exact and case-sensitive, top level and p
     assert.throws(() => keyset.load(c), PQLError, JSON.stringify(Object.keys(c)));
     assert.throws(() => keyset.load(JSON.stringify(c)), PQLError);
   }
-  // Duplicate member names: the last value wins (as in every SDK).
+});
+
+test('strict parsing: a member name appears once per object, at any depth', () => {
   const text = keyset.serialize(keyset.create('sign'));
-  assert.equal(keyset.load(text.replace('"purpose": "sign"', '"purpose": "seal", "purpose": "sign"')).purpose, 'sign');
+  assert.equal(keyset.load(text).purpose, 'sign');
+  const dupes = [
+    text.replace('"purpose": "sign"', '"purpose": "seal", "purpose": "sign"'),
+    text.replace('"purpose": "sign"', '"purpose": 1, "purpose": "sign"'),
+    text.replace('"purpose": "sign"', '"purpose": "\\u0073ign", "purpose": "sign"'), // escaped spelling of the same name
+    text.replace('"purpose": "sign"', '"purp\\u006fse": "sign", "purpose": "sign"'),
+    text.replace('"kid":', '"kid": 5, "kid":'), // inside a key object
+    text.replace('"keys": [', '"keys": {}, "keys": ['),
+  ];
+  for (const d of dupes) assert.throws(() => keyset.load(d), /repeats a member name|not valid JSON/, d.slice(0, 80));
+  // A repeated name inside a string value is not a member name.
+  const f = JSON.parse(text);
+  assert.throws(() => keyset.load(JSON.stringify({ ...f, keys: [{ ...f.keys[0], status: '"status":' }] })), /status/);
+});
+
+test('strict parsing: null is never a member value', () => {
+  const f = JSON.parse(keyset.serialize(keyset.create('sign'), { secret: true }));
+  for (const m of ['secret', 'status', 'created', 'public', 'kid', 'suite']) {
+    assert.throws(() => keyset.load(JSON.stringify({ ...f, keys: [{ ...f.keys[0], [m]: null }] })), PQLError, m);
+  }
 });
 
 test('strict parsing: pql_keyset is written exactly 0', () => {
@@ -229,11 +250,17 @@ test('strict parsing: created is YYYY-MM-DDTHH:MM:SS[.F]Z and a real calendar ti
     assert.equal(keyset.load(withCreated(ok)).keys[0].created, ok);
   }
   for (const bad of [
-    '2026-02-30T00:00:00Z', '2026-02-29T00:00:00Z', '1900-02-29T00:00:00Z', '2026-04-31T00:00:00Z', '2026-13-01T00:00:00Z',
+    '0000-01-01T00:00:00Z', '0000-02-29T00:00:00Z', '2026-02-30T00:00:00Z', '2026-02-29T00:00:00Z', '1900-02-29T00:00:00Z', '2026-04-31T00:00:00Z', '2026-13-01T00:00:00Z',
     '2026-00-01T00:00:00Z', '2026-01-00T00:00:00Z', '2026-01-01T24:00:00Z', '2026-01-01T00:60:00Z', '2026-01-01T00:00:60Z',
     '2026-01-01T00:00:00.1234567890Z', '2026-01-01T00:00:00.Z', '2026-01-01t00:00:00Z', '2026-01-01T00:00:00z',
     '2026-01-01 00:00:00Z', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00', '2026-1-01T00:00:00Z', ' 2026-01-01T00:00:00Z',
   ]) {
     assert.throws(() => keyset.load(withCreated(bad)), /created/, bad);
   }
+});
+
+test('serialize with { secret: true } refuses a public keyset (as Go MarshalSecret does)', () => {
+  const ks = keyset.create('sign');
+  assert.match(keyset.serialize(ks, { secret: true }), /"secret"/);
+  assert.throws(() => keyset.serialize(keyset.toPublic(ks), { secret: true }), /private keyset/);
 });

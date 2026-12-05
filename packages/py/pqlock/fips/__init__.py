@@ -80,8 +80,13 @@ _SEAL_SUITE = "PQL-CNSA"
 
 
 def _check_seal_suite(suite_name: str) -> None:
-    """Raise _Refused when FIPS mode is on and ``suite_name`` is not PQL-CNSA."""
-    if suite_name != _SEAL_SUITE and enabled():
+    """Raise _Refused when FIPS mode is on and ``suite_name`` is not PQL-CNSA, or when FIPS mode is
+    on but the engine has left its FIPS module since (PQL refuses to run outside it)."""
+    if not enabled():
+        return
+    if not _engine_fips():
+        raise _Refused("pql: FIPS mode is on but the engine's FIPS module is no longer active")
+    if suite_name != _SEAL_SUITE:
         raise _Refused(f"pql: FIPS mode allows only {_SEAL_SUITE} seal keys, not {suite_name}")
 
 

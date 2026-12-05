@@ -17,14 +17,30 @@ func TestSigningKeyNeverPrintsSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	seed := k.Seed()
-	head := seed[:8]
-	dec := strings.Trim(fmt.Sprint(head), "[]")
-	forms := []string{string(seed), string(head), hex.EncodeToString(head), strings.ToUpper(hex.EncodeToString(head)),
-		base64.RawURLEncoding.EncodeToString(seed), base64.StdEncoding.EncodeToString(seed),
-		base64.RawURLEncoding.EncodeToString(head[:6]), dec, strings.ReplaceAll(dec, " ", ", ")}
+	forms := []string{string(seed), base64.RawURLEncoding.EncodeToString(seed), base64.StdEncoding.EncodeToString(seed)}
+	for i := 0; i+8 <= len(seed); i += 8 {
+		c := seed[i : i+8]
+		dec := strings.Trim(fmt.Sprint(c), "[]")
+		forms = append(forms, string(c), hex.EncodeToString(c), strings.ToUpper(hex.EncodeToString(c)),
+			fmt.Sprintf("% x", c), base64.RawURLEncoding.EncodeToString(c[:6]), base64.StdEncoding.EncodeToString(c[:6]),
+			dec, strings.ReplaceAll(dec, " ", ", "))
+	}
+	// Holders put the key where fmt cannot call its methods: by value in unexported fields.
+	type holder struct {
+		v   SigningKey
+		p   *SigningKey
+		V   SigningKey
+		P   *SigningKey
+		s   []SigningKey
+		in  struct{ k SigningKey }
+		any any
+	}
+	h := holder{v: *k, p: k, V: *k, P: k, s: []SigningKey{*k}, any: *k}
+	h.in.k = *k
 	var outs []string
-	for _, v := range []any{k, *k, []*SigningKey{k}, struct{ K *SigningKey }{k}} {
-		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d"} {
+	for _, v := range []any{k, *k, []*SigningKey{k}, []SigningKey{*k}, struct{ K *SigningKey }{k},
+		struct{ k SigningKey }{*k}, h, &h, map[string]SigningKey{"k": *k}} {
+		for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%x", "%X", "%d", "%10v", "%-v"} {
 			outs = append(outs, fmt.Sprintf(verb, v))
 		}
 		for _, json := range []bool{true, false} {

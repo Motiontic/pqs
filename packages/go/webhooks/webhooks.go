@@ -93,9 +93,15 @@ func Reason(err error) string {
 
 // ---------- keys ----------
 
-// SigningKey is a webhook sender's ML-DSA-44 key.
-type SigningKey struct {
-	seed   []byte
+// SigningKey is a webhook sender's ML-DSA-44 key. It never prints its seed (see Format).
+//
+// The key material is two pointers away (embedded *signingKey, then the seed and engine key
+// pointers): fmt cannot call Format on a SigningKey held by value in an unexported field, and
+// prints it through reflection, then only addresses.
+type SigningKey struct{ *signingKey }
+
+type signingKey struct {
+	seed   *[]byte
 	sk     *mldsa.PrivateKey
 	public []byte
 	kid    string
@@ -124,7 +130,8 @@ func NewSigningKey(seed []byte) (*SigningKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &SigningKey{seed: bytes.Clone(seed), sk: sk, public: pub, kid: kid}, nil
+	sd := bytes.Clone(seed)
+	return &SigningKey{&signingKey{seed: &sd, sk: sk, public: pub, kid: kid}}, nil
 }
 
 // KeyID returns the kid of an ML-DSA-44 public key (16 lowercase hex characters).
@@ -145,13 +152,17 @@ func (k *SigningKey) KeyID() string { return k.kid }
 func (k *SigningKey) Public() []byte { return bytes.Clone(k.public) }
 
 // Seed returns a copy of the 32-byte secret seed. It is a secret: never log or commit it.
-func (k *SigningKey) Seed() []byte { return bytes.Clone(k.seed) }
+func (k *SigningKey) Seed() []byte { return bytes.Clone(*k.seed) }
 
 // A SigningKey never prints its seed: every fmt verb, String, GoString and slog show only the kid,
 // the algorithm and "secret: <redacted>". Value receivers cover a key printed by value too.
 
 func (k SigningKey) summary() string {
-	return "SigningKey{kid: " + k.kid + ", suite: ML-DSA-44, secret: <redacted>}"
+	kid := ""
+	if k.signingKey != nil {
+		kid = k.kid
+	}
+	return "SigningKey{kid: " + kid + ", suite: ML-DSA-44, secret: <redacted>}"
 }
 
 // String describes the key without its seed.
@@ -171,7 +182,11 @@ func (k SigningKey) Format(f fmt.State, verb rune) {
 
 // LogValue gives slog the kid, the algorithm and a redacted secret.
 func (k SigningKey) LogValue() slog.Value {
-	return slog.GroupValue(slog.String("kid", k.kid), slog.String("suite", "ML-DSA-44"), slog.String("secret", "<redacted>"))
+	kid := ""
+	if k.signingKey != nil {
+		kid = k.kid
+	}
+	return slog.GroupValue(slog.String("kid", kid), slog.String("suite", "ML-DSA-44"), slog.String("secret", "<redacted>"))
 }
 
 // ---------- sign ----------
@@ -195,7 +210,7 @@ func signedMessage(kid string, t int64, body []byte) (m []byte, ok bool) {
 
 // Sign returns the PQL-Webhook-Signature header value for body, timestamped at.
 func Sign(k *SigningKey, body []byte, at time.Time) (string, error) {
-	if k == nil || k.sk == nil {
+	if k == nil || k.signingKey == nil || k.sk == nil {
 		return "", fmt.Errorf("%w: no webhook signing key", pql.ErrKeyset)
 	}
 	t := at.Unix()
@@ -272,7 +287,8 @@ func parseHeader(h string) (parsed, bool) {
 // ---------- replay cache ----------
 
 // ReplayCache remembers accepted deliveries until their timestamp leaves the tolerance window.
-// It is safe for concurrent use. A full cache rejects new deliveries (fail closed) rather than
+// It is safe for concurrent use. The zero value is an empty cache of DefaultCacheSize, the same
+// as NewReplayCache(0). A full cache rejects new deliveries (fail closed) rather than
 // forgetting ones that could still be replayed.
 type ReplayCache struct {
 	mu   sync.Mutex
@@ -293,6 +309,12 @@ func NewReplayCache(max int) *ReplayCache {
 func (c *ReplayCache) add(key [32]byte, expires, now int64) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.seen == nil {
+		c.seen = make(map[[32]byte]int64)
+	}
+	if c.max <= 0 {
+		c.max = DefaultCacheSize
+	}
 	if exp, ok := c.seen[key]; ok && exp >= now {
 		return ReasonReplay
 	}

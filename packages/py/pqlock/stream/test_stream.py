@@ -100,5 +100,17 @@ class StreamTest(unittest.TestCase):
         self.assertEqual(open_(rec + s[H:], dropped), pt)
 
 
+class CallerIteratorLogs(unittest.TestCase):
+    def test_iterator_failure_logs_only_the_type(self) -> None:
+        def broken():
+            yield b"PQLS"
+            raise OSError("s3://AKIA-secret@bucket/key")
+
+        ks = keyset.create("seal")
+        with self.assertLogs("pqlock", "DEBUG") as logs, self.assertRaises(OpenError):
+            list(stream.open_iter(broken(), ks))
+        self.assertEqual(logs.output, ["DEBUG:pqlock:pql: open stream failed: OSError"])
+
+
 if __name__ == "__main__":
     unittest.main()

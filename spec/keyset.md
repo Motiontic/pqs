@@ -73,17 +73,18 @@ from the file is the only way to stop it opening/verifying; there is no `destroy
 
 ### 4.1 Strict parsing
 
-Every SDK parses a keyset file by the same rules, so a file either loads everywhere or nowhere. The
-cross-SDK differential fuzzer (`conformance/diff.mjs`) checks this.
+Every SDK parses a keyset file by the same rules, so a file either loads everywhere or nowhere.
 
-- The file is UTF-8 without a byte-order mark.
+- The file is valid UTF-8 without a byte-order mark.
 - Member names are matched exactly and case-sensitively. A member not listed in this section is
   rejected, at the top level and inside each key object.
+- A member name appears at most once in each object, at any depth. A repeated name (after
+  decoding escapes) is rejected, never resolved to one of its values.
+- `null` is never a valid member value; an optional member is absent, not `null`.
 - `pql_keyset` is the JSON integer `0`, written exactly `0` (not `0.0`, `0e0` or `-0`).
 - `created` matches `YYYY-MM-DDTHH:MM:SS[.F]Z`, where `F` is 1 to 9 digits, and `T` and `Z` are
-  uppercase. It must be a real UTC calendar time: month 01–12, a day that exists in that month
-  (Gregorian leap years), hour 00–23, minute 00–59, second 00–59.
-- If a member name appears twice in one object, the last value is used in every SDK.
+  uppercase. It must be a real UTC calendar time: year 0001–9999, month 01–12, a day that exists
+  in that month (Gregorian leap years), hour 00–23, minute 00–59, second 00–59.
 
 A private keyset is a secret. PQL never writes one to a repository: `.gitignore` excludes `*.key`,
 `*.pem` and `.env`, test keys are generated inside the sandbox, and the only committed keys are the

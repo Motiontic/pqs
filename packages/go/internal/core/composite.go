@@ -71,9 +71,13 @@ var (
 )
 
 // CompositePrivate is a composite signing key expanded from its 64-byte secret.
-type CompositePrivate struct {
+// The key material sits behind one more pointer (the embedded *compositePrivate): a CompositePrivate held by value in
+// an unexported field prints, through reflection, only that pointer (see redact.go).
+type CompositePrivate struct{ *compositePrivate }
+
+type compositePrivate struct {
 	skD *mldsa.PrivateKey
-	skE ed25519.PrivateKey
+	skE *ed25519.PrivateKey // a pointer too: a byte slice here would print through reflection
 	pub *CompositePublic
 }
 
@@ -96,7 +100,7 @@ func CompositeFromSeed(seed []byte) (*CompositePrivate, error) {
 	skE := ed25519.NewKeyFromSeed(seed[32:])
 	pkE := skE.Public().(ed25519.PublicKey)
 	raw := append(append(make([]byte, 0, CompositePKLen), skD.PublicKey().Bytes()...), pkE...)
-	return &CompositePrivate{skD: skD, skE: skE, pub: &CompositePublic{pkD: skD.PublicKey(), pkE: pkE, raw: raw}}, nil
+	return &CompositePrivate{&compositePrivate{skD: skD, skE: &skE, pub: &CompositePublic{pkD: skD.PublicKey(), pkE: pkE, raw: raw}}}, nil
 }
 
 // ParseCompositePublic parses a 1984-byte composite public key.
@@ -150,7 +154,7 @@ func (c *CompositePrivate) Sign(ctx, msg []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errComposite
 	}
-	sigE := ed25519.Sign(c.skE, mp)
+	sigE := ed25519.Sign(*c.skE, mp)
 	return append(append(make([]byte, 0, CompositeSigLen), sigD...), sigE...), nil
 }
 
@@ -168,6 +172,19 @@ func (p *CompositePublic) Verify(ctx, msg, sig []byte) bool {
 	okE := ed25519.Verify(p.pkE, mp, sig[MLDSA65SigLen:])
 	return okD && okE
 }
+
+// TokenPrivate is a token signing key (ML-DSA-65). It never prints its secret (see redact.go).
+// The key material sits behind one more pointer (the embedded *tokenPrivate): a TokenPrivate held by value in
+// an unexported field prints, through reflection, only that pointer (see redact.go).
+type TokenPrivate struct{ *tokenPrivate }
+
+type tokenPrivate struct{ sk *mldsa.PrivateKey }
+
+// Sign is pure ML-DSA-65 over msg with the empty context, hedged (spec/tokens.md).
+func (t *TokenPrivate) Sign(msg []byte) ([]byte, error) { return t.sk.Sign(nil, msg, nil) }
+
+// PublicKey returns the ML-DSA-65 public key.
+func (t *TokenPrivate) PublicKey() *mldsa.PublicKey { return t.sk.PublicKey() }
 
 // TokenFromSeed expands a 32-byte ML-DSA-65 token seed and returns the private key and the
 // 1952-byte public key (spec/suites.md section 4). Token issue/check live in the tokens module.

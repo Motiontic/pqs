@@ -25,10 +25,10 @@ in CHANGELOG).
    use cases, drivers, docs) updated. `spec/keyset.md` states the rule.
 3. **Keysets are either public or private, and parse the same everywhere.** Loading a keyset where
    some keys have secrets and some do not fails in every SDK (Go already does). All SDKs follow
-   `spec/keyset.md` §4.1, the strict parsing rules: no BOM, exact case-sensitive member names, the
-   integer literal `pql_keyset: 0`, and a strict, calendar-valid `created`. The differential
-   fuzzer found five ways the SDKs disagreed; the `keyset.load` step of `conformance/diff.mjs`
-   passes once this lands.
+   `spec/keyset.md` §4.1, the strict parsing rules: valid UTF-8 without a BOM, exact case-sensitive
+   member names that appear once per object, no `null` values, the integer literal
+   `pql_keyset: 0`, and a strict, calendar-valid `created` (year 0001–9999). The cross-SDK
+   differential fuzzer (loop harden-testing, stacked on this one) checks this rule.
 4. **`keyset.add` keeps the keyset's suite.** With no suite given, `add` (and `pql keys add`) uses
    the primary key's suite, never PQL-DEFAULT.
 5. **Secrets are cleared where the language allows.** Go: shared secrets, DEKs and seed expansions
@@ -53,8 +53,10 @@ in CHANGELOG).
       Node's OpenSSL rejects them while pyca and Go accept them, so the same composite key gave
       different answers. Each SDK compares the 32-byte key, with the sign bit masked, against the
       fixed list of small-order encodings (libsodium's blocklist, canonical and non-canonical).
-      This is a constant-table compare, not curve math. The Wycheproof allow-list for
-      `SmallOrderPublicKey` changes from "engine-dependent" to "rejected" in all three runners.
+      This is a constant-table compare, not curve math. (The Wycheproof runners that expect this
+      live in loop harden-testing.)
+    - **Tokens:** `iss` and `aud` are non-empty in every SDK, both in issued claims and in the
+      expected values `check` takes.
 11. **Docs.**
     - The Python quickstart installs `pqlock`; it still says `pql`, which is a typosquat risk.
     - `migration.md` no longer points Python users at the `tls` stub.

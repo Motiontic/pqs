@@ -30,7 +30,11 @@ type XWingPublic struct {
 }
 
 // XWingPrivate is an X-Wing secret key expanded from its 32-byte seed.
-type XWingPrivate struct {
+// The key material sits behind one more pointer (the embedded *xwingPrivate): a XWingPrivate held by value in
+// an unexported field prints, through reflection, only that pointer (see redact.go).
+type XWingPrivate struct{ *xwingPrivate }
+
+type xwingPrivate struct {
 	dk  *mlkem.DecapsulationKey768
 	skX *ecdh.PrivateKey
 	pub *XWingPublic
@@ -53,7 +57,7 @@ func XWingFromSeed(seed []byte) (*XWingPrivate, error) {
 	}
 	ek := dk.EncapsulationKey()
 	raw := append(append(make([]byte, 0, XWingPKLen), ek.Bytes()...), skX.PublicKey().Bytes()...)
-	return &XWingPrivate{dk: dk, skX: skX, pub: &XWingPublic{ek: ek, pkX: skX.PublicKey(), raw: raw}}, nil
+	return &XWingPrivate{&xwingPrivate{dk: dk, skX: skX, pub: &XWingPublic{ek: ek, pkX: skX.PublicKey(), raw: raw}}}, nil
 }
 
 // ParseXWingPublic parses a 1216-byte X-Wing public key.

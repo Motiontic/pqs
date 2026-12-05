@@ -45,7 +45,10 @@ const mark = <E extends Error>(e: E): E => (REFUSALS.add(e), e);
 
 /** Throws PQLError when FIPS mode is on and `suite` is not allowed for sealing. */
 export function requireSealSuite(suite: SuiteName): void {
-  if (suite !== FIPS_SEAL_SUITE && isOn()) throw mark(new PQLError(sealRefusal(suite)));
+  if (!isOn()) return;
+  // PQL refuses to run outside the FIPS provider, also if the app turned it off (crypto.setFips(false)) after enable().
+  if (!engineFips()) throw mark(new PQLError('pql: FIPS mode is on but node:crypto no longer runs a FIPS provider'));
+  if (suite !== FIPS_SEAL_SUITE) throw mark(new PQLError(sealRefusal(suite)));
 }
 
 /** For open paths: a FIPS refusal as a PQLOpenError with its message, or undefined for any other error. */
@@ -61,6 +64,9 @@ export function openRefusal(e: unknown): PQLOpenError | undefined {
  * tested. Never called by the SDK itself, and not reachable from the package entry point.
  */
 export function setEngineFipsForTest(state: boolean | undefined, keepMode = false): void {
+  // This file ships in dist/ (deep imports bypass "exports"), so the hook also needs an explicit
+  // opt-in, as Python's pqlock.fips._testing does.
+  if (process.env.PQL_TEST_HOOKS !== '1') throw new PQLError('pql: setEngineFipsForTest is a test-only hook (set PQL_TEST_HOOKS=1)');
   engineOverride = state;
   if (!keepMode) on = false;
 }
