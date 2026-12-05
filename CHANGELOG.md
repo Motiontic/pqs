@@ -17,6 +17,20 @@ wire format.
   policy limit counts UTF-8 bytes. Go: `policy` gains the 64 KiB limit the other SDKs had.
 - OpenSSF Scorecard runs on every push to `main` and weekly.
 
+### Testing
+- **Wycheproof** (C2SP, pinned commit, hashes in `vectors/wycheproof/MANIFEST.json`): 23 files
+  run on every PR in all three SDKs, covering ML-KEM, ML-DSA, X25519, Ed25519, P-384 ECDH and
+  ECDSA, P-256 ECDSA, RSA, AES-GCM and HKDF. They go through PQL's own wrappers where PQL has
+  one, and otherwise through the engine call with PQL's parameters. Skipped cases are counted and explained in
+  [vectors/wycheproof/README.md](vectors/wycheproof/README.md).
+- **Differential fuzzing** (`conformance/diff.mjs`, every PR): mutated envelopes, signatures,
+  tokens and keyset files go to all three SDKs, which must give the same answer (accept with the
+  same output, or reject with the module's error). It runs from a printed seed with a time budget
+  and saves a replayable case on any disagreement. It found five ways the SDKs parsed keyset files
+  differently; [spec/keyset.md](spec/keyset.md) §4.1 now fixes one rule.
+- The timing test for the commitment compare no longer measures a different code path for each
+  class (the dudect harness fix). Timing tests run in their own non-blocking CI job.
+
 ### Changed (behavior)
 - `seal` and `seal_batch` refuse plaintext over 64 MiB (`MAX_PLAINTEXT`); use `stream` for
   larger data. Inputs over the new limits that 0.1.0 accepted are now rejected, so this ships

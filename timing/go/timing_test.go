@@ -136,9 +136,14 @@ func TestTimingCommitmentCompare(t *testing.T) {
 	x := make([]byte, 32)
 	rand.Read(x)
 	early, late := flip(x, 0), flip(x, 31)
+	// dudect style: one code path and one input buffer; only the buffer's contents depend on the
+	// class. Timing two closures over two different slices measures their placement in memory and
+	// the branch predictor, not the compare (that gave |t| in the hundreds, with a random sign, on
+	// CI runners).
+	in := make([]byte, 32)
 	looksConstant(t, "commit-compare",
-		func() { sink = subtle.ConstantTimeCompare(x, early) == 1 },
-		func() { sink = subtle.ConstantTimeCompare(x, late) == 1 }, 4000, 200)
+		func() { copy(in, early); sink = subtle.ConstantTimeCompare(x, in) == 1 },
+		func() { copy(in, late); sink = subtle.ConstantTimeCompare(x, in) == 1 }, 4000, 200)
 }
 
 func TestTimingOpenPaths(t *testing.T) {

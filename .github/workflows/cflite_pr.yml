@@ -1,0 +1,53 @@
+# ClusterFuzzLite code-change fuzzing: on a pull request that touches the Go SDK, the Go fuzz targets
+# or their inputs, build the native Go fuzz targets (.clusterfuzzlite/) with libFuzzer + ASan and
+# fuzz the targets the change affects for a few minutes. A new crash fails the check. The longer
+# scheduled run is cflite_batch.yml; what runs where is in fuzz/README.md.
+name: ClusterFuzzLite PR fuzzing
+
+on:
+  pull_request: # never pull_request_target: fork code must not run with base-repo credentials
+    paths:
+      - 'packages/go/**'
+      - 'fuzz/go/**'
+      - 'fuzz/corpus/**'
+      - 'spec/vectors/**'
+      - '.clusterfuzzlite/**'
+      - '.github/workflows/cflite_pr.yml'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cflite-pr-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read # read-only: lets run_fuzzers download the corpus the batch job saved as an artifact
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address]
+    steps:
+      # build_fuzzers clones the PR head itself with the token below; this checkout keeps the
+      # workspace in the usual state and drops its credentials.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build fuzzers (${{ matrix.sanitizer }})
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: go
+          github-token: ${{ secrets.GITHUB_TOKEN }} # the default token, scoped by the permissions above
+          sanitizer: ${{ matrix.sanitizer }}
+      - name: Run fuzzers (${{ matrix.sanitizer }})
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          fuzz-seconds: 300 # total, shared by the affected targets
+          mode: code-change
+          sanitizer: ${{ matrix.sanitizer }}

@@ -1,6 +1,6 @@
 # Conformance
 
-`make conformance` runs `conformance/run.sh`, which has two parts. Both run inside `make ci`.
+`make conformance` runs `conformance/run.sh`, which has three parts. All run inside `make ci`.
 
 ## 1. Vectors (each SDK against `spec/vectors/`)
 
@@ -62,6 +62,50 @@ Driver protocol: `<driver> produce JOB.json` and `<driver> consume JOB.json`.
 
 Keys are generated fresh in a temp directory on every run and deleted at the end (`--keep` keeps
 the directory for debugging; it then contains private test keysets, so delete it).
+
+## 3. Differential fuzzing (`conformance/diff.mjs`)
+
+The same mutated bytes go to all three SDKs, which must agree exactly (SPEC acceptance 4).
+
+    node conformance/diff.mjs [--seed HEX] [--iterations N] [--producer ts|py|go] [--ops LIST] [--batch N] [--keep]
+    node conformance/diff.mjs --replay CRASH_DIR
+
+- **Setup.** One SDK, the producer (picked from the seed, so it rotates across runs; or
+  `--producer`), creates seal and sign keysets for PQL-DEFAULT, PQL-HIGH and PQL-CNSA and a token
+  keyset, seals and signs six fixtures (binary and `pql1.`/`pqlg.` text) and issues nine tokens at a
+  fixed `now`, some exactly on the `exp`/`iat` skew boundaries of `spec/tokens.md` §2.6. Round 0
+  sends every artifact unmodified and checks its designed outcome, so the run cannot pass by every
+  SDK rejecting everything.
+- **Rounds.** Each round mutates `--batch` (200) artifacts: bit flips, byte insert/delete,
+  truncation, splices with other artifacts, suite-id rewrites (0, 1, 2, 3, 0xFF…), magic/version/kid
+  edits; for text forms base64url re-encoding of a mutated body, prefix case, padding, standard
+  alphabet, whitespace and non-canonical trailing bits; for tokens header/claims/signature part
+  edits; for keyset files JSON edits (fields deleted, renamed, re-cased, retyped, duplicated,
+  escaped, other number spellings, `created` variants, key merges across suites, BOM and framing).
+  5% go through unmodified.
+- **Judging.** Each SDK runs `seal.open`, `sign.verify`, `tokens.check` (fixed `iss`, `aud`, `now`) or
+  `keyset.load` and answers accept, with the SHA-256 of the plaintext or of the canonical JSON of the
+  claims or of the loaded keyset (purpose; per key kid, suite, status, has-secret), or reject, with
+  the error mapped to `open-error`, `verify-error` or `keyset-error`. An input passes only if all
+  three accept with the same hash or all three reject; any other exception type (`other`), a driver
+  crash or a hang fails on its own.
+- **Failures** write `case.json` (input, each SDK's answer, mutations, seed), `input.bin` and copies
+  of the keyset files the input needs (test keys, 0600) to `$PQL_FUZZ_CRASH_DIR` (default
+  `$TMPDIR/pql-diff-crashers`), print the seed and exit 1. `--replay DIR` re-runs one saved input.
+- **Budget.** `PQL_DIFF_SECONDS` (default 10) time-boxes the fuzzing phase; `--iterations N` stops
+  after N inputs (alone, it replaces the time box). The seed fixes every mutation choice and the
+  fixture plaintexts; keys and ciphertexts are fresh per run, so the crash dir is the reproducer.
+  `--ops` limits the operations fuzzed (for triage). `run.sh` passes `PQL_DIFF_SEED` as `--seed`.
+  The work dir (private test keysets) is removed on exit and on SIGINT/SIGTERM/SIGHUP.
+
+Batch driver protocol: `<driver> batch CONFIG.json`, where CONFIG is `{keysets: {SUITE: {seal:
+private seal keyset file, sign: public sign keyset file}}, token: public token keyset file, iss, aud,
+now}`. Then one JSON request per stdin line, `{op: open|verify|check|load, suite, text, data
+(base64), msg (base64, verify)}`, and one result per stdout line, in order: `{r: "accept", h}` or
+`{r: "reject", e, cls, msg}` (`cls` is the SDK's error type, `msg` is set only for `other`). Text
+inputs are decoded as UTF-8 strings; keyset inputs are passed as bytes. `<driver> issue JOB.json`
+(`{keysets: {token_private, token_public}, now, tokens: [{claims, out}]}`) creates the token keyset
+and issues each token. The setup reuses `produce`.
 
 ## Strict mode
 

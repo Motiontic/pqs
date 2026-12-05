@@ -1,0 +1,49 @@
+# ClusterFuzzLite batch fuzzing: once a day (and on demand), build the native Go fuzz targets
+# (.clusterfuzzlite/) with libFuzzer + ASan and fuzz all of them for 30 minutes in total. The corpus
+# is kept between runs as a GitHub Actions artifact (ClusterFuzzLite's default storage when no
+# storage-repo is set), so no extra secret or repository is needed; cflite_pr.yml reads the same
+# artifact. Crashes are reported in the run log and as artifacts. See fuzz/README.md.
+name: ClusterFuzzLite batch fuzzing
+
+on:
+  schedule:
+    - cron: '23 4 * * *' # daily, 04:23 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cflite-batch
+  cancel-in-progress: false
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      actions: read # read-only: lets run_fuzzers download the corpus artifact of earlier runs
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address]
+    steps:
+      # build_fuzzers clones the repo itself with the token below; this checkout keeps the
+      # workspace in the usual state and drops its credentials.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build fuzzers (${{ matrix.sanitizer }})
+        uses: google/clusterfuzzlite/actions/build_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          language: go
+          github-token: ${{ secrets.GITHUB_TOKEN }} # the default token, scoped by the permissions above
+          sanitizer: ${{ matrix.sanitizer }}
+      - name: Run fuzzers (${{ matrix.sanitizer }})
+        uses: google/clusterfuzzlite/actions/run_fuzzers@884713a6c30a92e5e8544c39945cd7cb630abcd1 # v1
+        with:
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          fuzz-seconds: 1800 # total, shared by all targets
+          mode: batch
+          sanitizer: ${{ matrix.sanitizer }}

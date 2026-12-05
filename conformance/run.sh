@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # make conformance: each SDK's vector runner against spec/vectors, then the cross-language matrix
-# (conformance/matrix.mjs: seal/sign in each of ts/py/go, open/verify in each, 9 + 9 pairs).
+# (conformance/matrix.mjs: seal/sign in each of ts/py/go, open/verify in each, 9 + 9 pairs), then the
+# cross-SDK differential fuzzer (conformance/diff.mjs).
 #
 # Strict by default (L04): a missing runner or toolchain is a failure, because `make ci` installs
 # every toolchain first. PQL_CONFORMANCE_STRICT=0 downgrades "pending"/"skipped" to warnings for a
@@ -35,8 +36,18 @@ if have node && have python3 && have go; then
   # The matrix runner's own tests (option parsing, cleanup of private keysets on interrupt).
   echo "==> matrix tests: node --test conformance/*.test.mjs"
   if node --test conformance/*.test.mjs; then echo "PASS    matrix tests"; else echo "FAIL    matrix tests"; fail=$((fail+1)); fi
+  # Differential fuzzing (conformance/diff.mjs): the same mutated envelopes, signatures, tokens and
+  # keysets go to all three SDKs, which must agree exactly. Time box PQL_DIFF_SECONDS (default 10);
+  # PQL_DIFF_SEED pins the seed (default: random, printed). Disagreements go to PQL_FUZZ_CRASH_DIR.
+  echo "==> diff: node conformance/diff.mjs${PQL_DIFF_SEED:+ --seed $PQL_DIFF_SEED}"
+  if node conformance/diff.mjs ${PQL_DIFF_SEED:+--seed "$PQL_DIFF_SEED"}; then
+    echo "PASS    diff"
+  else
+    echo "FAIL    diff"; fail=$((fail+1))
+  fi
 else
   echo "SKIP    matrix: needs node, python3 and go"; pending=$((pending+1))
+  echo "SKIP    diff: needs node, python3 and go"; pending=$((pending+1))
 fi
 
 echo "conformance: $fail failed, $pending pending/skipped (strict=$STRICT)"
