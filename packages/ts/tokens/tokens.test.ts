@@ -109,3 +109,37 @@ test('reference mode fails closed: bad shapes, unknown ids, tampered store, othe
   assert.throws(() => tokens.setCookieHeader('bad name', r2), PQLError);
   assert.throws(() => tokens.setCookieHeader('s', { cookie: 'x', ttl: 5 }), PQLError);
 });
+
+test('token: MAX_TOKEN_BYTES accepted, one byte more rejected before decoding', () => {
+  const make = (k: number) => tokens.issue(ks, { ...base, pad: 'x'.repeat(k) }, { now: opts.now });
+  const fits = (k: number) => { try { return make(k).length <= tokens.MAX_TOKEN_BYTES; } catch { return false; } };
+  let lo = 0;
+  let hi = tokens.MAX_TOKEN_BYTES;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (fits(mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  // base64url lengths skip values 1 mod 4, so the longest token may be one short of the limit.
+  const at = make(lo);
+  assert.throws(() => make(lo + 1), PQLError); // issue never mints an oversized token
+  // An otherwise valid token one character over: re-encode the claims with more padding, keep the signature.
+  const [h, , sg] = at.split('.');
+  const claims = JSON.parse(Buffer.from(at.split('.')[1], 'base64url').toString());
+  claims.pad += 'xxxx';
+  const over = `${h}.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.${sg}`;
+  assert.ok(at.length <= tokens.MAX_TOKEN_BYTES && at.length >= tokens.MAX_TOKEN_BYTES - 1, String(at.length));
+  assert.equal(tokens.check(ks, at, opts).sub, 'u1');
+  assert.ok(over.length > tokens.MAX_TOKEN_BYTES);
+  assert.throws(() => tokens.check(ks, over, opts), PQLVerifyError);
+  assert.throws(() => tokens.check(ks, 'a'.repeat(tokens.MAX_TOKEN_BYTES + 1), opts), PQLVerifyError);
+  assert.throws(() => tokens.check(ks, 'é'.repeat(tokens.MAX_TOKEN_BYTES / 2 + 1), opts), PQLVerifyError);
+  assert.equal(tokens.referenceKey('pqlr.' + 'A'.repeat(tokens.MAX_TOKEN_BYTES)), null);
+});
+
+test('issue refuses a token that check would reject for size', () => {
+  const ks = keyset.create('token');
+  assert.throws(() => tokens.issue(ks, { iss: 'i', aud: 'a', sub: 's', pad: 'x'.repeat(70000) }), PQLError);
+  const tok = tokens.issue(ks, { iss: 'i', aud: 'a', sub: 's', pad: 'x'.repeat(1000) });
+  assert.equal(tokens.check(ks, tok, { iss: 'i', aud: 'a' }).sub, 's');
+});

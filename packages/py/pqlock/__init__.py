@@ -17,6 +17,7 @@ from . import (  # noqa: F401
     webhooks,
     seal_batch,
 )
+from ._limits import MAX_PLAINTEXT  # noqa: F401
 from .errors import KeysetError, NotImplementedYet, OpenError, PolicyError, PQLError, VerifyError  # noqa: F401
 
 __all__ = [
@@ -32,6 +33,7 @@ __all__ = [
     "rotate",
     "webhooks",
     "seal_batch",
+    "MAX_PLAINTEXT",
     "KeysetError",
     "NotImplementedYet",
     "OpenError",

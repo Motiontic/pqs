@@ -18,20 +18,19 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Union
 
 from .. import _suite as S
+from .._limits import MAX_POLICY_BYTES, read_file, too_long
 from ..errors import PolicyError
 
-__all__ = ["Policy", "load", "DEFAULT"]
+__all__ = ["Policy", "load", "DEFAULT", "MAX_POLICY_BYTES"]
 
 _UNITS = {"s": 1, "m": 60, "h": 3600, "d": 86400}
 _LEGACY = ("verify-only", "deny")
 _KEYS = ("suite", "fips", "legacy", "rotate_every", "cbom")
 _LINE = re.compile(r"([a-z_]+):(?:[ \t]+(.*))?")
 _DURATION = re.compile(r"([1-9][0-9]{0,5})([smhd])")
-_MAX_BYTES = 64 * 1024
 
 
 @dataclass(frozen=True)
@@ -50,9 +49,14 @@ Source = Union[str, bytes, os.PathLike]
 
 def load(source: Source) -> Policy:
     """Load a policy: ``str``/``bytes`` are the YAML text, an ``os.PathLike`` (``pathlib.Path``)
-    is a file to read."""
+    is a file to read. More than MAX_POLICY_BYTES (64 KiB, UTF-8) is a PolicyError.
+
+    A path must come from the application, never from a request. Only MAX_POLICY_BYTES + 1 bytes
+    are read; OSError (missing file, no permission) propagates unchanged."""
     if isinstance(source, os.PathLike):
-        source = Path(source).read_bytes()
+        source = read_file(source, MAX_POLICY_BYTES)
+    if isinstance(source, (str, bytes, bytearray)) and too_long(source, MAX_POLICY_BYTES):
+        raise PolicyError("pql: policy file too large")
     if isinstance(source, (bytes, bytearray)):
         try:
             source = bytes(source).decode("utf-8")
@@ -60,8 +64,6 @@ def load(source: Source) -> Policy:
             raise PolicyError("pql: policy is not UTF-8") from None
     if not isinstance(source, str):
         raise TypeError("policy source must be text, bytes or a path")
-    if len(source) > _MAX_BYTES:
-        raise PolicyError("pql: policy file too large")
     values = _parse(source)
     policy = Policy(**{k: _convert(k, v) for k, v in values.items()})
     if policy.fips and not _engine_fips():

@@ -136,3 +136,15 @@ test('fromSecrets derives public keys and kids; keyset objects cannot be forged'
   assert.equal(keyset.isKeyset({ purpose: 'seal', keys: [] }), false);
   assert.throws(() => keyset.add({ purpose: 'seal', keys: [] } as never), PQLError);
 });
+
+test('keyset JSON: MAX_KEYSET_BYTES accepted, one byte more rejected before parsing', () => {
+  const text = keyset.serialize(keyset.toPublic(keyset.create('seal')));
+  const at = text + ' '.repeat(keyset.MAX_KEYSET_BYTES - text.length);
+  assert.equal(keyset.load(at).purpose, 'seal');
+  assert.equal(keyset.load(Buffer.from(at)).purpose, 'seal');
+  const tooLarge = { name: 'PQLError', message: /larger than/ };
+  assert.throws(() => keyset.load(at + ' '), tooLarge);
+  assert.throws(() => keyset.load(Buffer.from(at + ' ')), tooLarge);
+  // UTF-8 bytes, not UTF-16 units
+  assert.throws(() => keyset.load(text + 'é'.repeat(keyset.MAX_KEYSET_BYTES - text.length)), tooLarge);
+});

@@ -11,8 +11,8 @@
 // blank lines, optional single/double quotes. Nesting, lists, anchors, tags, multi-documents,
 // duplicate keys and unknown keys are errors, so a typo never silently weakens the policy.
 import crypto from 'node:crypto';
-import fs from 'node:fs';
 import { PQLError } from '../errors.ts';
+import { MAX_POLICY_BYTES, overBytes, readFileBounded } from '../internal/limits.ts';
 
 export const DEFAULT_PATH = 'pql.policy.yaml';
 
@@ -29,24 +29,25 @@ export interface Policy {
 export const DEFAULTS: Policy = Object.freeze({ suite: 'PQL-DEFAULT', fips: false, legacy: 'deny', rotateEvery: null, cbom: null });
 
 const FIELDS = new Set(['suite', 'fips', 'legacy', 'rotate_every', 'cbom']);
-const MAX_BYTES = 64 * 1024;
+export { MAX_POLICY_BYTES };
 
-/** Read and parse a policy file (default `./pql.policy.yaml`). */
+/** Read and parse a policy file (default `./pql.policy.yaml`). Reads at most MAX_POLICY_BYTES + 1 bytes. */
 export function load(path: string = DEFAULT_PATH): Policy {
   if (typeof path !== 'string' || path.length === 0) throw new PQLError('pql: policy path must be a string');
-  let text: string;
+  let raw: Buffer | null;
   try {
-    text = fs.readFileSync(path, 'utf8');
+    raw = readFileBounded(path, MAX_POLICY_BYTES);
   } catch (e) {
     throw new PQLError(`pql: cannot read policy file ${JSON.stringify(path)}: ${(e as Error).message}`);
   }
-  return parse(text);
+  if (raw === null) throw new PQLError('pql: policy file too large');
+  return parse(raw.toString('utf8'));
 }
 
 /** Parse policy YAML text. Missing fields take DEFAULTS. */
 export function parse(text: string): Policy {
   if (typeof text !== 'string') throw new PQLError('pql: policy must be text');
-  if (Buffer.byteLength(text, 'utf8') > MAX_BYTES) throw new PQLError('pql: policy file too large');
+  if (overBytes(text, MAX_POLICY_BYTES)) throw new PQLError('pql: policy file too large');
   const raw = new Map<string, string>();
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/);
   lines.forEach((line, i) => {

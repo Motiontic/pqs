@@ -23,15 +23,16 @@ from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 from .. import _suite as S
+from .._limits import MAX_JWKS_BYTES, MAX_JWT_BYTES, MAX_RSA_BITS, MIN_RSA_BITS, too_long
 from ..errors import PQLError, VerifyError
 
-__all__ = ["load_jwks", "verify_jwt", "LegacyKeys", "ALGS", "MAX_SKEW", "MIN_RSA_BITS"]
+__all__ = ["load_jwks", "verify_jwt", "LegacyKeys", "ALGS", "MAX_SKEW", "MIN_RSA_BITS", "MAX_RSA_BITS", "MAX_JWKS_BYTES", "MAX_JWT_BYTES"]
 
 _log = logging.getLogger("pqlock")
 
 ALGS = ("RS256", "ES256")
 MAX_SKEW = 60
-MIN_RSA_BITS = 2048
+MAX_RSA_EXPONENT = 2**31 - 1
 _PRIVATE_MEMBERS = ("d", "p", "q", "dp", "dq", "qi", "oth", "k")
 
 
@@ -89,10 +90,13 @@ def _load_jwk(jwk: object) -> _Key:
         if n_b[0] == 0:
             raise PQLError("pql: RSA modulus has a leading zero byte")
         n = int.from_bytes(n_b, "big")
-        if n.bit_length() < MIN_RSA_BITS:
-            raise PQLError(f"pql: RSA keys must be at least {MIN_RSA_BITS} bits")
+        if not MIN_RSA_BITS <= n.bit_length() <= MAX_RSA_BITS:
+            raise PQLError(f"pql: RSA keys must be {MIN_RSA_BITS} to {MAX_RSA_BITS} bits")
+        e = int.from_bytes(e_b, "big")
+        if e < 3 or e > MAX_RSA_EXPONENT or e % 2 == 0:
+            raise PQLError("pql: bad RSA exponent")
         try:
-            key = rsa.RSAPublicNumbers(int.from_bytes(e_b, "big"), n).public_key()
+            key = rsa.RSAPublicNumbers(e, n).public_key()
         except ValueError:
             raise PQLError("pql: bad RSA key") from None
         return _Key(kid, "RS256", key, len(n_b))
@@ -113,13 +117,16 @@ def _load_jwk(jwk: object) -> _Key:
 
 
 def load_jwks(source: str | bytes | Mapping) -> LegacyKeys:
-    """Load the public keys of a legacy issuer from a JWKS ({"keys": [...]}). Only RSA (>= 2048
-    bits, RS256) and EC P-256 (ES256) public keys; private members are refused."""
+    """Load the public keys of a legacy issuer from a JWKS ({"keys": [...]}). Only RSA (2048 to 8192
+    bits, odd exponent 3..2^31-1, RS256) and EC P-256 (ES256) public keys; private members are
+    refused. JSON text over MAX_JWKS_BYTES (1 MiB) is refused before parsing."""
     obj = source
     if isinstance(source, (str, bytes)):
+        if too_long(source, MAX_JWKS_BYTES):
+            raise PQLError("pql: JWKS is larger than 1 MiB")
         try:
             obj = json.loads(source)
-        except ValueError:
+        except (ValueError, RecursionError):
             raise PQLError("pql: JWKS is not valid JSON") from None
     if not isinstance(obj, Mapping) or not isinstance(obj.get("keys"), list) or not obj["keys"]:
         raise PQLError('pql: JWKS must be {"keys": [...]} with at least one key')
@@ -186,6 +193,8 @@ def _verify(token: str, keys: LegacyKeys, iss: str, aud: str, now: int) -> dict:
         raise ValueError("bad arguments")
     if not isinstance(iss, str) or not isinstance(aud, str) or not _is_int(now):
         raise ValueError("bad options")
+    if too_long(token, MAX_JWT_BYTES):
+        raise ValueError("token too long")
     parts = token.split(".")
     if len(parts) != 3:
         raise ValueError("bad token shape")

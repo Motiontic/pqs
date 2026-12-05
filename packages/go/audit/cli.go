@@ -1,11 +1,14 @@
 package audit
 
 import (
+	"bufio"
+	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 )
 
@@ -78,9 +81,13 @@ func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	var log []byte
 	if len(pos) == 0 || pos[0] == "-" {
-		log, err = io.ReadAll(stdin)
+		log, err = readLog(stdin)
 	} else {
-		log, err = os.ReadFile(pos[0])
+		var f *os.File
+		if f, err = os.Open(pos[0]); err == nil {
+			log, err = readLog(f)
+			f.Close()
+		}
 	}
 	if err != nil {
 		fmt.Fprintf(stderr, "pql: %v\n", err)
@@ -93,4 +100,24 @@ func RunCLI(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	}
 	fmt.Fprintf(stdout, "ok %d %s\n", r.Entries, r.Head)
 	return 0
+}
+
+// readLog reads a JSON Lines log line by line and fails as soon as one line is longer than
+// pql.MaxAuditLineBytes, so a line over the limit is never read whole (spec/limits.md).
+func readLog(r io.Reader) ([]byte, error) {
+	br := bufio.NewReaderSize(r, pql.MaxAuditLineBytes+1) // a full line plus its "\n"
+	var log []byte
+	for {
+		line, err := br.ReadSlice('\n')
+		if errors.Is(err, bufio.ErrBufferFull) {
+			return nil, fmt.Errorf("audit: log line longer than %d bytes", pql.MaxAuditLineBytes)
+		}
+		log = append(log, line...)
+		if errors.Is(err, io.EOF) {
+			return log, nil
+		}
+		if err != nil {
+			return nil, err
+		}
+	}
 }

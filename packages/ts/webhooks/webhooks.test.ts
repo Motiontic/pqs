@@ -120,3 +120,17 @@ test('bad arguments', () => {
   assert.throws(() => W.sign(key, enc('x'), -1), PQLError);
   assert.throws(() => W.sign(key, 'text' as never), PQLError);
 });
+
+test('signature header over MAX_WEBHOOK_HEADER_BYTES is malformed, checked before the regex', () => {
+  const { key, v } = pair();
+  const body = enc('x');
+  const h = W.sign(key, body, T0);
+  assert.equal(W.MAX_WEBHOOK_HEADER_BYTES, 8192);
+  assert.ok(h.length < W.MAX_WEBHOOK_HEADER_BYTES);
+  // No well-formed header comes near the limit (the signature is fixed length), so only over-limit
+  // inputs are meaningful here: ASCII, and multi-byte text short in UTF-16 but long in UTF-8.
+  rejects(() => v.verify(h + ' '.repeat(W.MAX_WEBHOOK_HEADER_BYTES + 1 - h.length), body), 'malformed');
+  rejects(() => v.verify('t=' + '9'.repeat(W.MAX_WEBHOOK_HEADER_BYTES), body), 'malformed');
+  rejects(() => v.verify('é'.repeat(W.MAX_WEBHOOK_HEADER_BYTES / 2 + 1), body), 'malformed');
+  assert.equal(v.verify(h, body), key.kid);
+});

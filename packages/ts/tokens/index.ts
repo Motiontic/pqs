@@ -3,6 +3,7 @@
 import crypto from 'node:crypto';
 import { PQLError, PQLVerifyError } from '../errors.ts';
 import { b64u, fromB64uOrNull } from '../internal/bytes.ts';
+import { MAX_TOKEN_BYTES, overBytes } from '../internal/limits.ts';
 import { MLDSA65_SIG_LEN } from '../internal/suite.ts';
 import { findKey, privateEngineKey, requirePurpose, verifyEngineKey } from '../keyset/index.ts';
 import type { Keyset } from '../keyset/index.ts';
@@ -10,6 +11,7 @@ import type { Keyset } from '../keyset/index.ts';
 export const ALG = 'ML-DSA-65';
 export const MAX_SKEW = 60; // seconds
 export const DEFAULT_TTL = 900; // seconds
+export { MAX_TOKEN_BYTES };
 
 export interface Claims {
   iss: string;
@@ -44,6 +46,8 @@ export function issue(keyset: Keyset, claims: Partial<Claims> & Record<string, u
   if (problem) throw new PQLError(`pql: ${problem}`);
   const header = { alg: ALG, kid: b64u(Buffer.from(key.kid, 'hex')), typ: 'JWT' };
   const input = b64u(Buffer.from(JSON.stringify(header), 'utf8')) + '.' + b64u(Buffer.from(JSON.stringify(full), 'utf8'));
+  // A token Check would refuse is never minted (spec/limits.md); 4412 = base64url length of the 3309-byte signature.
+  if (input.length + 1 + 4412 > MAX_TOKEN_BYTES) throw new PQLError('pql: claims too large for a token');
   const sig = crypto.sign(null, Buffer.from(input, 'ascii'), sk);
   return input + '.' + b64u(sig);
 }
@@ -80,8 +84,8 @@ function checkInner(keyset: Keyset, token: string, opts: CheckOptions): Claims {
   if (typeof opts?.iss !== 'string' || typeof opts?.aud !== 'string') bad();
   const now = opts.now ?? nowSeconds();
   if (!Number.isFinite(now)) bad();
-  // 1. shape and encoding
-  if (typeof token !== 'string') bad();
+  // 1. size, shape and encoding
+  if (typeof token !== 'string' || overBytes(token, MAX_TOKEN_BYTES)) bad();
   const parts = token.split('.');
   if (parts.length !== 3) bad();
   const header = parseJsonObject(parts[0]);
@@ -176,7 +180,7 @@ export class MemoryStore implements ReferenceStore {
 
 /** Store key for a cookie value: lowercase hex SHA-256(id). Null when the cookie is malformed. */
 export function referenceKey(cookie: unknown): string | null {
-  if (typeof cookie !== 'string' || !REF_RE.test(cookie)) return null;
+  if (typeof cookie !== 'string' || cookie.length > MAX_TOKEN_BYTES || !REF_RE.test(cookie)) return null;
   const id = fromB64uOrNull(cookie.slice(REF_PREFIX.length));
   if (id === null || id.length !== REF_ID_LEN) return null;
   return crypto.createHash('sha256').update(id).digest('hex');

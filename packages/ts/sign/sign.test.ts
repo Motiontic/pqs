@@ -52,3 +52,17 @@ test('rotation: retired keys still verify; only the primary signs', () => {
 test('a public sign keyset cannot sign', () => {
   assert.throws(() => sign.sign(keyset.toPublic(ks), msg), PQLError);
 });
+
+test('pqlg. text: MAX_SIG_TEXT accepted, one character more rejected before decoding', () => {
+  // Length-only inputs: canonical base64url; at the limit it decodes to 4738 bytes (PQL-HIGH).
+  const at = 'pqlg.' + 'A'.repeat(sign.MAX_SIG_TEXT - 5);
+  assert.equal(sign.fromText(at).length, 4738);
+  const over = at + 'A';
+  assert.throws(() => sign.fromText(over), PQLVerifyError);
+  assert.throws(() => sign.verify(ks, msg, over), PQLVerifyError);
+  // A real PQL-HIGH signature is exactly MAX_SIG_TEXT characters and verifies.
+  const hi = keyset.create('sign', { suite: 'PQL-HIGH' });
+  const t = sign.toText(sign.sign(hi, msg));
+  assert.equal(t.length, sign.MAX_SIG_TEXT);
+  assert.equal(sign.verify(hi, msg, t), true);
+});

@@ -5,6 +5,23 @@ All notable changes to PQL are recorded here. The format follows
 [Semantic Versioning](https://semver.org/). Before 1.0, a minor version may change the API or the
 wire format.
 
+## [Unreleased]
+
+### Security
+- **Every untrusted input now has a maximum size** ([spec/limits.md](spec/limits.md)), enforced
+  identically by the Node, Python and Go SDKs and the `pql` CLI before any decode, parse, sized
+  allocation or crypto. Files and stdin are read bounded. Size arithmetic cannot overflow.
+- Legacy JWKS: RSA keys must be 2048 to 8192 bits with an odd public exponent
+  3 ≤ e ≤ 2^31 − 1, in every SDK.
+- Python: deeply nested JSON fails with the module's error instead of `RecursionError`. The
+  policy limit counts UTF-8 bytes. Go: `policy` gains the 64 KiB limit the other SDKs had.
+- OpenSSF Scorecard runs on every push to `main` and weekly.
+
+### Changed (behavior)
+- `seal` and `seal_batch` refuse plaintext over 64 MiB (`MAX_PLAINTEXT`); use `stream` for
+  larger data. Inputs over the new limits that 0.1.0 accepted are now rejected, so this ships
+  as 0.2.0.
+
 ## [0.1.0] - 2026-12-05
 
 First public preview. **Unaudited: not for production data until an independent audit is

@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/sign"
 )
@@ -148,6 +149,9 @@ type VerifyOptions struct {
 
 // ParseCall strictly decodes a call's JSON: exactly the FORMAT.md members, right types.
 func ParseCall(data []byte) (*Call, error) {
+	if len(data) > pql.MaxAuditCallBytes {
+		return nil, errMalformed
+	}
 	m, err := strictObject(data, []string{"v", "agent", "tool", "args", "args_sha256", "nonce", "ts", "sig"})
 	if err != nil {
 		return nil, err
@@ -305,6 +309,9 @@ func Verify(ks *keyset.Keyset, log []byte, anchor Anchor) Result {
 		return Result{OK: false, Entries: len(lines), Head: prev, FirstBad: i, Reason: r}
 	}
 	for i, line := range lines {
+		if len(line) > pql.MaxAuditLineBytes {
+			return bad(i, "malformed")
+		}
 		e, err := parseEntry(line)
 		switch {
 		case err != nil || e.V != LogVersion || !hex64RE.MatchString(e.Prev) || !hex64RE.MatchString(e.Hash) ||

@@ -15,6 +15,7 @@ import (
 
 	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/audit"
+	"github.com/Motiontic/pqs/packages/go/internal/core"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/seal"
 	"github.com/Motiontic/pqs/packages/go/sign"
@@ -307,19 +308,43 @@ func writeKeyset(path string, ks *keyset.Keyset, create bool) error {
 
 // ---------- seal / open / sign / verify ----------
 
-func (e *env) read(path string) ([]byte, error) {
-	if path == "" || path == "-" {
-		b, err := io.ReadAll(e.stdin)
+// Read limits of the CLI inputs (spec/limits.md). A text form may end in "\r\n" (textForm).
+const (
+	noLimit      = -1 // sign and verify messages have no PQL limit
+	maxOpenInput = pql.MaxSealText + 2
+	maxVerifySig = pql.MaxSigText + 2
+)
+
+// read reads FILE, or stdin for "" and "-". With limit >= 0 it reads at most limit + 1 bytes and
+// fails with an error wrapping core.ErrTooLarge if there were more.
+func (e *env) read(path string, limit int64) ([]byte, error) {
+	var r io.Reader = e.stdin
+	if path != "" && path != "-" {
+		f, err := os.Open(path)
 		if err != nil {
-			return nil, fmt.Errorf("pql: reading stdin: %w", err)
+			return nil, fmt.Errorf("pql: %w", err)
 		}
-		return b, nil
+		defer f.Close()
+		r = f
 	}
-	b, err := os.ReadFile(path)
+	var b []byte
+	var err error
+	if limit < 0 {
+		b, err = io.ReadAll(r)
+	} else {
+		b, err = core.ReadLimit(r, limit)
+	}
 	if err != nil {
-		return nil, fmt.Errorf("pql: %w", err)
+		return nil, fmt.Errorf("pql: reading %s: %w", inName(path), err)
 	}
 	return b, nil
+}
+
+func inName(path string) string {
+	if path == "" || path == "-" {
+		return "stdin"
+	}
+	return path
 }
 
 func (e *env) write(path string, b []byte, perm os.FileMode) error {
@@ -389,7 +414,7 @@ func (e *env) seal(args []string) error {
 	if err != nil {
 		return err
 	}
-	pt, err := e.read(inArg(pos))
+	pt, err := e.read(inArg(pos), pql.MaxPlaintext)
 	if err != nil {
 		return err
 	}
@@ -413,7 +438,10 @@ func (e *env) open(args []string) error {
 	if err != nil {
 		return err
 	}
-	in, err := e.read(inArg(pos))
+	in, err := e.read(inArg(pos), maxOpenInput)
+	if errors.Is(err, core.ErrTooLarge) {
+		return pql.ErrOpen
+	}
 	if err != nil {
 		return err
 	}
@@ -439,7 +467,7 @@ func (e *env) sign(args []string) error {
 	if err != nil {
 		return err
 	}
-	msg, err := e.read(inArg(pos))
+	msg, err := e.read(inArg(pos), noLimit)
 	if err != nil {
 		return err
 	}
@@ -469,11 +497,14 @@ func (e *env) verify(args []string) error {
 	if err != nil {
 		return err
 	}
-	sigBytes, err := os.ReadFile(*sigPath)
-	if err != nil {
-		return fmt.Errorf("pql: %w", err)
+	sigBytes, err := e.read(*sigPath, maxVerifySig)
+	if errors.Is(err, core.ErrTooLarge) {
+		return pql.ErrVerify
 	}
-	msg, err := e.read(inArg(pos))
+	if err != nil {
+		return err
+	}
+	msg, err := e.read(inArg(pos), noLimit)
 	if err != nil {
 		return err
 	}

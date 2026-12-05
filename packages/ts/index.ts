@@ -1,6 +1,7 @@
 // Public entry point. Every module is re-exported here once, by L00, so later loops only edit
 // their own module folder and never this file.
 export * from './errors.ts';
+export { MAX_PLAINTEXT } from './internal/limits.ts';
 export * as seal from './seal/index.ts';
 export * as sign from './sign/index.ts';
 export * as keyset from './keyset/index.ts';

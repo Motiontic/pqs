@@ -12,7 +12,7 @@ the next release is 0.2.0.
 
 ## Owns
 `spec/limits.md` (new), `spec/envelope.md` (§3 step 3 and §5 add the max-length checks),
-`spec/README.md`, `packages/ts`, `packages/py`, `packages/go`, `cli/`, `fuzz/` (new seeds only),
+`spec/README.md`, `packages/ts`, `packages/py`, `packages/go`, `cli/`,
 `usecases/uc1-login/login.js`, `.github/workflows/scorecard.yml` (new), `README.md` (badge),
 `CHANGELOG.md` (Unreleased), `SECURITY.md` (scope line).
 
@@ -44,8 +44,8 @@ the next release is 0.2.0.
    dismissed with that reason after merge. Read is bounded (item 2).
 9. **Tests.** For every limit, each SDK has a test at limit (accepted, where producing such input is
    cheap) and at limit + 1 (rejected with the module error), using length-only inputs (no 64 MiB
-   allocations in unit tests except one seal-side `MAX_PLAINTEXT + 1` check per SDK). Fuzz seeds gain
-   one oversized input per existing target.
+   allocations in unit tests except one seal-side `MAX_PLAINTEXT + 1` check per SDK). (Fuzz mutators that grow
+   inputs past the limits belong to loop harden-testing; no oversized seed files are committed.)
 10. **Scorecard.** `.github/workflows/scorecard.yml` runs OSSF Scorecard on push to main and weekly,
     actions pinned by SHA, `permissions: read-all` at top, `id-token: write` and
     `security-events: write` only on the job, results uploaded as SARIF and published. README gets

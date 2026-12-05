@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import sign as _sign
+from .._limits import MAX_AUDIT_CALL_BYTES, MAX_AUDIT_LINE_BYTES, too_long
 from ..errors import KeysetError, PQLError, VerifyError
 from ..keyset import Keyset
 
@@ -42,6 +43,8 @@ __all__ = [
     "VerifyResult",
     "append",
     "verify",
+    "MAX_AUDIT_CALL_BYTES",
+    "MAX_AUDIT_LINE_BYTES",
 ]
 
 CALL_VERSION = "pql-call/v0"
@@ -171,7 +174,10 @@ class ReplayCache:
 
 
 def parse_call(text: str | bytes) -> dict[str, Any]:
-    """Strictly parse a call from JSON text; raises CallError('malformed')."""
+    """Strictly parse a call from JSON text (at most MAX_AUDIT_CALL_BYTES); raises
+    CallError('malformed')."""
+    if not isinstance(text, (str, bytes, bytearray)) or too_long(text, MAX_AUDIT_CALL_BYTES):
+        raise CallError("malformed")
     o = _strict_object(text, _CALL_KEYS)
     if o is None:
         raise CallError("malformed")
@@ -330,7 +336,7 @@ def verify(log_text: str | bytes, keyset: Keyset, *, length: int | None = None, 
         return VerifyResult(False, len(lines), prev, i, reason)
 
     for i, line in enumerate(lines):
-        e = _strict_object(line, _ENTRY_KEYS)
+        e = None if too_long(line, MAX_AUDIT_LINE_BYTES) else _strict_object(line, _ENTRY_KEYS)
         if (
             e is None
             or e["v"] != LOG_VERSION

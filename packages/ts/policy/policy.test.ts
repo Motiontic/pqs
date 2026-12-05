@@ -60,3 +60,22 @@ test('load reads pql.policy.yaml from a path and reports unreadable files', () =
     fs.rmSync(dir, { recursive: true, force: true });
   }
 });
+
+test('policy: MAX_POLICY_BYTES accepted, one byte more rejected; files are read bounded', () => {
+  const head = 'suite: PQL-HIGH\n';
+  const at = head + '#'.repeat(policy.MAX_POLICY_BYTES - head.length);
+  assert.equal(Buffer.byteLength(at), policy.MAX_POLICY_BYTES);
+  assert.equal(policy.parse(at).suite, 'PQL-HIGH');
+  assert.throws(() => policy.parse(at + '#'), /too large/);
+  assert.throws(() => policy.parse(head + '#' + 'é'.repeat(policy.MAX_POLICY_BYTES / 2)), /too large/);
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'pql-policy-'));
+  try {
+    const f = path.join(dir, 'pql.policy.yaml');
+    fs.writeFileSync(f, at);
+    assert.equal(policy.load(f).suite, 'PQL-HIGH');
+    fs.writeFileSync(f, at + '#');
+    assert.throws(() => policy.load(f), { name: 'PQLError', message: /too large/ });
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
