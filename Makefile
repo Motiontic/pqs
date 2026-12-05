@@ -29,7 +29,8 @@ fuzz:
 build:
 	@bash scripts/ci/build.sh
 
-# Not part of ci: npm pack --dry-run, PyPI sdist + wheel, local Go tag (deleted again). Never publishes.
+# Not part of make ci (GitHub CI runs it): npm pack + install smoke test, PyPI sdist/wheel + install
+# smoke test, local Go tag (deleted again). Never publishes.
 release-dry-run:
 	@bash scripts/ci/release.sh
 

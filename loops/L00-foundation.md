@@ -38,4 +38,3 @@ Create the monorepo skeleton and the written spec every SDK must follow, plus th
 - [ ] `witness test finish` verdict = pass, with evidence
 - [ ] Fresh-context review and security review clean; PR ready for review
 
-Full context: PRD and plan on Intraface, https://app.intraface.cc/b/quantum-safe-sdk-prd-rv0jx (index.html, plan.html).

@@ -72,14 +72,14 @@ function loadJwk(jwk: unknown): LegacyKey {
     if (n[0] === 0) throw new PQLError('pql: RSA modulus has a leading zero byte');
     const bits = n.length * 8 - Math.clz32(n[0]) + 24;
     if (bits < MIN_RSA_BITS) throw new PQLError(`pql: RSA keys must be at least ${MIN_RSA_BITS} bits`);
-    const key = crypto.createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e } as crypto.JsonWebKey, format: 'jwk' });
+    const key = crypto.createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e } as crypto.webcrypto.JsonWebKey, format: 'jwk' });
     return { kid, alg: 'RS256', key, sigLen: n.length };
   }
   if (jwk.kty === 'EC') {
     if (jwk.alg !== undefined && jwk.alg !== 'ES256') throw new PQLError('pql: EC JWK alg must be ES256');
     if (jwk.crv !== 'P-256') throw new PQLError('pql: EC JWK curve must be P-256');
     if (b64uField(jwk, 'x').length !== 32 || b64uField(jwk, 'y').length !== 32) throw new PQLError('pql: bad P-256 coordinates');
-    const key = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y } as crypto.JsonWebKey, format: 'jwk' });
+    const key = crypto.createPublicKey({ key: { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y } as crypto.webcrypto.JsonWebKey, format: 'jwk' });
     return { kid, alg: 'ES256', key, sigLen: 64 };
   }
   throw new PQLError('pql: JWK kty must be RSA or EC');

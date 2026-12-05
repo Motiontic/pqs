@@ -1,0 +1,10 @@
+name: Feature request
+description: Suggest an improvement or a new capability
+labels: [enhancement]
+body:
+  - type: textarea
+    id: need
+    attributes:
+      label: What are you trying to do?
+      description: The problem first, then the API you have in mind, if any.
+    validations: { required: true }
