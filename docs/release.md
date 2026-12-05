@@ -13,7 +13,7 @@ A release ships from one commit on `main`:
 
     make release-dry-run          # scripts/ci/release.sh; CI runs it on every PR
 
-1. **Versions:** the TS and Python versions must equal `VERSION` (default 0.1.0).
+1. **Versions:** the TS and Python versions must equal `VERSION` (default 0.2.0).
 2. **npm:**
    - `npm pack` builds `dist/` and checks that the tarball has `dist/index.js` and
      `dist/index.d.ts`, with no `.ts` sources, tests, keys or `.env` files.

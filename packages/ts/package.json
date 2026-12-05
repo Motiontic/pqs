@@ -1,6 +1,6 @@
 {
   "name": "pqlock",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "description": "UNAUDITED PREVIEW, not for production data until audited. PQL (Post Quantum Lock): hybrid post-quantum seal/open, sign/verify, tokens and keysets for Node.js, on node:crypto.",
   "keywords": [

@@ -38,7 +38,7 @@ import (
 const SpecVersion = "1.7"
 
 // Version of the pql tool recorded in metadata.tools.
-const ToolVersion = "0.1.0"
+const ToolVersion = "0.2.0"
 
 // BOM is the subset of the CycloneDX 1.7 document pql writes.
 type BOM struct {

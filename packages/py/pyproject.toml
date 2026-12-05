@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "pqlock"
-version = "0.1.0"
+version = "0.2.0"
 description = "UNAUDITED PREVIEW, not for production data until audited. PQL (Post Quantum Lock) post-quantum SDK for Python"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]

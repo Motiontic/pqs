@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# make release-dry-run: everything a v0.1.0 release would do, without publishing and without
+# make release-dry-run: everything a release would do, without publishing and without
 # credentials (L11). Not part of `make ci`. Writes nothing to a registry; the Go tag is created
 # locally to prove it resolves, listed with `git tag -n`, then deleted (unless PQL_KEEP_TAG=1),
 # because a tag belongs on the merge commit on main, never on a feature branch, and is never pushed.
@@ -10,7 +10,7 @@
 #      install the wheel into a fresh venv and run scripts/ci/smoke/smoke.py
 #   4. Go: go mod verify + go list for packages/go, local annotated tag packages/go/v$VERSION
 source "$(dirname "$0")/common.sh"
-VERSION=${VERSION:-0.1.0}
+VERSION=${VERSION:-0.2.0}
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 

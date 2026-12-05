@@ -14,7 +14,7 @@ import (
 	"github.com/Motiontic/pqs/cli/scan"
 )
 
-// version is stamped by scripts/release-cli.sh (-ldflags "-X main.version=0.1.0").
+// version is stamped by scripts/release-cli.sh (-ldflags "-X main.version=0.2.0").
 var version = "dev"
 
 // moreUsage lists the commands dispatched here, before release.Main prints the base usage.

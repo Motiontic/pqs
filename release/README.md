@@ -6,7 +6,7 @@ Ed25519 composite signature. Primary kid: `f2a3010c66e7c830`.
 
 Verify a download:
 
-    pql verify --release -k release/pql-release.public.json pql_0.1.0_linux_amd64.tar.gz
+    pql verify --release -k release/pql-release.public.json pql_0.2.0_linux_amd64.tar.gz
     # prints "ok", or fails with exit 1
 
     shasum -a 256 -c SHA256SUMS --ignore-missing
