@@ -23,7 +23,7 @@ mode=${1:-fetch}
 
 if [ "$mode" = "--check" ]; then
   COMMIT=$COMMIT FILES="${FILES[*]}" python3 - <<'PY'
-import glob, gzip, hashlib, json, os, sys
+import glob, gzip, hashlib, json, os, sys, zlib
 m = json.load(open("MANIFEST.json"))
 want = sorted(os.environ["FILES"].split())
 problems = []
@@ -37,7 +37,7 @@ if extra:
 for f in want:
     try:
         h = hashlib.sha256(gzip.open(f + ".json.gz").read()).hexdigest()
-    except OSError as e:
+    except (OSError, EOFError, zlib.error) as e:  # missing, truncated or corrupt
         problems.append("%s: %s" % (f, e))
         continue
     if h != m["files"].get(f):
@@ -62,7 +62,10 @@ for f in "${FILES[@]}"; do
   entries+=("\"$f\": \"$h\"")
 done
 # Every download is verified (or, with --update, accepted) before any vendored file changes.
-for f in "${FILES[@]}"; do gzip -9 -n -c "$tmp/$f.json" > "$f.json.gz"; done
+# Each file is compressed in the temp dir and moved into place whole, so a failure never leaves a
+# truncated vendored file.
+for f in "${FILES[@]}"; do gzip -9 -n -c "$tmp/$f.json" > "$tmp/$f.json.gz"; done
+for f in "${FILES[@]}"; do mv "$tmp/$f.json.gz" "$f.json.gz"; done
 if [ "$mode" = --update ]; then
   { printf '{\n  "source": "https://github.com/C2SP/wycheproof/tree/%s/testvectors_v1",\n  "commit": "%s",\n  "files": {\n' "$COMMIT" "$COMMIT"
     for i in "${!entries[@]}"; do printf '    %s%s\n' "${entries[$i]}" "$([ "$i" -lt $((${#entries[@]}-1)) ] && echo ,)"; done

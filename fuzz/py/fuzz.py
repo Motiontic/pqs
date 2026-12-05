@@ -43,7 +43,11 @@ ap.add_argument("--only", default=os.environ.get("PQL_FUZZ_ONLY", ""))
 args = ap.parse_args()
 ONLY = [x for x in args.only.split(",") if x]
 # Each target gets its own stream, seed XOR SHA-256(name), so `--seed S --only X` replays target X
-# exactly however long the earlier targets ran.
+#exactly however long the earlier targets ran. That replays a crash exactly for targets whose seeds
+# come only from committed vectors and the corpus (envelope, envelope-text, signature, token,
+# keyset, policy, base64url). The others start from keys generated fresh each run (webhook, legacy,
+# audit, batch, rotate, stream: the engines take no seed for RSA/EC key generation), so for them the
+# printed input and message are the record of the failure.
 R = random.Random(int(args.seed, 16))
 
 
@@ -547,7 +551,7 @@ def write_crash(name, inp, e):
         f.write(raw)
     # The log must be enough to reproduce: the seed, the target and the input itself (base64).
     more = "…" if len(raw) > 4096 else ""
-    print(f"CRASH {name}: {e}\n  replay: python3 fuzz/py/fuzz.py --seed {args.seed} --only {name.removesuffix('-grow')}\n"
+    print(f"CRASH {name}: {e}\n  replay: python3 fuzz/py/fuzz.py --seed {args.seed} --seconds {args.seconds} --only {name.removesuffix('-grow')}\n"
           f"  input ({len(raw)} bytes, saved to {path}): {base64.b64encode(raw[:4096]).decode()}{more}")
 
 

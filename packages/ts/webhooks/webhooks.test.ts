@@ -135,6 +135,29 @@ test('signature header over MAX_WEBHOOK_HEADER_BYTES is malformed, checked befor
   assert.equal(v.verify(h, body), key.kid);
 });
 
+// The size check runs before the header regex: a header at the limit reaches the regex, one byte over
+// does not. No well-formed header comes near 8 KiB, so the regex call is the observable step (RegExp
+// exec is counted for this one synchronous call). Removing the size check fails this.
+test('verify checks the header size before the regex', () => {
+  const { key, v } = pair();
+  const body = enc('x');
+  const prefix = W.sign(key, body, T0).split(',sig=')[0] + ',sig=';
+  const execs = (h: string): number => {
+    const exec = RegExp.prototype.exec;
+    let n = 0;
+    RegExp.prototype.exec = function (this: RegExp, s: string) { if (s === h) n++; return exec.call(this, s); };
+    try {
+      rejects(() => v.verify(h, body), 'malformed');
+    } finally {
+      RegExp.prototype.exec = exec;
+    }
+    return n;
+  };
+  const at = prefix + 'A'.repeat(W.MAX_WEBHOOK_HEADER_BYTES - prefix.length);
+  assert.equal(execs(at), 1, 'control: a header at the limit reaches the regex');
+  assert.equal(execs(at + 'A'), 0, 'a header over the limit reached the regex');
+});
+
 test('Verifier needs a replay cache: no private default that would lose replays across instances', () => {
   const key = W.generateKey();
   assert.throws(() => new (W.Verifier as unknown as new (k: Uint8Array[]) => W.Verifier)([key.public]), /ReplayCache/);

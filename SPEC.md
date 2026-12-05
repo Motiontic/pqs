@@ -14,7 +14,8 @@ merges.
 (new), `.github/workflows/cflite_pr.yml` and `cflite_batch.yml` (new), `.github/workflows/ci.yml`
 (job layout only), `Makefile`, `scripts/ci/`, test files under `packages/*` (no production code
 except a test-only export if a runner cannot reach a wrapper otherwise), `timing/README.md`,
-`fuzz/README.md`, `CHANGELOG.md`.
+`fuzz/README.md`, `CHANGELOG.md`, the "How it is tested" rows of `docs/threat-model.md`, and one
+sentence in `spec/keyset.md` §4.1 saying the differential fuzzer checks it.
 
 ## Acceptance
 1. **Wycheproof.** `vectors/wycheproof/` vendors, gzipped, the C2SP/wycheproof `testvectors_v1`
@@ -54,8 +55,9 @@ except a test-only export if a runner cannot reach a wrapper otherwise), `timing
    crash); `cflite_batch.yml` runs longer batch fuzzing on a schedule and keeps a corpus. Actions
    pinned by SHA, minimal permissions.
 6. **CI layout.** In `ci.yml`, fuzzing becomes blocking (it is deterministic in its seeds and
-   bounded; each TS/Python target has its own seed stream, and failing inputs are printed and uploaded
-   as a CI artifact), timing stays non-blocking (it is noisy on shared runners). Wycheproof and differential
+   bounded; each TS/Python target has its own seed stream, so targets built from committed vectors replay
+   exactly; targets that start from keys generated per run replay their mutations but not their
+   keys; failing inputs are printed and uploaded as a CI artifact), timing stays non-blocking (it is noisy on shared runners). Wycheproof and differential
    tests run in the blocking job.
 7. `make ci` green; Witness 8/8; docs (`fuzz/README.md`, `timing/README.md` or a new
    `vectors/wycheproof/README.md`) say what runs where; CHANGELOG `Unreleased` lists it.

@@ -77,3 +77,60 @@ func TestLimitsOverMaxPlaintext(t *testing.T) {
 		t.Fatalf("OpenText over MaxSealText: %v", err)
 	}
 }
+
+// The size checks run before any work: one byte over the limit, Open and the seal_batch Opener
+// return without allocating. The control, a same-shaped input exactly at the limit with a real
+// header (right magic, suite and kid), goes on to decapsulation or the AEAD and does allocate.
+// Removing a size check makes the over-limit case allocate too, so this fails.
+func TestLimitsRejectBeforeWork(t *testing.T) {
+	fipstest.SkipDefaultSeal(t)
+	ks, err := keyset.Create(keyset.Seal)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env, err := seal.Seal(ks, []byte("x"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	limit := len(env) - 1 + pql.MaxPlaintext // the suite minimum is len(env) minus the 1-byte plaintext
+	buf := make([]byte, limit+1)
+	copy(buf, env)
+	allocs := func(b []byte) float64 {
+		return testing.AllocsPerRun(2, func() {
+			if _, err := seal.Open(ks, b); !errors.Is(err, pql.ErrOpen) {
+				t.Fatalf("Open of a %d-byte envelope: %v", len(b), err)
+			}
+		})
+	}
+	if a := allocs(buf[:limit]); a == 0 {
+		t.Fatal("control: an envelope at the limit should reach decapsulation")
+	}
+	if a := allocs(buf); a != 0 {
+		t.Fatalf("Open of an envelope over the limit allocated %v times: the size check is not first", a)
+	}
+
+	s, err := sealbatch.New(ks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, err := sealbatch.Open(ks, s.Record())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := sealbatch.Context{Table: "t", Column: "c", Row: "1"}
+	field := make([]byte, sealbatch.FieldOverhead+pql.MaxPlaintext+1)
+	field[0] = sealbatch.FieldVersion
+	fieldAllocs := func(b []byte) float64 {
+		return testing.AllocsPerRun(2, func() {
+			if _, err := o.Open(ctx, b); !errors.Is(err, pql.ErrOpen) {
+				t.Fatalf("Opener.Open of a %d-byte field: %v", len(b), err)
+			}
+		})
+	}
+	if a := fieldAllocs(field[:len(field)-1]); a == 0 {
+		t.Fatal("control: a field at the limit should reach the AEAD")
+	}
+	if a := fieldAllocs(field); a != 0 {
+		t.Fatalf("Opener.Open of a field over the limit allocated %v times: the size check is not first", a)
+	}
+}

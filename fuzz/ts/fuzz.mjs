@@ -55,7 +55,11 @@ const CRASH_DIR = process.env.PQL_FUZZ_CRASH_DIR ?? path.join(os.tmpdir(), 'pql-
 
 // ---- deterministic PRNG (xorshift64*), so a crash reproduces with --seed ----
 // Each target gets its own stream, seed XOR SHA-256(name), so `--seed S --only X` replays target X
-// exactly however long the earlier targets ran.
+// exactly however long the earlier targets ran. That replays a crash exactly for targets whose seeds
+// come only from committed vectors and the corpus (envelope, envelope-text, signature, token,
+// keyset, policy, base64url). The others start from keys generated fresh each run (webhook, legacy,
+// audit, batch, rotate, stream: the engines take no seed for RSA/EC key generation), so for them the
+// printed input and message are the record of the failure.
 const M64 = (1n << 64n) - 1n;
 let st = 1n;
 const reseed = (name) => {
@@ -466,7 +470,7 @@ const crash = (name, input, e) => {
   const f = path.join(CRASH_DIR, `ts-${name}-${crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16)}`);
   fs.writeFileSync(f, raw);
   // The log must be enough to reproduce: the seed, the target and the input itself (base64).
-  console.log(`CRASH ${name}: ${e.message}\n  replay: node fuzz/ts/fuzz.mjs --seed ${SEED} --only ${name.replace(/-grow$/, '')}\n  input (${raw.length} bytes, saved to ${f}): ${raw.subarray(0, 4096).toString('base64')}${raw.length > 4096 ? '…' : ''}`);
+  console.log(`CRASH ${name}: ${e.message}\n  replay: node fuzz/ts/fuzz.mjs --seed ${SEED} --seconds ${SECONDS} --only ${name.replace(/-grow$/, '')}\n  input (${raw.length} bytes, saved to ${f}): ${raw.subarray(0, 4096).toString('base64')}${raw.length > 4096 ? '…' : ''}`);
   failed++;
 };
 console.log(`fuzz ts: seed=${SEED} seconds/target=${SECONDS}`);

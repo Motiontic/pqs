@@ -2,8 +2,8 @@
 
 Test vectors from [C2SP/wycheproof](https://github.com/C2SP/wycheproof) (`testvectors_v1`), vendored
 gzipped so CI never needs the network. Each test group goes through PQL's own wrapper where one
-exists (ML-KEM and X-Wing encaps/decaps, key imports, the Ed25519 small-order check, legacy JWT
-verify), so a wrong flag, encoding or check there fails the test. Where PQL inlines the engine call
+exists (ML-KEM and X-Wing encaps/decaps, key imports, the Ed25519 small-order check, and in Python
+the legacy JWT verify), so a wrong flag, encoding or check there fails the test. Where PQL inlines the engine call
 inside a larger function (the composite signature halves, AES-GCM in seal, the HKDF key schedule,
 ML-DSA-44 with the webhook context), the runner repeats the call with PQL's algorithm and parameters
 and the vector's own context. That tests the engine, not PQL's copy of the call; PQL's composed

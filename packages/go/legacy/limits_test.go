@@ -83,4 +83,13 @@ func TestJWKSAndJWTLimits(t *testing.T) {
 	if _, err := VerifyJwt(tok, keys, Options{Iss: iss, Aud: aud, Now: now}); !errors.Is(err, pql.ErrVerify) {
 		t.Fatalf("JWT over the limit: %v", err)
 	}
+	// The size check runs first: one byte over, verify returns without allocating; the same token
+	// at the limit is split and decoded (and allocates). Removing the check fails this.
+	opts := Options{Iss: iss, Aud: aud, Now: now}
+	if a := testing.AllocsPerRun(5, func() { verify(tok[:pql.MaxJWTBytes], keys, opts) }); a == 0 {
+		t.Fatal("control: a JWT at the limit should reach the split and decode")
+	}
+	if a := testing.AllocsPerRun(5, func() { verify(tok, keys, opts) }); a != 0 {
+		t.Fatalf("a JWT over the limit allocated %v times: the size check is not first", a)
+	}
 }

@@ -97,7 +97,7 @@ It never implements primitive math, and it adds no runtime dependencies beyond t
 | **Differential fuzzing**: mutated envelopes, signatures, tokens and keyset files go to all three SDKs, which must give the same answer (accept with the same output, or reject) | `conformance/diff.mjs` | every PR |
 | **Wycheproof** (C2SP) vectors for every primitive PQL calls, through PQL's own wrappers where it has one, else the engine call with PQL's parameters | `vectors/wycheproof/` | every PR |
 | **Fuzzing** of every parser that takes untrusted input, in every SDK, including huge inputs past each limit (refused with the module error, never a crash) | `fuzz/` | every PR (blocking), and daily with ClusterFuzzLite |
-| Each input limit's exact boundary (the limit accepted, one byte more rejected before decoding) | unit tests in each SDK | every PR |
+| Each input limit at its boundary: an input at the limit is processed, one byte more is rejected before any decode, parse or crypto (Python spies, Go allocation counts, TS the first step after the check) | unit tests in each SDK | every PR |
 | FIPS-mode restrictions (Go under `GODEBUG=fips140=on`; TS and Python through a test-only engine-state hook) | `packages/*/fips` | every PR |
 | Statistical timing tests | `timing/` | every PR (non-blocking: shared runners are noisy) |
 | 8 end-to-end use cases against real PostgreSQL and MinIO | `usecases/`, Witness | every PR |
