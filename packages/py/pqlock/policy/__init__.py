@@ -4,13 +4,15 @@ The file format is not in ``spec/`` yet; this follows the example in the PRD (se
 
     suite: PQL-DEFAULT       # PQL-DEFAULT | PQL-HIGH | PQL-CNSA (spec/suites.md)
     fips: false              # true = turn on FIPS mode (pqlock.fips.enable()); fails unless the engine is in FIPS mode
-    legacy: verify-only      # verify-only | deny
+    legacy: deny             # deny (default) | verify-only: may legacy.verify_jwt read old tokens?
     rotate_every: 90d        # <n>s | <n>m | <n>h | <n>d
     cbom: ./cbom.json        # where a CBOM is written
 
 Only a flat ``key: value`` subset of YAML is accepted (comments, blank lines, optional quotes).
 Unknown keys, duplicates, nesting and anything ambiguous are errors (PolicyError): a policy
 file fails closed. Every key is optional; missing keys take the defaults above (no rotation, no CBOM).
+``legacy`` defaults to ``deny``: pqlock.legacy.verify_jwt refuses (PolicyError) unless it is given a
+policy that says ``legacy: verify-only``.
 """
 
 from __future__ import annotations
@@ -38,7 +40,7 @@ _DURATION = re.compile(r"([1-9][0-9]{0,5})([smhd])")
 class Policy:
     suite: str = "PQL-DEFAULT"
     fips: bool = False
-    legacy: str = "verify-only"
+    legacy: str = "deny"
     rotate_every: int | None = None  # seconds
     cbom: str | None = None
 

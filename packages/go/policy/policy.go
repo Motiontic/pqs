@@ -3,7 +3,7 @@
 //
 //	suite: PQL-DEFAULT       # PQL-DEFAULT | PQL-HIGH | PQL-CNSA (spec/suites.md)
 //	fips: false              # true = FIPS mode (package fips); fails unless crypto/fips140 is on
-//	legacy: verify-only      # verify-only | deny: may PQL-LEGACY keys read old data?
+//	legacy: deny             # deny (default) | verify-only: may legacy.VerifyJwt read old tokens?
 //	rotate_every: 90d        # optional rotation reminder: <n>d, <n>h, <n>m or <n>s
 //	cbom: ./cbom.json        # optional CBOM output path
 //

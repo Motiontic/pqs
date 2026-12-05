@@ -245,7 +245,7 @@ class Allowed(Hooked):
         si = S.b64u(json.dumps({"alg": "ES256", "kid": "old"}).encode()) + "." + S.b64u(json.dumps(claims).encode())
         r, s = decode_dss_signature(k.sign(si.encode(), ec.ECDSA(hashes.SHA256())))
         tok = si + "." + S.b64u(r.to_bytes(32, "big") + s.to_bytes(32, "big"))
-        self.assertEqual(legacy.verify_jwt(tok, keys, iss="i", aud="a", now=NOW)["sub"], "s")
+        self.assertEqual(legacy.verify_jwt(tok, keys, iss="i", aud="a", policy=policy.load("legacy: verify-only\n"), now=NOW)["sub"], "s")
 
     def test_load_and_dump_keysets(self) -> None:
         # Loading old seal keysets is allowed (open of old data is what FIPS mode refuses).

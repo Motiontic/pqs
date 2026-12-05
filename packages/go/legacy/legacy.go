@@ -2,6 +2,9 @@
 // (spec/suites.md section 5, PQL-LEGACY). There is deliberately no issue or sign function, and
 // LoadJWKS refuses JWKs carrying private key material, so this package can never mint a classical
 // token. New tokens come only from package tokens (ML-DSA-65).
+//
+// VerifyJwt is off by default: it returns an error wrapping pql.ErrPolicy unless Options.Policy says
+// "legacy: verify-only" (policy.Default says deny). Pass the policy the app loaded at startup.
 package legacy
 
 import (
@@ -24,6 +27,7 @@ import (
 
 	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/internal/core"
+	"github.com/Motiontic/pqs/packages/go/policy"
 )
 
 const (
@@ -54,12 +58,27 @@ func (k *Keys) Len() int { return len(k.keys) }
 // Claims are a legacy token's claims. Numbers decode as json.Number.
 type Claims map[string]any
 
-// Options are the expected issuer and audience, and the time to verify at (zero: now).
+// Options are the expected issuer and audience, the app's policy, and the time to verify at
+// (zero: now). VerifyJwt refuses unless Policy.Legacy is policy.LegacyVerifyOnly; a nil Policy is
+// policy.Default, which says deny.
 type Options struct {
-	Iss string
-	Aud string
-	Now time.Time
+	Iss    string
+	Aud    string
+	Policy *policy.Policy
+	Now    time.Time
 }
+
+// ErrLegacyOff is returned by VerifyJwt when the policy does not say "legacy: verify-only".
+// errors.Is(err, pql.ErrPolicy) is true for it; errors.Is(err, pql.ErrVerify) is not.
+var ErrLegacyOff error = legacyOff{}
+
+type legacyOff struct{}
+
+func (legacyOff) Error() string {
+	return "pql: legacy token verification is off: pass a policy that says legacy: verify-only (the default is deny)"
+}
+
+func (legacyOff) Is(target error) bool { return target == pql.ErrPolicy }
 
 func errf(format string, a ...any) error { return fmt.Errorf("pql: "+format, a...) }
 
@@ -195,7 +214,13 @@ func LoadJWKS(data []byte) (*Keys, error) {
 // claims. Every failure returns pql.ErrVerify. alg must be exactly RS256 or ES256; no crit; the key
 // is chosen by kid when present and must match the alg; iss equal, aud contains the expected
 // audience; exp required, iat / nbf optional, 60 s skew.
+//
+// Before it looks at the token or the keys, VerifyJwt returns ErrLegacyOff (wrapping pql.ErrPolicy, never
+// pql.ErrVerify) unless opts.Policy.Legacy is policy.LegacyVerifyOnly.
 func VerifyJwt(token string, keys *Keys, opts Options) (Claims, error) {
+	if opts.Policy == nil || opts.Policy.Legacy != policy.LegacyVerifyOnly {
+		return nil, ErrLegacyOff
+	}
 	c, ok := verify(token, keys, opts)
 	if !ok {
 		return nil, pql.ErrVerify

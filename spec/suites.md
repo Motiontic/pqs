@@ -97,6 +97,11 @@ RS256 / ES256 JWT verification (`legacy.verifyJwt`, L05) and similar read-only h
 key can never seal, sign, or issue, and `open`/`verify` reject `PQL1`/`PQLG` bytes carrying suite
 `0x00FF` (vectors `wrong-suite-legacy`).
 
+Legacy verification is off by default. `legacy.verifyJwt` takes the application's policy and,
+before it reads the token, fails with the policy error (never the verify error) unless the policy
+says `legacy: verify-only`. A missing policy is the default policy, whose `legacy` is `deny`, in
+every SDK.
+
 ## 6. PQL-HIGH (`0x0002`)
 
 Higher security level, still hybrid: every classical half is NIST P-384, every PQ half is the

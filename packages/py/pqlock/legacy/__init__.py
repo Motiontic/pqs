@@ -1,8 +1,12 @@
 """pqlock.legacy: read-only verification of classical RS256 / ES256 JWTs during migration
 (spec/suites.md section 5, PQL-LEGACY).
 
+    pol    = policy.load(pathlib.Path("pql.policy.yaml"))  # must say  legacy: verify-only
     keys   = legacy.load_jwks(old_issuer_jwks_json)
-    claims = legacy.verify_jwt(token, keys, iss="https://old-idp.example", aud="api")  # or VerifyError
+    claims = legacy.verify_jwt(token, keys, iss="https://old-idp.example", aud="api", policy=pol)
+
+verify_jwt is off by default: it raises PolicyError unless ``policy`` says ``legacy: verify-only``
+(the default policy says ``deny``). A bad token raises VerifyError.
 
 There is deliberately no issue or sign function, and load_jwks refuses JWKs carrying private key
 material, so this module can never mint a classical token. New tokens come only from pqlock.tokens.
@@ -24,7 +28,8 @@ from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
 
 from .. import _suite as S
 from .._limits import MAX_JWKS_BYTES, MAX_JWT_BYTES, MAX_RSA_BITS, MIN_RSA_BITS, too_long
-from ..errors import PQLError, VerifyError
+from ..errors import PolicyError, PQLError, VerifyError
+from ..policy import Policy
 
 __all__ = ["load_jwks", "verify_jwt", "LegacyKeys", "ALGS", "MAX_SKEW", "MIN_RSA_BITS", "MAX_RSA_BITS", "MAX_JWKS_BYTES", "MAX_JWT_BYTES"]
 
@@ -142,11 +147,16 @@ def load_jwks(source: str | bytes | Mapping) -> LegacyKeys:
     return LegacyKeys(tuple(keys))
 
 
-def verify_jwt(token: str, keys: LegacyKeys, *, iss: str, aud: str, now: int | None = None) -> dict:
+def verify_jwt(token: str, keys: LegacyKeys, *, iss: str, aud: str, policy: Policy | None = None, now: int | None = None) -> dict:
     """Verify a classical RS256 / ES256 JWT (read-only migration path). Returns its claims or raises
     VerifyError (the only error it raises for a bad token). alg must be exactly RS256 or ES256;
     no crit; key chosen by kid when present and must match the alg; iss equal, aud contains the
-    expected audience; exp required, iat / nbf optional, 60 s skew."""
+    expected audience; exp required, iat / nbf optional, 60 s skew.
+
+    Raises PolicyError, before looking at the token or the keys, unless ``policy`` is a pqlock.policy.Policy
+    with ``legacy == "verify-only"``. No policy means the default policy, which says ``deny``."""
+    if not (isinstance(policy, Policy) and type(policy.legacy) is str and policy.legacy == "verify-only"):
+        raise PolicyError("pql: legacy token verification is off: pass a policy that says legacy: verify-only (the default is deny)")
     t = int(time.time()) if now is None else now
     try:
         return _verify(token, keys, iss, aud, t)

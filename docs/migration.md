@@ -31,15 +31,19 @@ Commit `pql.policy.yaml` at the app root and read it at startup with `policy.loa
 
     suite: PQL-DEFAULT
     fips: false
-    legacy: verify-only      # old classical tokens/data readable, never created
+    legacy: verify-only      # old classical tokens readable during migration, never created (default: deny)
     rotate_every: 90d
     cbom: ./cbom.json
 
-In 0.2 PQL enforces one field: `fips: true` turns on FIPS mode (see the threat model) and fails
-startup if the engine is not in FIPS mode. The other fields record your decisions for your own code
-and reviews; PQL does not act on them yet. What actually keeps classical tokens out is that
-`tokens.check` never accepts a classical `alg`, and classical JWTs are only readable through the
-separate `legacy` module, which you delete once nothing classical is left.
+In 0.2 PQL enforces two fields:
+- `fips: true` turns on FIPS mode (see the threat model) and fails startup if the engine is not in
+  FIPS mode.
+- `legacy` decides whether the `legacy` module may verify old RS256/ES256 tokens. The default is
+  `deny`: `legacy.verifyJwt` refuses with the policy error unless you pass it a policy that says
+  `legacy: verify-only`. Turn it on only for the migration window.
+
+`suite`, `rotate_every` and `cbom` record your decisions for your own code and reviews; PQL does
+not act on them yet. `tokens.check` never accepts a classical `alg`, whatever the policy says.
 
 ### 3. Keys
 
@@ -55,10 +59,12 @@ re-encrypt old records in the background (open with the legacy code, `seal` with
 the legacy path when the backfill reaches zero.
 
 **Tokens.** Issue only ML-DSA-65 tokens. During the token lifetime, check new tokens with
-`tokens.check` and old ones with `legacy.verifyJwt(token, legacy.loadJwks(jwks), {iss, aud})`,
-which accepts **only** RS256 (>= 2048-bit) and ES256, refuses `none`/HS256 confusion, and never
-issues. `tokens.check` never accepts a classical `alg`, so the two paths cannot be confused.
-After the longest old token expires, delete the legacy code path (and set `legacy: deny` to record it).
+`tokens.check` and old ones with `legacy.verifyJwt(token, legacy.loadJwks(jwks), {iss, aud, policy})`,
+where `policy` is the loaded `pql.policy.yaml` with `legacy: verify-only` (Python: the `policy=`
+keyword; Go: `legacy.Options.Policy`). It accepts **only** RS256 (>= 2048-bit) and ES256,
+refuses `none`/HS256 confusion, and never issues. `tokens.check` never accepts a classical `alg`, so the two paths cannot be confused.
+After the longest old token expires, set `legacy: deny` (or remove the line: deny is the default),
+which turns the legacy verifier off, and then delete the legacy code path.
 
 **Transport.** Put hybrid TLS in front (Node: `tls.serverOptions()` / `clientConfig()` from
 `pqlock`; Go: the `tls` package; Python has no TLS helper yet, so set the groups in your server or

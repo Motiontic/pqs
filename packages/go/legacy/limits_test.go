@@ -80,7 +80,7 @@ func TestJWKSAndJWTLimits(t *testing.T) {
 	}
 	tok := enc(map[string]any{"alg": "RS256"}) + "." + enc(map[string]any{"iss": iss}) + "."
 	tok += strings.Repeat("A", pql.MaxJWTBytes+1-len(tok))
-	if _, err := VerifyJwt(tok, keys, Options{Iss: iss, Aud: aud, Now: now}); !errors.Is(err, pql.ErrVerify) {
+	if _, err := VerifyJwt(tok, keys, Options{Iss: iss, Aud: aud, Policy: verifyOnly, Now: now}); !errors.Is(err, pql.ErrVerify) {
 		t.Fatalf("JWT over the limit: %v", err)
 	}
 	// The size check runs first: one byte over, verify returns without allocating; the same token

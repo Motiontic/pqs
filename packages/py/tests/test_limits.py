@@ -210,16 +210,17 @@ class Legacy(unittest.TestCase):
 
     def test_jwt_max(self) -> None:
         keys = legacy.load_jwks({"keys": [{"kty": "RSA", "n": S.b64u(b"\xc3" * 256), "e": "AQAB"}]})
+        on = policy.load("legacy: verify-only\n")
         with b64_spy() as spy:
             with self.assertRaises(VerifyError):
-                legacy.verify_jwt("A." * 2 + "A" * (_limits.MAX_JWT_BYTES - 3), keys, iss="i", aud="a", now=NOW)
+                legacy.verify_jwt("A." * 2 + "A" * (_limits.MAX_JWT_BYTES - 3), keys, iss="i", aud="a", policy=on, now=NOW)
             spy.assert_not_called()
             with self.assertRaises(VerifyError):  # at the limit: parsed, then refused
-                legacy.verify_jwt("A." * 2 + "A" * (_limits.MAX_JWT_BYTES - 4), keys, iss="i", aud="a", now=NOW)
+                legacy.verify_jwt("A." * 2 + "A" * (_limits.MAX_JWT_BYTES - 4), keys, iss="i", aud="a", policy=on, now=NOW)
             spy.assert_called()
         part = S.b64u(b"[" * 40_000)
         with self.assertRaises(VerifyError):
-            legacy.verify_jwt(part + "." + part + ".AA", keys, iss="i", aud="a", now=NOW)
+            legacy.verify_jwt(part + "." + part + ".AA", keys, iss="i", aud="a", policy=on, now=NOW)
 
 
 class Audit(unittest.TestCase):

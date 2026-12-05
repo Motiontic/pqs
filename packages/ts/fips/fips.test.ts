@@ -156,7 +156,7 @@ test('signatures (every suite), tokens, webhooks, audit and legacy verify are al
   const b64 = (x: unknown) => Buffer.from(JSON.stringify(x)).toString('base64url');
   const input = `${b64({ alg: 'ES256', kid: 'k' })}.${b64({ ...o, sub: 'u', iat: now, exp: now + 60 })}`;
   const jwt = `${input}.${crypto.sign('sha256', Buffer.from(input), { key: ec.privateKey, dsaEncoding: 'ieee-p1363' }).toString('base64url')}`;
-  assert.equal(legacy.verifyJwt(jwt, jwks, o).sub, 'u');
+  assert.equal(legacy.verifyJwt(jwt, jwks, { ...o, policy: pql.policy.parse('legacy: verify-only\n') }).sub, 'u');
 });
 
 test('tls: FIPS mode swaps X25519 groups for SecP256r1MLKEM768 / secp256r1', () => {

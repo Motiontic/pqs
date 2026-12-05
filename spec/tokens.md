@@ -32,7 +32,8 @@ all of these hold:
 1. Exactly three dot-separated parts, each canonical unpadded base64url; header and claims parse as
    JSON objects.
 2. `alg` is exactly `ML-DSA-65`. `none`, `RS256`, `ES256` and everything else are rejected
-   (`legacy.verifyJwt` is the only place classical algorithms are read, see suites.md §5).
+   (`legacy.verifyJwt` is the only place classical algorithms are read, and only when the policy
+   says `legacy: verify-only`, see suites.md §5).
    A `crit` header is rejected.
 3. `kid` decodes to a kid of a `token` key in the keyset (any status).
 4. The signature is 3309 bytes and verifies over the signing input exactly as received.

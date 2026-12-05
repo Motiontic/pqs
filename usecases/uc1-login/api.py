@@ -28,8 +28,8 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "packages" / "py"))
 
-from pqlock import keyset, legacy, tokens  # noqa: E402
-from pqlock.errors import PQLError, VerifyError  # noqa: E402
+from pqlock import keyset, legacy, policy, tokens  # noqa: E402
+from pqlock.errors import PolicyError, PQLError, VerifyError  # noqa: E402
 
 SERVICE = "uc1-api"
 ISS = "pql-uc1-login"
@@ -38,6 +38,9 @@ LEGACY_ISS = "pql-uc1-legacy-idp"
 COOKIE = "pql_session"
 LOGIN_URL = (os.environ.get("PQL_UC1_LOGIN_URL") or "http://127.0.0.1:8101").rstrip("/")
 KEYS_TTL = 60.0
+# The app policy, read once at startup. It says legacy: verify-only, so old ES256 tokens are read
+# (read-only) during the migration; with legacy: deny, legacy.verify_jwt refuses and they get 401.
+POLICY = policy.load(Path(__file__).with_name("pql.policy.yaml"))
 MAX_BODY = 4096
 
 
@@ -118,8 +121,8 @@ def authenticate(headers) -> dict | None:
     except VerifyError:
         pass
     try:
-        c = legacy.verify_jwt(tok, legacy_keys, iss=LEGACY_ISS, aud=AUD)
-    except VerifyError:
+        c = legacy.verify_jwt(tok, legacy_keys, iss=LEGACY_ISS, aud=AUD, policy=POLICY)
+    except (VerifyError, PolicyError):
         return None
     if not isinstance(c.get("sub"), str):
         return None

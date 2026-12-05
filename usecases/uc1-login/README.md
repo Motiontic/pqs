@@ -10,7 +10,8 @@ Services: `uc1-login` (node, `login.js`, port 8101), `uc1-api` (python, `api.py`
   plays the pre-migration identity provider (ES256 via plain `node:crypto`, not PQL).
 - `uc1-api` verifies with `pqlock.tokens.check` / `check_reference` (fetching the public token keyset
   and, for cookies, the stored token from `uc1-login`; the full check always runs in the API), and
-  accepts old ES256 tokens through `pqlock.legacy.verify_jwt` as **read-only** sessions
+  accepts old ES256 tokens through `pqlock.legacy.verify_jwt` (turned on by `legacy: verify-only` in
+  this service's `pql.policy.yaml`) as **read-only** sessions
   (`POST /notes` returns 403 for them).
 
 All keys are generated at startup and kept in memory. The demo account (`alice`) is test-only;

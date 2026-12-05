@@ -3,7 +3,7 @@
 // Fields (from the PQL PRD, section 8 "Developer experience"):
 //   suite: PQL-DEFAULT        # PQL-DEFAULT | PQL-HIGH | PQL-CNSA (spec/suites.md)
 //   fips: false               # true = turn on pql.fips (FIPS mode); fails unless node:crypto is in FIPS mode
-//   legacy: verify-only       # verify-only (old classical data readable, never created) | deny
+//   legacy: deny              # deny (default) | verify-only: legacy.verifyJwt may read old classical tokens
 //   rotate_every: 90d         # optional; <n>s|m|h|d
 //   cbom: ./cbom.json         # optional; where the CBOM is written
 //
@@ -27,6 +27,15 @@ export interface Policy {
 }
 
 export const DEFAULTS: Policy = Object.freeze({ suite: 'PQL-DEFAULT', fips: false, legacy: 'deny', rotateEvery: null, cbom: null });
+
+// Policies made by parse()/load() (and DEFAULTS). legacy.verifyJwt trusts only these, so a plain object
+// literal or a polluted Object.prototype can never turn legacy verification on.
+const LOADED = new WeakSet<object>([DEFAULTS]);
+
+/** True for a policy returned by parse() or load() (or DEFAULTS); false for any other object. */
+export function isLoaded(p: unknown): p is Policy {
+  return typeof p === 'object' && p !== null && LOADED.has(p);
+}
 
 const FIELDS = new Set(['suite', 'fips', 'legacy', 'rotate_every', 'cbom']);
 export { MAX_POLICY_BYTES };
@@ -94,7 +103,9 @@ export function parse(text: string): Policy {
 
   // Last, so a policy that fails to parse never changes process state.
   if (fips) fipsMode.enable();
-  return Object.freeze({ suite, fips, legacy, rotateEvery, cbom });
+  const p: Policy = Object.freeze({ suite, fips, legacy, rotateEvery, cbom });
+  LOADED.add(p);
+  return p;
 }
 
 /** One scalar: quoted string, or a plain word with an optional trailing ` # comment`. */
