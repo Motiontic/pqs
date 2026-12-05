@@ -4,7 +4,7 @@ An independent misuse review of the public API found 9 important issues and 10 n
 them by making the misuse impossible or loud, not by documenting it. It adds a FIPS mode, and it
 rewrites `docs/threat-model.md` so every claim is backed by code and a test. Spec: [SPEC.md](SPEC.md).
 
-Stacked on #18 (input limits). Lands before the harden-testing PR, which is stacked on this one.
+Stacked on Motiontic/pqs#18 (input limits). Lands before Motiontic/pqs#20 (harden-testing), which is stacked on this one.
 
 ### What changed
 - **Secrets only on request.**
