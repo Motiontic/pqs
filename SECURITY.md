@@ -47,6 +47,8 @@ Out of scope:
 - The demo services in `usecases/` and the CI and Witness configuration. They are test fixtures,
   not shipped code.
 - Attacks that need an already compromised host, key material or build environment.
-- Denial of service through very large inputs that the caller chose to process.
+- Denial of service through very large inputs that the caller chose to process. Every input PQL
+  parses has a fixed maximum size ([spec/limits.md](spec/limits.md)); an input under its limit
+  that still exhausts memory or CPU is in scope.
 
 See `docs/threat-model.md` for what PQL defends against and what it does not.

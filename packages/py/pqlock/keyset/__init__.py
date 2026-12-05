@@ -23,13 +23,13 @@ import json
 import os
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
-from pathlib import Path
 from typing import Union
 
 from .. import _suite as S
+from .._limits import MAX_KEYSET_BYTES, read_file, too_long
 from ..errors import KeysetError
 
-__all__ = ["Key", "Keyset", "create", "load", "dump", "public", "add", "promote", "retire"]
+__all__ = ["Key", "Keyset", "create", "load", "dump", "public", "add", "promote", "retire", "MAX_KEYSET_BYTES"]
 
 FORMAT_VERSION = 0
 STATUSES = ("primary", "active", "retired")
@@ -196,13 +196,20 @@ Source = Union[str, bytes, bytearray, Mapping, os.PathLike]
 
 def load(source: Source) -> Keyset:
     """Load and fully re-check a keyset: ``str``/``bytes`` are JSON text, a ``Mapping`` is parsed JSON,
-    an ``os.PathLike`` (e.g. ``pathlib.Path``) is a file to read. Raises KeysetError on any problem."""
+    an ``os.PathLike`` (e.g. ``pathlib.Path``) is a file to read. Raises KeysetError on any problem;
+    JSON text over MAX_KEYSET_BYTES (1 MiB) is refused before parsing.
+
+    A path must come from the application (its configuration), never from a request: PQL reads
+    whatever file it is given. Only MAX_KEYSET_BYTES + 1 bytes are read; OSError (missing file, no
+    permission) propagates unchanged."""
     if isinstance(source, os.PathLike):
-        source = Path(source).read_bytes()
+        source = read_file(source, MAX_KEYSET_BYTES)
     if isinstance(source, (str, bytes, bytearray)):
+        if too_long(source, MAX_KEYSET_BYTES):
+            raise KeysetError("pql: keyset is larger than 1 MiB")
         try:
             source = json.loads(source, parse_constant=_reject_constant)
-        except (ValueError, UnicodeDecodeError):
+        except (ValueError, UnicodeDecodeError, RecursionError):
             raise KeysetError("pql: keyset is not valid JSON") from None
     if not isinstance(source, Mapping):
         raise KeysetError("pql: keyset must be a JSON object")

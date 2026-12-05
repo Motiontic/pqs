@@ -29,8 +29,9 @@ import (
 const (
 	// MaxSkew is the allowed clock skew.
 	MaxSkew = 60 * time.Second
-	// MinRSABits is the smallest RSA modulus LoadJWKS accepts.
-	MinRSABits = 2048
+	// MinRSABits and MaxRSABits bound the RSA modulus LoadJWKS accepts.
+	MinRSABits = pql.MinRSABits
+	MaxRSABits = pql.MaxRSABits
 )
 
 var privateMembers = []string{"d", "p", "q", "dp", "dq", "qi", "oth", "k"}
@@ -119,9 +120,12 @@ func loadJWK(raw json.RawMessage) (key, error) {
 		if n[0] == 0 {
 			return key{}, errf("RSA modulus has a leading zero byte")
 		}
+		if len(n) > MaxRSABits/8 {
+			return key{}, errf("RSA keys must be %d to %d bits", MinRSABits, MaxRSABits)
+		}
 		N := new(big.Int).SetBytes(n)
-		if N.BitLen() < MinRSABits {
-			return key{}, errf("RSA keys must be at least %d bits", MinRSABits)
+		if N.BitLen() < MinRSABits || N.BitLen() > MaxRSABits {
+			return key{}, errf("RSA keys must be %d to %d bits", MinRSABits, MaxRSABits)
 		}
 		E := new(big.Int).SetBytes(e)
 		if !E.IsInt64() || E.Int64() < 3 || E.Int64() > math.MaxInt32 || E.Bit(0) == 0 {
@@ -158,8 +162,11 @@ func loadJWK(raw json.RawMessage) (key, error) {
 }
 
 // LoadJWKS loads the public keys of a legacy issuer from a JWKS ({"keys": [...]}). Only RSA
-// (>= 2048 bits, RS256) and EC P-256 (ES256) public keys; private members are refused.
+// (2048 to 8192 bits, RS256) and EC P-256 (ES256) public keys; private members are refused.
 func LoadJWKS(data []byte) (*Keys, error) {
+	if len(data) > pql.MaxJWKSBytes {
+		return nil, errf("JWKS larger than %d bytes", pql.MaxJWKSBytes)
+	}
 	var set struct {
 		Keys []json.RawMessage `json:"keys"`
 	}
@@ -197,7 +204,7 @@ func VerifyJwt(token string, keys *Keys, opts Options) (Claims, error) {
 }
 
 func verify(token string, keys *Keys, opts Options) (Claims, bool) {
-	if keys == nil {
+	if keys == nil || len(token) > pql.MaxJWTBytes {
 		return nil, false
 	}
 	parts := strings.Split(token, ".")

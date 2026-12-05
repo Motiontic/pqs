@@ -2,6 +2,7 @@
 // (spec/envelope.md §5, spec/suites.md §3).
 import { PQLError, PQLVerifyError } from '../errors.ts';
 import { asBytes, b64u, fromB64uOrNull, u16 } from '../internal/bytes.ts';
+import { MAX_SIG_TEXT } from '../internal/limits.ts';
 import type crypto from 'node:crypto';
 import { compositeSign, compositeVerify } from '../internal/composite.ts';
 import type { CompositePrivate, CompositePublic } from '../internal/composite.ts';
@@ -63,9 +64,11 @@ export function toText(signature: Uint8Array): string {
   return SIG_TEXT_PREFIX + b64u(asBytes(signature, 'signature'));
 }
 
-/** Parse the `pqlg.` text form. Strict, like seal.fromText. */
+export { MAX_SIG_TEXT };
+
+/** Parse the `pqlg.` text form. Strict, like seal.fromText; at most MAX_SIG_TEXT characters, checked before decoding. */
 export function fromText(text: string): Buffer {
-  if (typeof text !== 'string' || !text.startsWith(SIG_TEXT_PREFIX)) throw new PQLVerifyError('pql: bad signature text');
+  if (typeof text !== 'string' || text.length > MAX_SIG_TEXT || !text.startsWith(SIG_TEXT_PREFIX)) throw new PQLVerifyError('pql: bad signature text');
   const b = fromB64uOrNull(text.slice(SIG_TEXT_PREFIX.length));
   if (b === null) throw new PQLVerifyError('pql: bad signature text');
   return b;

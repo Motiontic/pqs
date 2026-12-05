@@ -16,11 +16,13 @@
 import crypto from 'node:crypto';
 import { PQLError, PQLVerifyError } from '../errors.ts';
 import { asBytes, b64u, fromB64uOrNull, sha256 } from '../internal/bytes.ts';
+import { MAX_WEBHOOK_HEADER_BYTES, overBytes } from '../internal/limits.ts';
 
 export const HEADER = 'PQL-Webhook-Signature';
 export const CONTEXT = Buffer.from('PQL webhook v1', 'ascii');
 export const DEFAULT_TOLERANCE = 300; // seconds, either direction
 export const DEFAULT_CACHE_SIZE = 100_000;
+export { MAX_WEBHOOK_HEADER_BYTES };
 
 const SEED_LEN = 32;
 const PUBLIC_LEN = 1312;
@@ -155,7 +157,8 @@ export class Verifier {
    */
   verify(header: string | null | undefined, body: Uint8Array): string {
     const b = asBytes(body, 'body');
-    const m = typeof header === 'string' ? HEADER_RE.exec(header) : null;
+    // The header is bounded (8 KiB) before the regex; the body is bounded by the caller's HTTP server.
+    const m = typeof header === 'string' && !overBytes(header, MAX_WEBHOOK_HEADER_BYTES) ? HEADER_RE.exec(header) : null;
     if (!m) throw new WebhookError('malformed');
     const t = Number(m[1]);
     const kid = m[2];

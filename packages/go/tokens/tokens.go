@@ -127,6 +127,10 @@ func Issue(ks *keyset.Keyset, claims Claims, opts *IssueOptions) (string, error)
 	}
 	hb, _ := json.Marshal(header{Alg: Alg, Kid: core.B64(k.Kid[:]), Typ: "JWT"})
 	input := core.B64(hb) + "." + core.B64(body)
+	// A token Check would refuse is never minted (spec/limits.md); 4412 = base64url of the 3309-byte signature.
+	if len(input) > pql.MaxTokenBytes-1-4412 {
+		return "", errors.New("pql: claims too large for a token")
+	}
 	sig, err := k.TokPriv.Sign(nil, []byte(input), nil) // pure ML-DSA-65, empty context, hedged
 	if err != nil {
 		return "", fmt.Errorf("pql: sign: %v", err)
@@ -145,7 +149,7 @@ func Check(ks *keyset.Keyset, token string, opts CheckOptions) (Claims, error) {
 }
 
 func check(ks *keyset.Keyset, token string, opts CheckOptions) (Claims, bool) {
-	if ks == nil || ks.Purpose != core.PurposeToken {
+	if ks == nil || ks.Purpose != core.PurposeToken || len(token) > pql.MaxTokenBytes {
 		return nil, false
 	}
 	parts := strings.Split(token, ".")
@@ -379,7 +383,7 @@ var refRE = regexp.MustCompile(`^pqlr\.[A-Za-z0-9_-]{43}$`)
 // ReferenceKey returns the store key for a cookie value (lowercase hex SHA-256(id)); ok is false
 // when the cookie is malformed.
 func ReferenceKey(cookie string) (string, bool) {
-	if !refRE.MatchString(cookie) {
+	if len(cookie) > pql.MaxTokenBytes || !refRE.MatchString(cookie) {
 		return "", false
 	}
 	id, err := core.UnB64(cookie[len(RefPrefix):])

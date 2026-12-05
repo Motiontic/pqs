@@ -35,6 +35,7 @@ from cryptography.exceptions import InvalidSignature
 from cryptography.hazmat.primitives.asymmetric import mldsa
 
 from .. import _suite as S
+from .._limits import MAX_WEBHOOK_HEADER_BYTES, too_long
 from ..errors import KeysetError, VerifyError
 
 __all__ = [
@@ -49,6 +50,7 @@ __all__ = [
     "Verifier",
     "ReplayCache",
     "WebhookError",
+    "MAX_WEBHOOK_HEADER_BYTES",
 ]
 
 HEADER = "PQL-Webhook-Signature"
@@ -208,8 +210,9 @@ class Verifier:
         """Return the signer's kid, or raise WebhookError naming the reason. Checks run in this
         order: header format, known kid, timestamp window, signature, replay. A delivery is only
         recorded in the replay cache after its signature verified."""
-        body = _as_bytes(body, "body")
-        m = _HEADER_RE.fullmatch(header) if isinstance(header, str) else None
+        body = _as_bytes(body, "body")  # no PQL limit: the caller's HTTP server bounds the body
+        ok = isinstance(header, str) and not too_long(header, MAX_WEBHOOK_HEADER_BYTES)
+        m = _HEADER_RE.fullmatch(header) if ok else None
         if m is None:
             raise WebhookError(MALFORMED)
         t, kid, sig_text = int(m.group(1)), m.group(2), m.group(3)

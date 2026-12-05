@@ -103,6 +103,9 @@ func (s *Sealer) Record() []byte { return append([]byte(nil), s.record...) }
 
 // Seal encrypts one field bound to ctx.
 func (s *Sealer) Seal(ctx Context, plaintext []byte) ([]byte, error) {
+	if len(plaintext) > pql.MaxPlaintext { // also bounds the allocation below
+		return nil, fmt.Errorf("%w: seal_batch: plaintext larger than %d bytes", pql.ErrKeyset, pql.MaxPlaintext)
+	}
 	aad, err := AAD(s.id, ctx)
 	if err != nil {
 		return nil, err
@@ -143,7 +146,7 @@ func (o *Opener) ID() [rotate.IDLen]byte { return o.id }
 // context, wrong batch, truncation, bit flip, unknown version) returns pql.ErrOpen and no
 // plaintext.
 func (o *Opener) Open(ctx Context, field []byte) ([]byte, error) {
-	if len(field) < FieldOverhead || field[0] != FieldVersion {
+	if len(field) < FieldOverhead || len(field) > FieldOverhead+pql.MaxPlaintext || field[0] != FieldVersion {
 		return nil, pql.ErrOpen
 	}
 	aad, err := AAD(o.id, ctx)

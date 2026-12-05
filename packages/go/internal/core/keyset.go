@@ -492,6 +492,9 @@ func (ks *Keyset) validate() error {
 // public, and rejects any mismatch, unknown fields, duplicate kids, zero or several primaries,
 // and any suite other than PQL-DEFAULT, PQL-HIGH or PQL-CNSA (token keys: PQL-DEFAULT only).
 func Load(data []byte) (*Keyset, error) {
+	if len(data) > pql.MaxKeysetBytes {
+		return nil, errf("keyset larger than %d bytes", pql.MaxKeysetBytes)
+	}
 	dec := json.NewDecoder(bytes.NewReader(data))
 	dec.DisallowUnknownFields()
 	var f fileKeyset

@@ -13,12 +13,12 @@ package policy
 
 import (
 	"fmt"
-	"os"
 	"strconv"
 	"strings"
 	"time"
 
 	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/internal/core"
 )
 
 // FileName is the conventional policy file name.
@@ -54,6 +54,9 @@ func errf(line int, format string, a ...any) error {
 
 // Load parses policy file bytes. Missing keys keep their Default values.
 func Load(data []byte) (*Policy, error) {
+	if len(data) > pql.MaxPolicyBytes {
+		return nil, errf(0, "policy larger than %d bytes", pql.MaxPolicyBytes)
+	}
 	p := Default()
 	seen := map[string]bool{}
 	for i, raw := range strings.Split(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n") {
@@ -109,9 +112,9 @@ func Load(data []byte) (*Policy, error) {
 	return p, nil
 }
 
-// LoadFile reads and parses a policy file.
+// LoadFile reads and parses a policy file. It reads at most pql.MaxPolicyBytes + 1 bytes.
 func LoadFile(path string) (*Policy, error) {
-	b, err := os.ReadFile(path)
+	b, err := core.ReadFileLimit(path, pql.MaxPolicyBytes)
 	if err != nil {
 		return nil, errf(0, "%v", err)
 	}

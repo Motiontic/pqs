@@ -80,3 +80,13 @@ test('text form is strict', () => {
     assert.throws(() => seal.fromText(bad), PQLOpenError);
   }
 });
+
+test('pql1. text over MAX_SEAL_TEXT is rejected before decoding', () => {
+  assert.equal(seal.MAX_PLAINTEXT, 64 * 1024 * 1024);
+  assert.equal(seal.MAX_SEAL_TEXT, 5 + Math.ceil((4 * (1740 + seal.MAX_PLAINTEXT)) / 3));
+  // Length-only input: canonical base64url that would decode fine if it were not over the limit.
+  const over = 'pql1.' + 'A'.repeat(seal.MAX_SEAL_TEXT - 5 + 1);
+  assert.equal(over.length, seal.MAX_SEAL_TEXT + 1);
+  assert.throws(() => seal.fromText(over), PQLOpenError);
+  assert.throws(() => seal.open(ks, over), PQLOpenError);
+});

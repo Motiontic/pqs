@@ -29,6 +29,8 @@ const (
 	SigTextPrefix  = "pqlg."
 )
 
+var errPlaintextTooLarge = errf("plaintext larger than MaxPlaintext (%d bytes); use package stream", pql.MaxPlaintext)
+
 var (
 	magicSeal = [4]byte{'P', 'Q', 'L', '1'}
 	magicSig  = [4]byte{'P', 'Q', 'L', 'G'}
@@ -82,6 +84,9 @@ func SealPrimary(ks *Keyset, plaintext []byte) ([]byte, error) {
 	if ks == nil || ks.Purpose != PurposeSeal {
 		return nil, errf("seal needs a seal keyset")
 	}
+	if len(plaintext) > pql.MaxPlaintext {
+		return nil, errPlaintextTooLarge
+	}
 	k := ks.Primary()
 	if k == nil || k.SealPub == nil {
 		return nil, errf("seal keyset has no primary key")
@@ -105,6 +110,9 @@ func SealWith(k *Key, plaintext, kemCT, ss, nonce []byte) ([]byte, error) {
 	}
 	if len(kemCT) != KEMCTLenFor(k.Suite) || len(ss) != SharedLen || len(nonce) != NonceLen {
 		return nil, errf("bad seal inputs")
+	}
+	if len(plaintext) > pql.MaxPlaintext { // bounds the allocation below
+		return nil, errPlaintextTooLarge
 	}
 	header := make([]byte, 0, SealMinLenFor(k.Suite)+len(plaintext))
 	header = append(header, magicSeal[:]...)
@@ -132,7 +140,7 @@ func Open(ks *Keyset, env []byte) ([]byte, error) {
 	}
 	// The suite is read before any length that depends on it; PQL-LEGACY and unknown ids fail.
 	suite := Suite(binary.BigEndian.Uint16(env[5:7]))
-	if !suite.Known() || len(env) < SealMinLenFor(suite) {
+	if !suite.Known() || len(env) < SealMinLenFor(suite) || len(env) > SealMinLenFor(suite)+pql.MaxPlaintext {
 		return nil, pql.ErrOpen
 	}
 	// The key found by kid must carry the envelope's suite, so a rewritten suite id cannot
@@ -211,9 +219,10 @@ func Verify(ks *Keyset, msg, sig []byte) error {
 // EncodeText returns prefix || base64url(b).
 func EncodeText(prefix string, b []byte) string { return prefix + B64(b) }
 
-// DecodeText parses a text form with the given (case-sensitive) prefix.
-func DecodeText(prefix, s string) ([]byte, bool) {
-	if !strings.HasPrefix(s, prefix) {
+// DecodeText parses a text form with the given (case-sensitive) prefix. Text longer than max is
+// rejected before decoding (spec/limits.md: MaxSealText, MaxSigText).
+func DecodeText(prefix, s string, max int) ([]byte, bool) {
+	if len(s) > max || !strings.HasPrefix(s, prefix) {
 		return nil, false
 	}
 	b, err := UnB64(s[len(prefix):])

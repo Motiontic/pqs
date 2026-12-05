@@ -9,6 +9,7 @@
 import crypto from 'node:crypto';
 import { PQLError, PQLOpenError } from '../errors.ts';
 import { asBytes, u16 } from '../internal/bytes.ts';
+import { MAX_PLAINTEXT } from '../internal/limits.ts';
 import type { Keyset } from '../keyset/index.ts';
 import { KIND_BATCH, newDataKey, openDataKey } from '../rotate/index.ts';
 
@@ -23,6 +24,9 @@ const NONCE_LEN = 12;
 const TAG_LEN = 16;
 export const FIELD_OVERHEAD = 1 + NONCE_LEN + TAG_LEN; // 29
 export const MAX_FIELDS = 1 << 24;
+/** Longest field Opener.open accepts: FIELD_OVERHEAD + MAX_PLAINTEXT. */
+export const MAX_FIELD_LEN = FIELD_OVERHEAD + MAX_PLAINTEXT;
+export { MAX_PLAINTEXT };
 const LABEL = Buffer.from('PQLF v0', 'ascii');
 
 /** Associated data binding a field to its batch and (table, column, row). */
@@ -55,6 +59,7 @@ export class Sealer {
 
   seal(ctx: Context, plaintext: Uint8Array): Buffer {
     const pt = asBytes(plaintext, 'plaintext');
+    if (pt.length > MAX_PLAINTEXT) throw new PQLError(`pql: sealBatch: plaintext is longer than ${MAX_PLAINTEXT} bytes`);
     const a = aad(this.id, ctx);
     if (this.#n >= MAX_FIELDS) throw new PQLError('pql: sealBatch: batch is full; start a new batch');
     this.#n++;
@@ -80,7 +85,7 @@ export class Opener {
   open(ctx: Context, field: Uint8Array): Buffer {
     try {
       const f = asBytes(field, 'field');
-      if (f.length < FIELD_OVERHEAD || f[0] !== VERSION) throw new PQLError('framing');
+      if (f.length < FIELD_OVERHEAD || f.length > MAX_FIELD_LEN || f[0] !== VERSION) throw new PQLError('framing');
       const d = crypto.createDecipheriv('aes-256-gcm', this.#key, f.subarray(1, 1 + NONCE_LEN));
       d.setAAD(aad(this.id, ctx));
       d.setAuthTag(f.subarray(f.length - TAG_LEN));

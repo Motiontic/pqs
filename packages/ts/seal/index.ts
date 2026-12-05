@@ -2,6 +2,7 @@
 import crypto from 'node:crypto';
 import { PQLError, PQLOpenError } from '../errors.ts';
 import { asBytes, b64u, fromB64uOrNull } from '../internal/bytes.ts';
+import { MAX_PLAINTEXT, MAX_SEAL_TEXT } from '../internal/limits.ts';
 import { xwingDecaps, xwingEncaps } from '../internal/xwing.ts';
 import type { Encapsulation, XWingPrivate } from '../internal/xwing.ts';
 import { cnsaKemDecaps, cnsaKemEncaps, highKemDecaps, highKemEncaps } from '../internal/suites_v01.ts';
@@ -25,6 +26,8 @@ function decaps(suite: SuiteName, sk: object, ct: Buffer): Buffer {
 }
 import { sealKeys, sealWith } from './core.ts';
 
+export { MAX_PLAINTEXT, MAX_SEAL_TEXT };
+
 /**
  * Seal `plaintext` to the keyset's primary key. Works with a public (encrypt-only) seal keyset.
  * Returns the binary PQL1 envelope; use toText() for the `pql1.` text form.
@@ -32,6 +35,7 @@ import { sealKeys, sealWith } from './core.ts';
 export function seal(keyset: Keyset, plaintext: Uint8Array): Buffer {
   const ks = requirePurpose(keyset, 'seal');
   const pt = asBytes(plaintext, 'plaintext');
+  if (pt.length > MAX_PLAINTEXT) throw new PQLError(`pql: plaintext is longer than ${MAX_PLAINTEXT} bytes; use pql.stream`);
   const key = ks.primary;
   return sealWith(Buffer.from(key.kid, 'hex'), pt, encaps(key.suite, key.publicKey), crypto.randomBytes(NONCE_LEN), key.suite);
 }
@@ -56,12 +60,12 @@ function fail(): never {
 function openInner(keyset: Keyset, envelope: Uint8Array | string): Buffer {
   const ks = requirePurpose(keyset, 'seal');
   const env = typeof envelope === 'string' ? fromText(envelope) : asBytes(envelope, 'envelope');
-  // 1. length  2. magic/version  3. suite (and the suite's minimum length)
+  // 1. length  2. magic/version  3. suite (and the suite's minimum and maximum length)
   if (env.length < 7) fail();
   if (!env.subarray(0, 4).equals(MAGIC_SEAL) || env[4] !== VERSION) fail();
   const suite = SUITE_BY_ID.get(env.readUInt16BE(5));
   if (suite === undefined) fail();
-  if (env.length < sealMinLen(suite)) fail();
+  if (env.length < sealMinLen(suite) || env.length > sealMinLen(suite) + MAX_PLAINTEXT) fail();
   const headerLen = sealHeaderLen(suite);
   let o = 7;
   const kid = env.subarray(o, (o += KID_LEN));
@@ -104,9 +108,12 @@ export function toText(envelope: Uint8Array): string {
   return SEAL_TEXT_PREFIX + b64u(asBytes(envelope, 'envelope'));
 }
 
-/** Parse the `pql1.` text form. Strict: exact lowercase prefix, canonical unpadded base64url. */
+/**
+ * Parse the `pql1.` text form. Strict: exact lowercase prefix, canonical unpadded base64url, at
+ * most MAX_SEAL_TEXT characters (checked before decoding).
+ */
 export function fromText(text: string): Buffer {
-  if (typeof text !== 'string' || !text.startsWith(SEAL_TEXT_PREFIX)) throw new PQLOpenError('pql: bad envelope text');
+  if (typeof text !== 'string' || text.length > MAX_SEAL_TEXT || !text.startsWith(SEAL_TEXT_PREFIX)) throw new PQLOpenError('pql: bad envelope text');
   const b = fromB64uOrNull(text.slice(SEAL_TEXT_PREFIX.length));
   if (b === null) throw new PQLOpenError('pql: bad envelope text');
   return b;

@@ -20,10 +20,11 @@ import os
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .. import _suite as S
-from ..errors import KeysetError, OpenError
+from .._limits import MAX_PLAINTEXT, MAX_SEAL_TEXT, too_long
+from ..errors import KeysetError, OpenError, PQLError
 from ..keyset import Keyset
 
-__all__ = ["seal", "open", "to_text", "from_text"]
+__all__ = ["seal", "open", "to_text", "from_text", "MAX_PLAINTEXT", "MAX_SEAL_TEXT"]
 
 _log = logging.getLogger("pqlock")
 
@@ -88,8 +89,11 @@ def _as_bytes(data: object, what: str) -> bytes:
 
 
 def seal(plaintext: bytes, keyset: Keyset) -> bytes:
-    """Seal ``plaintext`` to the keyset's primary key. Returns the binary PQL1 envelope."""
+    """Seal ``plaintext`` (at most MAX_PLAINTEXT bytes; larger data uses pqlock.stream) to the
+    keyset's primary key. Returns the binary PQL1 envelope."""
     key = _seal_key(keyset)
+    if isinstance(plaintext, (bytes, bytearray, memoryview)) and too_long(plaintext, MAX_PLAINTEXT):
+        raise PQLError("pql: plaintext is larger than MAX_PLAINTEXT; use pqlock.stream")  # before any copy
     pt = _as_bytes(plaintext, "plaintext")
     kem_ct, ss = S.kem_encaps(key.suite_id, key.public)
     return _seal_with(key.suite_id, key.kid, pt, kem_ct, ss, os.urandom(NONCE_LEN))
@@ -108,6 +112,8 @@ def open(envelope: bytes | str, keyset: Keyset) -> bytes:  # noqa: A001 - spec v
 
 
 def _open(envelope: bytes | str, keyset: Keyset) -> bytes:
+    if isinstance(envelope, (bytes, bytearray, memoryview)) and too_long(envelope, max(min_len(s) for s in S.SUITE_IDS) + MAX_PLAINTEXT):
+        raise ValueError("too long")  # before any copy; the exact per-suite bound follows
     env = from_text(envelope) if isinstance(envelope, str) else _as_bytes(envelope, "envelope")
     if len(env) < 7:
         raise ValueError("truncated")
@@ -118,6 +124,8 @@ def _open(envelope: bytes | str, keyset: Keyset) -> bytes:
         raise ValueError("unsupported suite")
     if len(env) < min_len(suite):
         raise ValueError("truncated")
+    if len(env) > min_len(suite) + MAX_PLAINTEXT:
+        raise ValueError("too long")
     if keyset.purpose != "seal":
         raise ValueError("wrong keyset purpose")
     kid = env[7 : 7 + S.KID_LEN]
@@ -147,4 +155,6 @@ def from_text(text: str) -> bytes:
     """Parse the ``pql1.`` text form strictly. Raises ValueError (open() maps it to OpenError)."""
     if not isinstance(text, str) or not text.startswith(TEXT_PREFIX):
         raise ValueError("bad text prefix")
+    if len(text) > MAX_SEAL_TEXT:  # before decoding (base64url is ASCII: characters = bytes)
+        raise ValueError("text too long")
     return S.from_b64u(text[len(TEXT_PREFIX) :])

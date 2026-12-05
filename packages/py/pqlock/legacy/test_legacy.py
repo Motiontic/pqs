@@ -31,6 +31,21 @@ def rsa_jwk(pub, **kw) -> dict:
     return {"kty": "RSA", "n": S.b64u(n.n.to_bytes((n.n.bit_length() + 7) // 8, "big")), "e": S.b64u(n.e.to_bytes(3, "big")), **kw}
 
 
+def synthetic_rsa(k: int, e: int = 65537) -> dict:
+    """A public RSA JWK whose modulus is k bytes of 0xc3 (top and low bit set: exactly 8k bits).
+    Synthetic, so the tests never generate a weak key."""
+    return {"kty": "RSA", "n": S.b64u(b"\xc3" * k), "e": S.b64u(e.to_bytes((e.bit_length() + 7) // 8, "big"))}
+
+
+# The published P-384 generator point (SEC 2): a valid point on the wrong curve.
+P384_G = {
+    "kty": "EC",
+    "crv": "P-384",
+    "x": S.b64u(bytes.fromhex("aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7")),
+    "y": S.b64u(bytes.fromhex("3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f")),
+}
+
+
 def jwt(header: dict, claims: dict, key=None) -> str:
     si = b64(header) + "." + b64(claims)
     if key is None:
@@ -71,11 +86,8 @@ class Legacy(unittest.TestCase):
             legacy.load_jwks({"keys": [{"kty": "oct", "k": "c2VjcmV0"}]})
 
     def test_load_rejects(self) -> None:
-        small = rsa.generate_private_key(public_exponent=65537, key_size=1024).public_key()
-        p384 = ec.generate_private_key(ec.SECP384R1()).public_key().public_numbers()
         bad = [
-            {}, {"keys": []}, "not json", {"keys": [rsa_jwk(small)]},
-            {"keys": [{"kty": "EC", "crv": "P-384", "x": S.b64u(p384.x.to_bytes(48, "big")), "y": S.b64u(p384.y.to_bytes(48, "big"))}]},
+            {}, {"keys": []}, "not json", {"keys": [synthetic_rsa(128)]}, {"keys": [P384_G]},
             {"keys": [{**self.ecj, "alg": "RS256"}]}, {"keys": [{**self.rsaj, "alg": "PS256"}]},
             {"keys": [{**self.ecj, "use": "enc"}]}, {"keys": [{**self.ecj, "key_ops": ["sign"]}]},
             {"keys": [{**self.ecj, "x": "AA"}]}, {"keys": [self.ecj, dict(self.ecj)]},
@@ -85,6 +97,23 @@ class Legacy(unittest.TestCase):
         for b in bad:
             with self.subTest(b=str(b)[:60]), self.assertRaises(PQLError):
                 legacy.load_jwks(b)
+
+    def test_rsa_size_and_exponent(self) -> None:
+        # Modulus 2048..8192 bits (spec/limits.md); synthetic public JWKs, no key generation.
+        for k in (128, 255, 1025):
+            with self.subTest(bits=8 * k), self.assertRaisesRegex(PQLError, "bits"):
+                legacy.load_jwks({"keys": [synthetic_rsa(k)]})
+        for k in (256, 1024):
+            with self.subTest(bits=8 * k):
+                self.assertEqual(len(legacy.load_jwks({"keys": [synthetic_rsa(k)]})), 1)
+        # Public exponent odd, 3 <= e <= 2^31 - 1 (as in Go).
+        for e in (1, 2, 65536, 2**31 + 1, 2**32 + 1):
+            with self.subTest(e=e), self.assertRaisesRegex(PQLError, "exponent"):
+                legacy.load_jwks({"keys": [synthetic_rsa(256, e)]})
+        for e in (3, 65537, 2**31 - 1):
+            with self.subTest(e=e):
+                self.assertEqual(len(legacy.load_jwks({"keys": [synthetic_rsa(256, e)]})), 1)
+        self.assertEqual((legacy.MIN_RSA_BITS, legacy.MAX_RSA_BITS), (2048, 8192))
 
     def test_fails_closed(self) -> None:
         good = jwt({"alg": "ES256", "kid": "old-ec"}, self.claims, self.ec)

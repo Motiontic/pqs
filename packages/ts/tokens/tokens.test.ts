@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { PQLError, PQLVerifyError } from '../errors.ts';
@@ -108,4 +109,49 @@ test('reference mode fails closed: bad shapes, unknown ids, tampered store, othe
   await assert.rejects(tokens.issueReference(ks, s2, { ...base, exp: opts.now - 1 }, { now: opts.now }), PQLError);
   assert.throws(() => tokens.setCookieHeader('bad name', r2), PQLError);
   assert.throws(() => tokens.setCookieHeader('s', { cookie: 'x', ttl: 5 }), PQLError);
+});
+
+test('token: MAX_TOKEN_BYTES accepted, one byte more rejected before decoding', () => {
+  const make = (k: number) => tokens.issue(ks, { ...base, pad: 'x'.repeat(k) }, { now: opts.now });
+  const fits = (k: number) => { try { return make(k).length <= tokens.MAX_TOKEN_BYTES; } catch { return false; } };
+  let lo = 0;
+  let hi = tokens.MAX_TOKEN_BYTES;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (fits(mid)) lo = mid;
+    else hi = mid - 1;
+  }
+  // base64url lengths skip values 1 mod 4, so the longest token may be one short of the limit.
+  const at = make(lo);
+  assert.throws(() => make(lo + 1), PQLError); // issue never mints an oversized token
+  assert.ok(at.length <= tokens.MAX_TOKEN_BYTES && at.length >= tokens.MAX_TOKEN_BYTES - 1, String(at.length));
+  assert.equal(tokens.check(ks, at, opts).sub, 'u1');
+  // A correctly signed token 1..3 bytes over (base64url skips lengths 1 mod 4): sign as issue does,
+  // without its size guard, so only the size check can refuse it.
+  const [h, p] = at.split('.');
+  const claims = JSON.parse(Buffer.from(p, 'base64url').toString());
+  const sk = keyset.privateEngineKey('token', ks.primary) as crypto.KeyObject;
+  const mint = (pad: string) => {
+    const input = `${h}.${Buffer.from(JSON.stringify({ ...claims, pad })).toString('base64url')}`;
+    return `${input}.${crypto.sign(null, Buffer.from(input, 'ascii'), sk).toString('base64url')}`;
+  };
+  assert.equal(tokens.check(ks, mint('x'), opts).sub, 'u1'); // mint makes tokens check accepts
+  let over = '';
+  for (let k = 1; k <= 8 && !over; k++) {
+    const t = mint(claims.pad + 'x'.repeat(k));
+    if (t.length > tokens.MAX_TOKEN_BYTES && t.length <= tokens.MAX_TOKEN_BYTES + 3) over = t;
+  }
+  assert.ok(over, 'no signed token of MAX_TOKEN_BYTES+1..+3');
+  assert.throws(() => tokens.check(ks, over, opts), PQLVerifyError);
+  assert.throws(() => tokens.check(ks, 'a'.repeat(tokens.MAX_TOKEN_BYTES + 1), opts), PQLVerifyError);
+  assert.throws(() => tokens.check(ks, 'é'.repeat(tokens.MAX_TOKEN_BYTES / 2 + 1), opts), PQLVerifyError);
+  // A valid cookie has a fixed length far below the limit, so this only shows an oversized one is malformed.
+  assert.equal(tokens.referenceKey('pqlr.' + 'A'.repeat(tokens.MAX_TOKEN_BYTES)), null);
+});
+
+test('issue refuses a token that check would reject for size', () => {
+  const ks = keyset.create('token');
+  assert.throws(() => tokens.issue(ks, { iss: 'i', aud: 'a', sub: 's', pad: 'x'.repeat(70000) }), PQLError);
+  const tok = tokens.issue(ks, { iss: 'i', aud: 'a', sub: 's', pad: 'x'.repeat(1000) });
+  assert.equal(tokens.check(ks, tok, { iss: 'i', aud: 'a' }).sub, 's');
 });

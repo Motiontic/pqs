@@ -146,3 +146,37 @@ test('verify reports the first bad entry and why', () => {
   const fr = audit.verify(logPub, forged.text());
   assert.equal(!fr.ok && fr.reason, 'signature');
 });
+
+test('call JSON: MAX_AUDIT_CALL_BYTES accepted, one byte more refused as malformed before parsing', () => {
+  const c = audit.signCall(agentKs, { agent: 'agent-1', tool: 'add', args: { a: 1 }, now: NOW });
+  const text = JSON.stringify(c);
+  const at = text + ' '.repeat(audit.MAX_AUDIT_CALL_BYTES - text.length);
+  assert.deepEqual(audit.parseCall(at), c);
+  assert.equal(reason(() => audit.verifyCall(at, { keysFor, now: NOW })), 'accepted');
+  assert.equal(reason(() => audit.parseCall(at + ' ')), 'malformed');
+  assert.equal(reason(() => audit.verifyCall(at + ' ', { keysFor, now: NOW })), 'malformed');
+});
+
+test('audit log: a line of MAX_AUDIT_LINE_BYTES verifies, one byte more is malformed', () => {
+  const log = new audit.AuditLog(logKs);
+  log.append({ event: 'login' }, NOW);
+  const line = log.text().slice(0, -1);
+  const at = line + ' '.repeat(audit.MAX_AUDIT_LINE_BYTES - line.length);
+  assert.equal(audit.verify(logPub, at + '\n').ok, true);
+  const r = audit.verify(logPub, at + ' \n');
+  assert.equal(r.ok, false);
+  assert.equal(r.firstBad, 0);
+  assert.equal((r as { reason: string }).reason, 'malformed');
+  assert.throws(() => audit.append(logKs, at + ' \n', 'next', NOW), PQLError);
+});
+
+test('audit writers never produce a line that verify rejects', () => {
+  const max = audit.MAX_AUDIT_LINE_BYTES;
+  const log = new audit.AuditLog(logKs);
+  assert.throws(() => log.append('x'.repeat(max + 1)), PQLError);
+  assert.throws(() => log.append('x'.repeat(max - 100)), PQLError); // the event fits, the signed line would not
+  assert.throws(() => audit.append(logKs, '', 'x'.repeat(max - 100)), PQLError);
+  log.append('ok');
+  assert.equal(log.length, 1);
+  assert.equal(audit.verify(logPub, log.text()).ok, true);
+});

@@ -56,7 +56,7 @@ Open must fail closed. On any failure it returns **one** error type (`PQLOpenErr
 2. magic ≠ `PQL1` → error. version ≠ `0x00` → error.
 3. suite not one of `0x0001`, `0x0002`, `0x0003` → error. `0x00FF` (PQL-LEGACY) is **never**
    accepted by `open`; unknown ids are errors. `len <` the suite's minimum (1195 / 1740 / 1643) →
-   error.
+   error. `len >` the suite's minimum + `MAX_PLAINTEXT` ([limits.md](limits.md)) → error.
 4. Look up `kid` among the keyset's keys whose purpose is `seal` (any status, see
    keyset.md). Not found, or the key's suite differs from the envelope's suite → error.
 5. `ss = KEM.Decaps(sk, ct_kem)` for the suite; recompute `dek`, `commitment` from `header`.
@@ -70,6 +70,7 @@ Error messages must not say which step failed (no oracle). SDKs may log a reason
 `"pql1." || base64url(envelope)` — RFC 4648 §5 alphabet, **no padding**, no whitespace, lowercase
 `pql1.` prefix. Parsers reject: another prefix (case-sensitive), `=` padding, characters outside the
 alphabet, and non-canonical encodings (the trailing bits of the last character must be zero).
+Text longer than its limit in [limits.md](limits.md) is rejected before decoding.
 
 ## 5. Detached signature (`PQLG`)
 

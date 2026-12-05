@@ -28,13 +28,24 @@ const DEMO_USER = 'alice';
 const DEMO_PASSWORD = process.env.PQL_UC1_DEMO_PASSWORD || 'uc1-demo-password'; // test-only demo account
 const MAX_BODY = 4096;
 
-const sha = (s) => crypto.createHash('sha256').update(String(s)).digest();
-const PASSWORD_HASH = sha(DEMO_PASSWORD);
+// Demo password check, done the way a real service should: a slow, salted password hash (scrypt
+// from node:crypto, async so it never blocks the event loop) and constant-time compares. Only the
+// password is hashed slowly, once per attempt; the username is compared as a SHA-256 digest. The salt
+// is random per process because the only account is the in-memory demo user. A real service also
+// rate-limits login attempts (out of scope for this demo).
+const SCRYPT_SALT = crypto.randomBytes(16);
+const scrypt = (s) => new Promise((resolve, reject) =>
+  crypto.scrypt(String(s), SCRYPT_SALT, 32, (err, key) => (err ? reject(err) : resolve(key))));
+const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
+const USER_DIGEST = digest(DEMO_USER);
+const PASSWORD_HASH = scrypt(DEMO_PASSWORD);
 
-function credentialsOk(body) {
+async function credentialsOk(body) {
   if (!body || typeof body.username !== 'string' || typeof body.password !== 'string') return false;
-  const userOk = crypto.timingSafeEqual(sha(body.username), sha(DEMO_USER));
-  const passOk = crypto.timingSafeEqual(sha(body.password), PASSWORD_HASH);
+  if (body.username.length > 256 || body.password.length > 256) return false;
+  const pass = await scrypt(body.password);
+  const userOk = crypto.timingSafeEqual(digest(body.username), USER_DIGEST);
+  const passOk = crypto.timingSafeEqual(pass, await PASSWORD_HASH);
   return userOk && passOk;
 }
 
@@ -104,7 +115,7 @@ export function createLoginService() {
 
     if (route === 'POST /login') {
       const body = await readJson(req);
-      if (!credentialsOk(body)) return send(res, 401, { error: 'bad credentials' });
+      if (!(await credentialsOk(body))) return send(res, 401, { error: 'bad credentials' });
       const claims = { iss: ISS, sub: DEMO_USER, aud: AUD };
       if (body.mode === 'reference') {
         const ref = await tokens.issueReference(tokenKeys, store, claims);
@@ -129,7 +140,7 @@ export function createLoginService() {
 
     if (route === 'POST /legacy/login') {
       const body = await readJson(req);
-      if (!credentialsOk(body)) return send(res, 401, { error: 'bad credentials' });
+      if (!(await credentialsOk(body))) return send(res, 401, { error: 'bad credentials' });
       return send(res, 200, { token: legacyToken(DEMO_USER), alg: 'ES256' });
     }
 

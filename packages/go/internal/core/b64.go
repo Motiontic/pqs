@@ -52,7 +52,8 @@ func UnB64(s string) ([]byte, error) {
 	if n%4 == 1 {
 		return nil, errB64
 	}
-	out := make([]byte, n*3/4)
+	// Same value as n*3/4, but no intermediate exceeds n, so it cannot overflow (spec/limits.md).
+	out := make([]byte, n/4*3+(n%4)*3/4)
 	ok := int32(1)
 	var acc uint32
 	bits, j := 0, 0

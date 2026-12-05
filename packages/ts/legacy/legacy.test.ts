@@ -40,9 +40,35 @@ test('the module has no way to issue: no sign/issue export, private JWKs refused
   assert.throws(() => legacy.loadJwks({ keys: [{ kty: 'oct', k: 'c2VjcmV0' }] }), PQLError);
 });
 
+// Synthetic public JWKs for the size and curve rules: no key generation, no private parts. A modulus
+// of k bytes of 0xc3 (top and low bit set) has exactly 8k bits.
+const rsaN = (k: number) => Buffer.alloc(k, 0xc3).toString('base64url');
+const hexB64u = (h: string) => Buffer.from(h, 'hex').toString('base64url');
+const small = { kty: 'RSA', n: rsaN(128), e: 'AQAB' }; // 1024 bits
+// The published P-384 generator point (SEC 2 / FIPS 186), on the wrong curve for ES256.
+const p384 = {
+  kty: 'EC', crv: 'P-384',
+  x: hexB64u('aa87ca22be8b05378eb1c71ef320ad746e1d3b628ba79b9859f741e082542a385502f25dbf55296c3a545e3872760ab7'),
+  y: hexB64u('3617de4a96262c6f5d9e98bf9292dc29f8f41dbd289a147ce9da3113b5f0b8c00a60b1ce1d7e819d7a431d7c90ea0e5f'),
+};
+
+test('loadJwks: RSA modulus 2048 to 8192 bits, exponent odd and 3 <= e <= 2^31 - 1', () => {
+  const rsaKey = (k: number, e = 'AQAB') => ({ keys: [{ kty: 'RSA', n: rsaN(k), e }] });
+  assert.equal(legacy.MIN_RSA_BITS, 2048);
+  assert.equal(legacy.MAX_RSA_BITS, 8192);
+  assert.equal(legacy.loadJwks(rsaKey(256)).size, 1); // 2048 bits, the minimum
+  assert.equal(legacy.loadJwks(rsaKey(1024)).size, 1); // 8192 bits, the maximum
+  assert.throws(() => legacy.loadJwks(rsaKey(255)), /2048 to 8192 bits/); // 2040 bits
+  assert.throws(() => legacy.loadJwks(rsaKey(128)), /2048 to 8192 bits/); // 1024 bits
+  assert.throws(() => legacy.loadJwks(rsaKey(1025)), /2048 to 8192 bits/); // 8200 bits
+  const be = (n: number) => { const b = Buffer.alloc(4); b.writeUInt32BE(n); return b.toString('base64url'); };
+  for (const e of ['Aw', 'AQAB', be(0x7fffffff), 'AAAAAQAB']) assert.equal(legacy.loadJwks(rsaKey(256, e)).size, 1, e);
+  for (const e of ['AQ', 'Ag', 'BA', be(0x80000001), be(0xffffffff), 'AQAAAAE']) {
+    assert.throws(() => legacy.loadJwks(rsaKey(256, e)), /bad RSA exponent/, e);
+  }
+});
+
 test('loadJwks rejects weak, wrong-curve, mismatched and malformed keys', () => {
-  const small = crypto.generateKeyPairSync('rsa', { modulusLength: 1024 }).publicKey.export({ format: 'jwk' });
-  const p384 = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' }).publicKey.export({ format: 'jwk' });
   for (const bad of [
     {}, { keys: [] }, { keys: 'x' }, 'not json', { keys: [small] }, { keys: [p384] },
     { keys: [{ ...ecJwk, alg: 'RS256' }] }, { keys: [{ ...rsaJwk, alg: 'PS256' }] }, { keys: [{ ...ecJwk, use: 'enc' }] },
@@ -90,6 +116,33 @@ test('verifyJwt fails closed with one error type', () => {
   assert.throws(() => legacy.verifyJwt(42 as never, keys, opts), PQLVerifyError);
   // skew boundary
   assert.ok(legacy.verifyJwt(jwt({ alg: 'ES256' }, { ...claims, exp: now - 59 }, ec.privateKey), keys, opts));
+});
+
+test('JWKS text: MAX_JWKS_BYTES accepted, one byte more rejected before parsing', () => {
+  const text = JSON.stringify({ keys: [rsaJwk, ecJwk] });
+  const at = text + ' '.repeat(legacy.MAX_JWKS_BYTES - text.length);
+  assert.equal(legacy.loadJwks(at).size, 2);
+  assert.throws(() => legacy.loadJwks(at + ' '), { name: 'PQLError', message: /larger than/ });
+  // UTF-8 bytes, not UTF-16 units
+  assert.throws(() => legacy.loadJwks(text + 'é'.repeat(legacy.MAX_JWKS_BYTES - text.length)), { name: 'PQLError', message: /larger than/ });
+});
+
+test('JWT: MAX_JWT_BYTES accepted, one byte more rejected', () => {
+  const make = (k: number) => jwt({ alg: 'ES256', kid: 'old-ec' }, { ...claims, pad: 'x'.repeat(k) }, ec.privateKey);
+  let lo = 0;
+  let hi = legacy.MAX_JWT_BYTES;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (make(mid).length <= legacy.MAX_JWT_BYTES) lo = mid;
+    else hi = mid - 1;
+  }
+  const at = make(lo);
+  const over = make(lo + 1);
+  assert.ok(at.length <= legacy.MAX_JWT_BYTES && at.length >= legacy.MAX_JWT_BYTES - 1, String(at.length));
+  assert.equal(legacy.verifyJwt(at, keys, opts).sub, 'u1');
+  assert.ok(over.length > legacy.MAX_JWT_BYTES);
+  assert.throws(() => legacy.verifyJwt(over, keys, opts), PQLVerifyError);
+  assert.throws(() => legacy.verifyJwt('a'.repeat(legacy.MAX_JWT_BYTES + 1), keys, opts), PQLVerifyError);
 });
 
 test('tokens.check never accepts a classical token, even one legacy accepts', () => {

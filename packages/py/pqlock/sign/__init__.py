@@ -15,10 +15,11 @@ from __future__ import annotations
 import logging
 
 from .. import _suite as S
+from .._limits import MAX_SIG_TEXT
 from ..errors import KeysetError, VerifyError
 from ..keyset import Keyset
 
-__all__ = ["sign", "verify", "to_text", "from_text"]
+__all__ = ["sign", "verify", "to_text", "from_text", "MAX_SIG_TEXT"]
 
 _log = logging.getLogger("pqlock")
 
@@ -91,4 +92,6 @@ def to_text(signature: bytes) -> str:
 def from_text(text: str) -> bytes:
     if not isinstance(text, str) or not text.startswith(TEXT_PREFIX):
         raise ValueError("bad text prefix")
+    if len(text) > MAX_SIG_TEXT:  # before decoding (base64url is ASCII: characters = bytes)
+        raise ValueError("text too long")
     return S.from_b64u(text[len(TEXT_PREFIX) :])

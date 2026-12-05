@@ -6,10 +6,12 @@ import { PQLError, PQLVerifyError } from '../errors.ts';
 import type { Keyset } from '../keyset/index.ts';
 import { requirePurpose } from '../keyset/index.ts';
 import * as sign from '../sign/index.ts';
+import { MAX_AUDIT_CALL_BYTES, MAX_AUDIT_LINE_BYTES, overBytes } from '../internal/limits.ts';
 
 export const CALL_VERSION = 'pql-call/v0';
 export const LOG_VERSION = 'pql-audit/v0';
 export const MAX_ARGS_BYTES = 65536;
+export { MAX_AUDIT_CALL_BYTES, MAX_AUDIT_LINE_BYTES };
 export const DEFAULT_MAX_SKEW_MS = 120_000;
 export const ZERO_HASH = '0'.repeat(64);
 
@@ -108,8 +110,12 @@ export interface VerifyCallOptions {
   replay?: ReplayCache;
 }
 
-/** Strictly parse a call from JSON text: exactly the FORMAT.md members with the right types. */
+/**
+ * Strictly parse a call from JSON text: exactly the FORMAT.md members with the right types. Text
+ * over MAX_AUDIT_CALL_BYTES (512 KiB) is refused as malformed before parsing.
+ */
 export function parseCall(text: string): Call {
+  if (typeof text !== 'string' || overBytes(text, MAX_AUDIT_CALL_BYTES)) throw new CallError('malformed');
   const o = strictParse(text, ['v', 'agent', 'tool', 'args', 'args_sha256', 'nonce', 'ts', 'sig'], ['ts']);
   if (!o) throw new CallError('malformed');
   return o as unknown as Call;
@@ -195,8 +201,8 @@ export class AuditLog {
 
   /** Sign and chain `event` (a string, or a JSON value serialized with JSON.stringify). */
   append(event: unknown, now: number = Date.now()): Entry {
-    const e = buildEntry(this.#keyset, this.#lines.length, Math.max(now, this.#lastTs), this.#head, eventText(event));
-    this.#lines.push(JSON.stringify(e) + '\n');
+    const e = buildEntry(this.#keyset, this.#lines.length, Math.max(now, this.#lastTs), this.#head, boundedEvent(event));
+    this.#lines.push(entryLine(e));
     this.#head = e.hash;
     this.#lastTs = e.ts;
     return e;
@@ -223,16 +229,31 @@ export function append(keyset: Keyset, logText: string, event: unknown, now: num
   let prev = ZERO_HASH;
   let lastTs = 0;
   if (lines.length) {
-    const last = strictParse(lines[lines.length - 1], ENTRY_KEYS, ['seq', 'ts']);
+    const lastLine = lines[lines.length - 1];
+    const last = overBytes(lastLine, MAX_AUDIT_LINE_BYTES) ? null : strictParse(lastLine, ENTRY_KEYS, ['seq', 'ts']);
     if (!last || last.seq !== lines.length - 1 || typeof last.hash !== 'string' || !HEX64_RE.test(last.hash)) {
       throw new PQLError('pql: audit: the last entry is malformed');
     }
     prev = last.hash;
     lastTs = last.ts as number;
   }
-  const e = buildEntry(keyset, lines.length, Math.max(now, lastTs), prev, eventText(event));
+  const e = buildEntry(keyset, lines.length, Math.max(now, lastTs), prev, boundedEvent(event));
   const base = logText.length && !logText.endsWith('\n') ? logText + '\n' : logText;
-  return base + JSON.stringify(e) + '\n';
+  return base + entryLine(e);
+}
+
+// The writer never produces a line that verify would reject (spec/limits.md): the event is checked
+// before signing, and the finished line (without its newline) before it is added.
+function boundedEvent(event: unknown): string {
+  const ev = eventText(event);
+  if (overBytes(ev, MAX_AUDIT_LINE_BYTES)) throw new PQLError('pql: audit: event too large for one log line');
+  return ev;
+}
+
+function entryLine(e: Entry): string {
+  const line = JSON.stringify(e);
+  if (overBytes(line, MAX_AUDIT_LINE_BYTES)) throw new PQLError('pql: audit: event too large for one log line');
+  return line + '\n';
 }
 
 export interface Anchor {
@@ -250,7 +271,8 @@ const ENTRY_KEYS = ['v', 'seq', 'ts', 'prev', 'event', 'hash', 'sig'];
 
 /**
  * Verify an audit log (JSON Lines) with the writer's public sign keyset. Returns the first bad
- * entry (0-based) and why, or ok with the entry count and head hash (FORMAT.md §2).
+ * entry (0-based) and why, or ok with the entry count and head hash (FORMAT.md §2). A line over
+ * MAX_AUDIT_LINE_BYTES (1 MiB) is malformed and is not parsed.
  */
 export function verify(keyset: Keyset, logText: string | Uint8Array, anchor: Anchor = {}): VerifyResult {
   requirePurpose(keyset, 'sign');
@@ -260,7 +282,7 @@ export function verify(keyset: Keyset, logText: string | Uint8Array, anchor: Anc
   let lastTs = 0;
   const bad = (i: number, reason: string): VerifyResult => ({ ok: false, entries: lines.length, head: prev, firstBad: i, reason });
   for (let i = 0; i < lines.length; i++) {
-    const e = strictParse(lines[i], ENTRY_KEYS, ['seq', 'ts']);
+    const e = overBytes(lines[i], MAX_AUDIT_LINE_BYTES) ? null : strictParse(lines[i], ENTRY_KEYS, ['seq', 'ts']);
     if (
       !e || e.v !== LOG_VERSION || !isSafeInt(e.seq) || !isSafeInt(e.ts) || typeof e.prev !== 'string' || !HEX64_RE.test(e.prev) ||
       typeof e.event !== 'string' || !e.event.isWellFormed() || typeof e.hash !== 'string' || !HEX64_RE.test(e.hash) || typeof e.sig !== 'string'

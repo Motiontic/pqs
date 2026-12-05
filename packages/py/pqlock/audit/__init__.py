@@ -24,6 +24,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from .. import sign as _sign
+from .._limits import MAX_AUDIT_CALL_BYTES, MAX_AUDIT_LINE_BYTES, too_long
 from ..errors import KeysetError, PQLError, VerifyError
 from ..keyset import Keyset
 
@@ -42,6 +43,8 @@ __all__ = [
     "VerifyResult",
     "append",
     "verify",
+    "MAX_AUDIT_CALL_BYTES",
+    "MAX_AUDIT_LINE_BYTES",
 ]
 
 CALL_VERSION = "pql-call/v0"
@@ -171,7 +174,10 @@ class ReplayCache:
 
 
 def parse_call(text: str | bytes) -> dict[str, Any]:
-    """Strictly parse a call from JSON text; raises CallError('malformed')."""
+    """Strictly parse a call from JSON text (at most MAX_AUDIT_CALL_BYTES); raises
+    CallError('malformed')."""
+    if not isinstance(text, (str, bytes, bytearray)) or too_long(text, MAX_AUDIT_CALL_BYTES):
+        raise CallError("malformed")
     o = _strict_object(text, _CALL_KEYS)
     if o is None:
         raise CallError("malformed")
@@ -245,10 +251,17 @@ def _event_text(event: object) -> str:
 def _entry_line(keyset: Keyset, seq: int, ts: int, prev: str, event: str) -> tuple[str, str]:
     if not _is_safe_int(ts):
         raise PQLError("pql: audit: bad timestamp")
+    # The writer never produces a line that verify would reject (spec/limits.md): the event is
+    # checked before signing, and the finished line (without its newline) before it is returned.
+    if too_long(event, MAX_AUDIT_LINE_BYTES):
+        raise PQLError("pql: audit: event too large for one log line")
     msg = entry_message(seq, ts, prev, event)
     h = _sha256_hex(msg)
     e = {"v": LOG_VERSION, "seq": seq, "ts": ts, "prev": prev, "event": event, "hash": h, "sig": _sign.to_text(_sign.sign(msg, keyset))}
-    return json.dumps(e, separators=(",", ":"), ensure_ascii=False) + "\n", h
+    line = json.dumps(e, separators=(",", ":"), ensure_ascii=False)
+    if too_long(line, MAX_AUDIT_LINE_BYTES):
+        raise PQLError("pql: audit: event too large for one log line")
+    return line + "\n", h
 
 
 class AuditLog:
@@ -295,7 +308,7 @@ def append(log_text: str, event: object, keyset: Keyset, now_ms: int | None = No
     lines = _split_lines(log_text)
     prev, last_ts = ZERO_HASH, 0
     if lines:
-        last = _strict_object(lines[-1], _ENTRY_KEYS)
+        last = None if too_long(lines[-1], MAX_AUDIT_LINE_BYTES) else _strict_object(lines[-1], _ENTRY_KEYS)
         if last is None or last["seq"] != len(lines) - 1 or not isinstance(last["hash"], str) or _HEX64_RE.fullmatch(last["hash"]) is None or not _is_safe_int(last["ts"]):
             raise PQLError("pql: audit: the last entry is malformed")
         prev, last_ts = last["hash"], last["ts"]
@@ -330,7 +343,7 @@ def verify(log_text: str | bytes, keyset: Keyset, *, length: int | None = None, 
         return VerifyResult(False, len(lines), prev, i, reason)
 
     for i, line in enumerate(lines):
-        e = _strict_object(line, _ENTRY_KEYS)
+        e = None if too_long(line, MAX_AUDIT_LINE_BYTES) else _strict_object(line, _ENTRY_KEYS)
         if (
             e is None
             or e["v"] != LOG_VERSION

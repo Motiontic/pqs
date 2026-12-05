@@ -10,4 +10,5 @@ changes need a human reviewer.
 | [suites.md](suites.md) | Suite ids (PQL-DEFAULT `0x0001`, PQL-HIGH `0x0002`, PQL-CNSA `0x0003`, PQL-LEGACY `0x00FF`), X-Wing, composite ML-DSA-65+Ed25519, engines |
 | [keyset.md](keyset.md) | Purposes, key ids, statuses, keyset JSON |
 | [tokens.md](tokens.md) | ML-DSA-65 JWS tokens, check rules, reference-mode cookies |
+| [limits.md](limits.md) | Maximum sizes of every untrusted input, enforced identically by every SDK and the CLI |
 | [vectors/](vectors/README.md) | Test vectors and the reference checker |

@@ -212,7 +212,10 @@ func verifyRelease(args []string, stdout io.Writer) error {
 	if err != nil {
 		return err
 	}
-	sigBytes, err := os.ReadFile(*sigPath)
+	sigBytes, err := readSig(*sigPath)
+	if errors.Is(err, errSigTooLarge) {
+		return pql.ErrVerify
+	}
 	if err != nil {
 		return fmt.Errorf("pql: %w", err)
 	}
@@ -225,6 +228,27 @@ func verifyRelease(args []string, stdout io.Writer) error {
 	}
 	fmt.Fprintln(stdout, "ok")
 	return nil
+}
+
+var errSigTooLarge = errors.New("signature file too large")
+
+// readSig reads a signature file bounded: at most the longest "pqlg." text plus "\r\n", + 1 byte
+// (spec/limits.md). A binary signature is shorter than that.
+func readSig(path string) ([]byte, error) {
+	const limit = pql.MaxSigText + 2
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	b, err := io.ReadAll(io.LimitReader(f, limit+1))
+	if err != nil {
+		return nil, err
+	}
+	if len(b) > limit {
+		return nil, errSigTooLarge
+	}
+	return b, nil
 }
 
 // verifySig accepts the text form (one optional trailing newline) or a binary PQLG signature.

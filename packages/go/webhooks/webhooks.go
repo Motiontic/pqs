@@ -27,6 +27,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -147,14 +148,21 @@ func (k *SigningKey) Seed() []byte { return bytes.Clone(k.seed) }
 
 // ---------- sign ----------
 
-func signedMessage(kid string, t int64, body []byte) []byte {
+// signedMessage builds M = kid || "." || t || "." || body. The body has no PQL limit (the caller's
+// HTTP server bounds it), so the length sum is guarded before the addition; ok is false only for a
+// body so large the sum would overflow.
+func signedMessage(kid string, t int64, body []byte) (m []byte, ok bool) {
 	ts := strconv.FormatInt(t, 10)
-	m := make([]byte, 0, len(kid)+1+len(ts)+1+len(body))
+	head := len(kid) + 1 + len(ts) + 1 // kid and ts are short and bounded
+	if len(body) > math.MaxInt-head {
+		return nil, false
+	}
+	m = make([]byte, 0, head+len(body))
 	m = append(m, kid...)
 	m = append(m, '.')
 	m = append(m, ts...)
 	m = append(m, '.')
-	return append(m, body...)
+	return append(m, body...), true
 }
 
 // Sign returns the PQL-Webhook-Signature header value for body, timestamped at.
@@ -166,7 +174,11 @@ func Sign(k *SigningKey, body []byte, at time.Time) (string, error) {
 	if t < 0 {
 		return "", errors.New("pql: webhook timestamp before 1970")
 	}
-	sig, err := k.sk.Sign(rand.Reader, signedMessage(k.kid, t, body), &mldsa.Options{Context: Context})
+	m, ok := signedMessage(k.kid, t, body)
+	if !ok {
+		return "", errors.New("pql: webhook body too large")
+	}
+	sig, err := k.sk.Sign(rand.Reader, m, &mldsa.Options{Context: Context})
 	if err != nil {
 		return "", err
 	}
@@ -203,6 +215,9 @@ func isLowerHex(s string) bool {
 // parseHeader parses "t=<digits>,kid=<16 hex>,sig=<b64url>" strictly: exactly these fields, in
 // this order, no spaces, canonical numbers and base64url.
 func parseHeader(h string) (parsed, bool) {
+	if len(h) > pql.MaxWebhookHeaderBytes { // before any split or parse (spec/limits.md)
+		return parsed{}, false
+	}
 	parts := strings.Split(h, ",")
 	if len(parts) != 3 ||
 		!strings.HasPrefix(parts[0], "t=") || !strings.HasPrefix(parts[1], "kid=") || !strings.HasPrefix(parts[2], "sig=") {
@@ -343,7 +358,10 @@ func (v *Verifier) Verify(header string, body []byte) (string, error) {
 	if p.t > now+tol || p.t < now-tol {
 		return "", reject(ReasonExpired)
 	}
-	m := signedMessage(p.kid, p.t, body)
+	m, ok := signedMessage(p.kid, p.t, body)
+	if !ok {
+		return "", reject(ReasonMalformed)
+	}
 	if err := mldsa.Verify(pk, m, p.sig, &mldsa.Options{Context: Context}); err != nil {
 		return "", reject(ReasonBadSignature)
 	}

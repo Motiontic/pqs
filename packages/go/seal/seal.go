@@ -49,7 +49,7 @@ func Encode(envelope []byte) string { return core.EncodeText(TextPrefix, envelop
 // Decode parses the text form strictly (lowercase "pql1." prefix, canonical unpadded base64url,
 // no whitespace). Failures return pql.ErrOpen.
 func Decode(text string) ([]byte, error) {
-	b, ok := core.DecodeText(TextPrefix, text)
+	b, ok := core.DecodeText(TextPrefix, text, pql.MaxSealText)
 	if !ok {
 		return nil, pql.ErrOpen
 	}

@@ -48,7 +48,7 @@ func Encode(signature []byte) string { return core.EncodeText(TextPrefix, signat
 
 // Decode parses the text form strictly. Failures return pql.ErrVerify.
 func Decode(text string) ([]byte, error) {
-	b, ok := core.DecodeText(TextPrefix, text)
+	b, ok := core.DecodeText(TextPrefix, text, pql.MaxSigText)
 	if !ok {
 		return nil, pql.ErrVerify
 	}

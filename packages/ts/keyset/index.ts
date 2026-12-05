@@ -6,6 +6,7 @@
 import crypto from 'node:crypto';
 import { PQLError } from '../errors.ts';
 import { b64u, fromB64uOrNull, sha256, u16, u8 } from '../internal/bytes.ts';
+import { MAX_KEYSET_BYTES, overBytes } from '../internal/limits.ts';
 import { compositeFromSeed, compositePublic, mldsa65FromSeed, mldsa65Public, publicBytes } from '../internal/composite.ts';
 import { xwingFromSeed } from '../internal/xwing.ts';
 import { KID_LEN, PURPOSE_CODE, SIZES, SUITE_IDS, SUITE_NAME_DEFAULT, isPurpose, isSuiteName } from '../internal/suite.ts';
@@ -249,6 +250,8 @@ export function serialize(ks: Keyset, opts: { secret?: boolean } = {}): string {
   return JSON.stringify(toJSON(ks, opts), null, 2) + '\n';
 }
 
+export { MAX_KEYSET_BYTES };
+
 const TOP_FIELDS = new Set(['pql_keyset', 'purpose', 'keys']);
 const KEY_FIELDS = new Set(['kid', 'suite', 'status', 'created', 'public', 'secret']);
 const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
@@ -258,11 +261,13 @@ const KID_RE = /^[0-9a-f]{16}$/;
  * Load a keyset file (JSON text or the parsed object). Strict: rejects unknown fields, another
  * format version, unknown or reserved suites, bad statuses, zero or several primaries, duplicate
  * kids, and any key whose `public` does not match its `secret` or whose `kid` does not match its
- * `public`.
+ * `public`. JSON text over MAX_KEYSET_BYTES (1 MiB) is rejected before parsing.
  */
 export function load(input: string | Uint8Array | object): Keyset {
   let obj: unknown = input;
   if (typeof input === 'string' || input instanceof Uint8Array) {
+    const tooBig = typeof input === 'string' ? overBytes(input, MAX_KEYSET_BYTES) : input.byteLength > MAX_KEYSET_BYTES;
+    if (tooBig) throw new PQLError(`pql: keyset is larger than ${MAX_KEYSET_BYTES} bytes`);
     try {
       obj = JSON.parse(typeof input === 'string' ? input : Buffer.from(input).toString('utf8'));
     } catch {

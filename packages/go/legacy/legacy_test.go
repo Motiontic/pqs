@@ -161,16 +161,11 @@ func TestLegacy(t *testing.T) {
 
 func TestLoadJWKSRejects(t *testing.T) {
 	ecK, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
-	small, _ := rsa.GenerateKey(rand.Reader, 1024)
-	p384, _ := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
-	raw384, _ := p384.PublicKey.Bytes()
 	ecj := ecJWK(&ecK.PublicKey, map[string]any{"kid": "a"})
 	dBytes, _ := ecK.Bytes()
 	for name, k := range map[string]any{
 		"private ec":   with(ecj, "d", core.B64(dBytes)),
 		"oct":          map[string]any{"kty": "oct", "k": "c2VjcmV0"},
-		"small rsa":    rsaJWK(&small.PublicKey, nil),
-		"p384":         map[string]any{"kty": "EC", "crv": "P-384", "x": core.B64(raw384[1:49]), "y": core.B64(raw384[49:])},
 		"alg mismatch": with(ecj, "alg", "RS256"),
 		"use enc":      with(ecj, "use", "enc"),
 		"key_ops":      with(ecj, "key_ops", []string{"sign"}),

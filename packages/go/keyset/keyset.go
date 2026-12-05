@@ -5,7 +5,6 @@ package keyset
 import (
 	"encoding/hex"
 	"fmt"
-	"os"
 
 	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/internal/core"
@@ -88,9 +87,9 @@ func Create(p Purpose, opts ...Option) (*Keyset, error) {
 // Load parses and validates a keyset file's bytes.
 func Load(data []byte) (*Keyset, error) { return core.Load(data) }
 
-// LoadFile reads and validates a keyset file.
+// LoadFile reads and validates a keyset file. It reads at most pql.MaxKeysetBytes + 1 bytes.
 func LoadFile(path string) (*Keyset, error) {
-	b, err := os.ReadFile(path)
+	b, err := core.ReadFileLimit(path, pql.MaxKeysetBytes)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %v", pql.ErrKeyset, err)
 	}

@@ -5,11 +5,15 @@
 import crypto from 'node:crypto';
 import { PQLError, PQLVerifyError } from '../errors.ts';
 import { fromB64uOrNull } from '../internal/bytes.ts';
+import { MAX_JWKS_BYTES, MAX_JWT_BYTES, MAX_RSA_BITS, MIN_RSA_BITS, overBytes } from '../internal/limits.ts';
 
 export type LegacyAlg = 'RS256' | 'ES256';
 export const ALGS: readonly LegacyAlg[] = Object.freeze(['RS256', 'ES256']);
 export const MAX_SKEW = 60; // seconds
-export const MIN_RSA_BITS = 2048;
+export { MAX_JWKS_BYTES, MAX_JWT_BYTES, MAX_RSA_BITS, MIN_RSA_BITS };
+/** RSA public exponent bounds (spec/limits.md): odd, 3 <= e <= 2^31 - 1, as in the Go SDK. */
+export const MIN_RSA_EXPONENT = 3;
+export const MAX_RSA_EXPONENT = 0x7fffffff;
 
 const PRIVATE_MEMBERS = ['d', 'p', 'q', 'dp', 'dq', 'qi', 'oth', 'k'];
 
@@ -54,6 +58,16 @@ function b64uField(jwk: Record<string, unknown>, name: string): Buffer {
   return b;
 }
 
+/** The public exponent as a number when it is odd and 3 <= e <= 2^31 - 1 (big-endian, leading zeros allowed), else null. */
+function rsaExponent(e: Buffer): number | null {
+  let i = 0;
+  while (i < e.length && e[i] === 0) i++;
+  if (e.length - i > 4) return null;
+  let v = 0;
+  for (; i < e.length; i++) v = v * 256 + e[i];
+  return v >= MIN_RSA_EXPONENT && v <= MAX_RSA_EXPONENT && v % 2 === 1 ? v : null;
+}
+
 function loadJwk(jwk: unknown): LegacyKey {
   if (!isObj(jwk)) throw new PQLError('pql: JWK must be an object');
   for (const m of PRIVATE_MEMBERS) {
@@ -68,10 +82,11 @@ function loadJwk(jwk: unknown): LegacyKey {
   if (jwk.kty === 'RSA') {
     if (jwk.alg !== undefined && jwk.alg !== 'RS256') throw new PQLError('pql: RSA JWK alg must be RS256');
     const n = b64uField(jwk, 'n');
-    b64uField(jwk, 'e');
+    const e = b64uField(jwk, 'e');
     if (n[0] === 0) throw new PQLError('pql: RSA modulus has a leading zero byte');
     const bits = n.length * 8 - Math.clz32(n[0]) + 24;
-    if (bits < MIN_RSA_BITS) throw new PQLError(`pql: RSA keys must be at least ${MIN_RSA_BITS} bits`);
+    if (bits < MIN_RSA_BITS || bits > MAX_RSA_BITS) throw new PQLError(`pql: RSA keys must be ${MIN_RSA_BITS} to ${MAX_RSA_BITS} bits`);
+    if (rsaExponent(e) === null) throw new PQLError('pql: bad RSA exponent');
     const key = crypto.createPublicKey({ key: { kty: 'RSA', n: jwk.n, e: jwk.e } as crypto.webcrypto.JsonWebKey, format: 'jwk' });
     return { kid, alg: 'RS256', key, sigLen: n.length };
   }
@@ -87,11 +102,13 @@ function loadJwk(jwk: unknown): LegacyKey {
 
 /**
  * Load the public keys of a legacy issuer from a JWKS ({"keys": [...]}, JSON text or object).
- * Only RSA (>= 2048 bits, RS256) and EC P-256 (ES256) public keys; private members are refused.
+ * Only RSA (2048 to 8192 bits, odd 3 <= e <= 2^31 - 1, RS256) and EC P-256 (ES256) public keys;
+ * private members are refused. JSON text over MAX_JWKS_BYTES (1 MiB) is rejected before parsing.
  */
 export function loadJwks(input: string | object): LegacyKeys {
   let obj: unknown = input;
   if (typeof input === 'string') {
+    if (overBytes(input, MAX_JWKS_BYTES)) throw new PQLError(`pql: JWKS is larger than ${MAX_JWKS_BYTES} bytes`);
     try {
       obj = JSON.parse(input);
     } catch {
@@ -163,7 +180,7 @@ function verifyInner(token: string, keys: LegacyKeys, opts: VerifyOptions): Lega
   if (typeof opts?.iss !== 'string' || typeof opts?.aud !== 'string') bad();
   const now = opts.now ?? Math.floor(Date.now() / 1000);
   if (!Number.isFinite(now)) bad();
-  if (typeof token !== 'string') bad();
+  if (typeof token !== 'string' || overBytes(token, MAX_JWT_BYTES)) bad();
   const parts = token.split('.');
   if (parts.length !== 3) bad();
   const header = parseJsonObject(parts[0]);

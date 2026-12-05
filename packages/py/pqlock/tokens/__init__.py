@@ -27,7 +27,8 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from .. import _suite as S
-from ..errors import KeysetError, VerifyError
+from .._limits import MAX_TOKEN_BYTES, too_long
+from ..errors import KeysetError, PQLError, VerifyError
 from ..keyset import Keyset
 
 __all__ = [
@@ -45,6 +46,7 @@ __all__ = [
     "DEFAULT_TTL",
     "REF_PREFIX",
     "REF_ID_LEN",
+    "MAX_TOKEN_BYTES",
 ]
 
 _log = logging.getLogger("pqlock")
@@ -82,6 +84,9 @@ def issue(claims: Mapping, keyset: Keyset, *, ttl: int = DEFAULT_TTL, now: int |
     c.setdefault("jti", S.b64u(os.urandom(16)))
     header = {"alg": ALG, "kid": S.b64u(key.kid), "typ": "JWT"}
     signing_input = S.b64u(_json(header)) + "." + S.b64u(_json(c))
+    # A token check() would refuse is never minted (spec/limits.md); 4412 = base64url of the 3309-byte signature.
+    if len(signing_input) + 1 + 4412 > MAX_TOKEN_BYTES:
+        raise PQLError("pql: claims too large for a token")
     sig = S.mldsa65_secret(key.secret).sign(signing_input.encode("ascii"))
     return signing_input + "." + S.b64u(sig)
 
@@ -121,6 +126,8 @@ def _is_int(v: object) -> bool:
 def _check(token: str, keyset: Keyset, iss: str, aud: str, now: int) -> dict:
     if not isinstance(token, str):
         raise ValueError("token must be a string")
+    if too_long(token, MAX_TOKEN_BYTES):
+        raise ValueError("token too long")
     parts = token.split(".")
     if len(parts) != 3:
         raise ValueError("bad token shape")
@@ -211,7 +218,7 @@ class ReferenceToken:
 
 def reference_key(cookie: object) -> str | None:
     """Store key for a cookie value (lowercase hex SHA-256(id)), or None if it is malformed."""
-    if not isinstance(cookie, str) or not _REF_RE.fullmatch(cookie):
+    if not isinstance(cookie, str) or len(cookie) > MAX_TOKEN_BYTES or not _REF_RE.fullmatch(cookie):
         return None
     try:
         rid = S.from_b64u(cookie[len(REF_PREFIX) :])

@@ -21,7 +21,8 @@ from collections.abc import Sequence
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .. import rotate as _rotate
-from ..errors import KeysetError, OpenError
+from .._limits import MAX_PLAINTEXT, too_long
+from ..errors import KeysetError, OpenError, PQLError
 from ..keyset import Keyset
 
 __all__ = ["Context", "Sealer", "Opener", "seal_batch", "open_batch", "aad", "FIELD_OVERHEAD", "MAX_FIELDS"]
@@ -63,13 +64,16 @@ class Sealer:
     def seal(self, context: Context, plaintext: bytes) -> bytes:
         if not isinstance(plaintext, (bytes, bytearray, memoryview)):
             raise TypeError("plaintext must be bytes")
+        if too_long(plaintext, MAX_PLAINTEXT):  # before any copy
+            raise PQLError("pql: seal_batch: plaintext is larger than MAX_PLAINTEXT")
+        plaintext = bytes(plaintext)
         a = aad(self.id, context)
         with self._lock:
             if self._n >= MAX_FIELDS:
                 raise KeysetError("pql: seal_batch: batch is full; start a new batch")
             self._n += 1
         nonce = os.urandom(NONCE_LEN)
-        return bytes([FIELD_VERSION]) + nonce + self._aead.encrypt(nonce, bytes(plaintext), a)
+        return bytes([FIELD_VERSION]) + nonce + self._aead.encrypt(nonce, plaintext, a)
 
 
 class Opener:
@@ -82,6 +86,10 @@ class Opener:
     def open(self, context: Context, field: bytes) -> bytes:
         """Raises OpenError, and only OpenError, on any failure."""
         try:
+            if not isinstance(field, (bytes, bytearray, memoryview)):
+                raise TypeError("field must be bytes")
+            if too_long(field, FIELD_OVERHEAD + MAX_PLAINTEXT):  # before any copy
+                raise ValueError("bad field framing")
             field = bytes(field)
             if len(field) < FIELD_OVERHEAD or field[0] != FIELD_VERSION:
                 raise ValueError("bad field framing")

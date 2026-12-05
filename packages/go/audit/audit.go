@@ -18,6 +18,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/sign"
 )
@@ -148,6 +149,9 @@ type VerifyOptions struct {
 
 // ParseCall strictly decodes a call's JSON: exactly the FORMAT.md members, right types.
 func ParseCall(data []byte) (*Call, error) {
+	if len(data) > pql.MaxAuditCallBytes {
+		return nil, errMalformed
+	}
 	m, err := strictObject(data, []string{"v", "agent", "tool", "args", "args_sha256", "nonce", "ts", "sig"})
 	if err != nil {
 		return nil, err
@@ -237,6 +241,8 @@ type Log struct {
 // NewLog returns an empty log that signs with the primary key of a private sign keyset.
 func NewLog(ks *keyset.Keyset) *Log { return &Log{ks: ks, head: zeroHash} }
 
+var errEventTooLarge = errors.New("pql: audit: event too large for one log line")
+
 // Append signs and chains event (usually JSON text) and returns the new entry.
 func (l *Log) Append(event string, now time.Time) (*Entry, error) {
 	if !utf8.ValidString(event) {
@@ -247,6 +253,11 @@ func (l *Log) Append(event string, now time.Time) (*Entry, error) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// The writer never produces a line that Verify would reject (spec/limits.md): the event is
+	// checked before signing, and the finished line (without its newline) before it is added.
+	if len(event) > pql.MaxAuditLineBytes {
+		return nil, errEventTooLarge
+	}
 	ts := max(now.UnixMilli(), l.lastTS)
 	seq := int64(len(l.lines))
 	msg := EntryMessage(seq, ts, l.head, event)
@@ -261,7 +272,10 @@ func (l *Log) Append(event string, now time.Time) (*Entry, error) {
 	if err := enc.Encode(e); err != nil {
 		return nil, err
 	}
-	l.lines = append(l.lines, buf.Bytes()) // Encode ends the line with "\n"
+	if buf.Len()-1 > pql.MaxAuditLineBytes { // Encode ends the line with "\n"
+		return nil, errEventTooLarge
+	}
+	l.lines = append(l.lines, buf.Bytes())
 	l.head, l.lastTS = e.Hash, ts
 	return e, nil
 }
@@ -305,6 +319,9 @@ func Verify(ks *keyset.Keyset, log []byte, anchor Anchor) Result {
 		return Result{OK: false, Entries: len(lines), Head: prev, FirstBad: i, Reason: r}
 	}
 	for i, line := range lines {
+		if len(line) > pql.MaxAuditLineBytes {
+			return bad(i, "malformed")
+		}
 		e, err := parseEntry(line)
 		switch {
 		case err != nil || e.V != LogVersion || !hex64RE.MatchString(e.Prev) || !hex64RE.MatchString(e.Hash) ||
