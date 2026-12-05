@@ -311,8 +311,10 @@ const TARGETS = {
     run(input) {
       const r = expectOnly(() => keyset.load(input), PQLError);
       if (r.ok) {
-        const once = keyset.serialize(r.value, { secret: true });
-        if (keyset.serialize(keyset.load(once), { secret: true }) !== once) throw new Crash('keyset round trip unstable');
+        // A keyset is all public or all private (spec/keyset.md §4); round-trip it in its own form.
+        const secret = r.value.isPrivate;
+        const once = keyset.serialize(r.value, { secret });
+        if (keyset.serialize(keyset.load(once), { secret }) !== once) throw new Crash('keyset round trip unstable');
       }
     },
     grow: { limit: L.MAX_KEYSET_BYTES, make: (n) => padJson(String(corpus('keyset')[0]), n), check: (t) => mustReject(() => keyset.load(t), PQLError) },
