@@ -1,82 +1,102 @@
-## Bounded inputs everywhere, overflow-free sizes, and the CodeQL alerts fixed
+## Test the glue: Wycheproof in every SDK, cross-SDK differential fuzzing, wider fuzzing, ClusterFuzzLite
 
-Every untrusted input PQL parses now has a fixed maximum size, defined once in
-[`spec/limits.md`](spec/limits.md). The Node, Python and Go SDKs and the `pql` CLI enforce the same
-numbers before any decode, parse, sized allocation or crypto. Wire bytes do not change. Spec:
-[SPEC.md](SPEC.md).
+PQL's risk is not the primitives (they are validated engines) but the glue around them: parsers,
+the compositions in `spec/`, and the way PQL calls each engine. This loop makes that glue the most
+heavily tested part of the project. It adds no crypto and no runtime dependency, and changes no
+product code. Spec: [SPEC.md](SPEC.md).
+
+Stacked on the threat-model-fips PR, whose strict keyset rule (spec/keyset.md §4.1) the
+differential fuzzer depends on. Lands after it.
 
 ### What changed
-- **Limits.**
-  - Each SDK defines named constants, and `MAX_PLAINTEXT` is exported.
-  - The limits are:
-    - `seal` / `seal_batch`: 64 MiB;
-    - envelope: suite minimum + 64 MiB;
-    - `pql1.` text: 89 480 811;
-    - `pqlg.` text: 6 323;
-    - keyset JSON: 1 MiB;
-    - token: 64 KiB;
-    - webhook header: 8 KiB;
-    - JWKS: 1 MiB;
-    - JWT: 64 KiB;
-    - audit call: 512 KiB;
-    - audit line: 1 MiB;
-    - policy: 64 KiB.
-  - Text limits count UTF-8 bytes.
-  - Every failure uses the module's normal error. `open` still has exactly one error.
-- **Bounded reads.** Files and stdin are read up to limit + 1 bytes, never whole:
-  - Go: `keyset.LoadFile`, `policy.LoadFile`, the audit CLI (line by line), `pql` CLI inputs, and `pql verify --release` signatures.
-  - Python: `keyset.load(path)` and `policy`.
-  - TS: `policy.load`.
-- **Overflow-free sizes** (CodeQL `go/allocation-size-overflow` ×2):
-  - Go `UnB64` allocates `n/4*3 + (n%4)*3/4`. It is the same value as before and still branches only on the public length.
-  - The webhook signed-message length sum is guarded before the addition.
-  - `seal`/`seal_batch` allocations are bounded by the plaintext limit.
-- **Writers never produce what readers reject.**
-  - `tokens.issue` refuses a token over 64 KiB.
-  - Audit `append` (all three SDKs) refuses an event whose signed line would exceed 1 MiB. Before this, one large event made the rest of the hash chain unverifiable.
-- **Legacy JWKS.** RSA keys must be 2048 to 8192 bits with an odd exponent, 3 ≤ e ≤ 2^31 − 1, in every SDK. TS and Python previously did not check `e`.
-- **Consistency.**
-  - Python: deeply nested JSON gives the module error, not `RecursionError`.
-  - Python: the policy limit counts UTF-8 bytes.
-  - Python: no input is copied before its size check.
-  - Go: `policy` gets the 64 KiB limit it was missing.
-- **CodeQL `js/insufficient-key-size`.** No test generates a weak key any more. The weak-key rejection tests build synthetic public JWKs: a modulus of k bytes of `0xc3`, and the published P-384 generator point.
-- **CodeQL `js/insufficient-password-hash`.** The uc1 demo checks the password with async `scrypt` and a random salt. Both comparisons are constant time.
-- **CodeQL `py/path-injection`.** `keyset.load(path)` is intended: the caller chooses the path. The docstring now says so, and the read is bounded. I will dismiss the alert with that reason after merge.
-- **OpenSSF Scorecard** workflow: actions pinned by SHA, `read-all` at top, write scopes only on the job. Plus a README badge.
+- **Wycheproof (C2SP) in all three SDKs, on every PR.**
+  - 23 files are vendored gzipped, pinned to one upstream commit, with the SHA-256 of each file in
+    `vectors/wycheproof/MANIFEST.json`.
+  - They cover ML-KEM-768/1024, ML-DSA-44/65/87, X25519, Ed25519, AES-GCM, P-384 ECDH and ECDSA,
+    P-256 ECDSA, HKDF-SHA256/384, and RSA 2048–8192.
+  - Each test group goes through PQL's own wrapper where one exists: ML-KEM and X-Wing, key
+    imports, the Ed25519 small-order check, legacy JWT verify. Otherwise it repeats the engine call
+    with PQL's parameters.
+  - Every `valid` case must pass and every `invalid` case must fail. `acceptable` cases are counted
+    against a commented allow-list. Skips are counted by flag, never silent.
+  - `fetch.sh` re-downloads and accepts a file only if it matches the committed manifest.
+    `--check` (run by `make vectors`) is offline.
+- **Cross-SDK differential fuzzer** (`conformance/diff.mjs`, in `make conformance`).
+  - It mutates valid envelopes, signatures, tokens and keyset files and gives the same bytes to
+    TS, Python and Go.
+  - The three SDKs must agree exactly: accept with the same plaintext, claims or keyset (kids,
+    suites, statuses, the `created` instant), or reject with the module's error.
+  - The producer SDK rotates with the seed. A disagreement saves a replayable case
+    (`--replay DIR`).
+  - It found five ways the SDKs parsed keyset files differently. The threat-model-fips PR closes all of
+    them with one written rule.
+- **Wider fuzzing in every SDK.**
+  - New targets: webhooks, legacy JWKS and JWT, the audit call and log line, policy YAML,
+    `seal_batch` fields, rotate records, streams, and the base64url decoder (against an independent
+    reference).
+  - Every target asserts its module's single-error contract.
+  - Every input with a limit is also grown past it. A huge input must be refused with the module
+    error, never a crash.
+  - The `fuzz` job blocks a merge. Each TS/Python target has its own seed stream, so
+    `--seed S --only X` replays a target built from committed vectors exactly (targets that start
+    from per-run keys replay their mutations, not their keys). A failure prints a replay command
+    and the input (base64), and uploads the inputs as a CI artifact.
+- **Every input limit is pinned at its boundary in all three SDKs.** A same-shaped input at the
+  limit reaches the next step, and one byte over does not. Python uses spies, Go allocation counts
+  and TS the first observable step (kid lookup, context read, header regex). The new TS and Go
+  tests fail if a size check is removed (checked by deleting each check).
+- **ClusterFuzzLite** for the Go targets: on every PR (code-change fuzzing) and daily (batch
+  fuzzing, with a kept corpus). The Dockerfile is pinned by digest and the actions by SHA, with
+  read-only permissions.
+- **Timing:** the dudect harness no longer measures a different code path for each class. Timing
+  runs in its own non-blocking job, because shared runners are noisy.
 
 ### Testing
-- **`make ci` passes locally** on the final commit: lint (incl. `tsc`), unit, vectors, conformance, timing, fuzz and build.
-  - TS: 178 tests.
-  - Python: 154 tests.
-  - Go: 15 packages, plus `cli/` and `fuzz/go`.
-- **Each SDK tests every limit.**
-  - At the limit it is accepted, where building that input is cheap. One over the limit is rejected with the right error.
-  - Multi-byte strings that fit by character count but not by UTF-8 bytes are rejected.
-  - One `MAX_PLAINTEXT + 1` allocation per SDK covers the seal side.
-- **The checks provably run first.**
-  - Over-limit `pql1.`/`pqlg.` text is canonical base64url, so only the length check can reject it.
-  - Over-limit tokens are validly signed (minted without the issue guard).
-  - The Go webhook test uses `AllocsPerRun` to show nothing is split or decoded.
-  - Python uses spies on the decoders.
-  - Each strengthened test was confirmed to fail with its size check removed.
-- **Independent fresh-context reviews: converged.**
-  - Correctness review: 1 important finding and 2 nits, all fixed.
-    - Important: audit writers produced lines that verify rejected.
-    - Nit: some over-limit tests didn't prove the order.
-    - Nit: a copy before the size check.
-  - Security review: no critical or important findings. 4 nits, all fixed. No new oracle, no fail-open path, no constant-time regression, no secrets. All four workflow SHAs match their tags.
-- **Witness:** running on this PR; result posted below.
+- **`make ci` passes locally** on the final commit: lint, unit, vectors, conformance, timing, fuzz
+  and build. It ran on 60f86eb on an otherwise idle machine.
+  - TS: 233 tests. Python: 226 tests. Go: every package, normally and under `GODEBUG=fips140=on`.
+  - **Wycheproof:** 23 files, 5,660 cases, with identical totals in TS, Python and Go: 2,804
+    passed, 2,049 rejected as expected, 288 acceptable (each on the commented allow-list), and 519
+    skipped by counted reason (AES-128/192, expanded ML-KEM keys, and so on).
+  - **Differential fuzzer:** about 111,000 inputs in 10 s across open, verify, check and load, and
+    all three SDKs agreed on every one. Separate 15 s `load` runs from each producer (TS, Python,
+    Go) agreed on about 18,000 accepted keyset files, including the `created` instant.
+  - **Fuzzing:** 0 crashes from the TS and Python fuzzers (17 targets each) and the Go native
+    targets, including the over-limit grows.
+- **The new limit tests are mutation-checked.** Deleting each size check in turn (Go envelope,
+  `seal_batch` field, JWT; TS envelope, field, webhook header) makes its test fail. The product
+  code was restored afterwards.
+- **Independent fresh-context reviews, two rounds:**
+  - **Review of the loop** (1e1736c..77cd02e, as rebased): 3 important findings and 4 nits.
+    - Fuzz failures could not be reproduced in CI.
+    - Several grow-past-limit checks could never fail.
+    - The Wycheproof docs overclaimed that every call went through PQL's own code.
+    - Nits: the `FuzzTextOpen` empty-plaintext oracle hole, `fetch.sh` trusting its download,
+      `created` missing from the differential `load` comparison, and SPEC naming the wrong make
+      target.
+    - All are fixed in 4e72f17.
+  - **Re-review of those fixes** (4e72f17): 2 important findings and 2 nits, all fixed in 60f86eb.
+    - Replay was exact only for targets built from committed vectors. The docs now say so: the
+      engines take no seed for RSA/EC key generation, and PQL writes no key generation of its own.
+    - TS and Go did not pin every limit at its boundary. They do now (see Testing).
+    - Nits: `fetch.sh` could leave a partial file, and the README overstated which legacy-JWT path
+      goes through PQL.
+  - **CI security** (permissions, SHA pins, triggers, Dockerfile digest): no findings in either
+    round.
+- **Witness:** WITNESS
 
 ### Risk
-- **Behavior change, so the next release is 0.2.0.** Inputs over the new limits that 0.1.0 accepted are now rejected. That includes `open` of an envelope sealed by 0.1.0 from more than 64 MiB of plaintext. Fix for such data: open it with 0.1.0, then re-seal it with `stream`. CHANGELOG `Unreleased` records this.
-- **Needs a human reviewer** (`gloop risk`):
-  - `spec/limits.md`, `spec/envelope.md` (§3 step 3 and §4 gain the maximum-length check);
-  - the `seal`/`sign` parsers in all three SDKs;
-  - `.github/workflows/scorecard.yml`.
-- Envelope and signature bytes are unchanged. The spec vectors and the cross-language conformance matrix pass unchanged.
+- **No product code changes.** Under `packages/`, the diff touches only the three Wycheproof
+  runners (test files).
+- **CI cost:** the blocking `fuzz` job adds about 10 minutes per PR. Set `PQL_FUZZTIME` or
+  `PQL_FUZZ_SECONDS` lower if that hurts.
+- **Needs a human reviewer** (`gloop risk`; this loop's own paths, the rest come from the stacked
+  PRs below it):
+  - `.github/workflows/ci.yml`, `cflite_pr.yml`, `cflite_batch.yml`: new jobs, permissions and
+    artifact uploads;
+  - `spec/keyset.md`: one sentence saying the differential fuzzer checks §4.1.
+- **After merge:** add `fuzz` to the required checks of the `main` ruleset.
 
 ### How to revert
-`git revert` the merge commit. No data migration is involved, and nothing is stored differently.
-
-🤖 Generated with [Claude Code](https://claude.com/claude-code)
+`git revert` the merge commit. It removes tests, fuzzers, vendored vectors and CI jobs only. No
+product code, wire format or data is involved.
