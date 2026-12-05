@@ -20,10 +20,23 @@ OUT=${2:-$ROOT/dist/cli-$VERSION}
 case "$VERSION" in v*) echo "VERSION without the v prefix, e.g. 0.1.0"; exit 2 ;; esac
 TARGETS="darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64"
 
+# A signature is permanent: only sign a clean tree that is exactly the release tag.
+if [ -n "${PQL_RELEASE_KEY:-}" ]; then
+  [ -z "$(git status --porcelain)" ] || { echo "release-cli: the working tree is not clean; refusing to sign"; exit 1; }
+  tag_commit=$(git rev-parse -q --verify "refs/tags/v$VERSION^{commit}") || { echo "release-cli: tag v$VERSION does not exist"; exit 1; }
+  [ "$(git rev-parse HEAD)" = "$tag_commit" ] || { echo "release-cli: HEAD is not tag v$VERSION; refusing to sign"; exit 1; }
+fi
+
+# OUT is wiped first, so it must be a new directory or one this script made (it holds pql_* files).
+if [ -e "$OUT" ] && [ -n "$(ls -A "$OUT")" ] && ! ls "$OUT" | grep -q '^pql_'; then
+  echo "release-cli: $OUT exists and is not a previous CLI release output; refusing to delete it"; exit 1
+fi
 rm -rf "$OUT"
 mkdir -p "$OUT"
 STAGE=$(mktemp -d)
-trap 'rm -rf "$STAGE"' EXIT
+ok=0
+# On any failure, nothing half-built or half-signed is left behind.
+trap 'rm -rf "$STAGE"; [ "$ok" = 1 ] || rm -rf "$OUT"' EXIT
 
 # A host binary first: it signs the archives below.
 (cd cli && CGO_ENABLED=0 go build -trimpath -ldflags "-s -w -X main.version=$VERSION" -o "$STAGE/pql-host" .)
@@ -40,9 +53,13 @@ for t in $TARGETS; do
   if [ "$os" = windows ]; then
     (cd "$STAGE" && zip -qr -X "$OUT/$name.zip" "$name")
   else
-    # Reproducible-ish tarball: fixed owner and sorted entries.
-    tar --uid 0 --gid 0 --uname root --gname root -czf "$OUT/$name.tar.gz" -C "$STAGE" "$name" 2>/dev/null \
-      || tar -czf "$OUT/$name.tar.gz" -C "$STAGE" "$name"
+    # Fixed owner, and no macOS extended attributes (GNU tar warns on their pax headers).
+    if tar --version 2>/dev/null | grep -q bsdtar; then
+      COPYFILE_DISABLE=1 tar --no-xattrs --no-mac-metadata --uid 0 --gid 0 --uname root --gname root \
+        -czf "$OUT/$name.tar.gz" -C "$STAGE" "$name"
+    else
+      tar --owner=0 --group=0 --numeric-owner --sort=name -czf "$OUT/$name.tar.gz" -C "$STAGE" "$name"
+    fi
   fi
   echo "built $name"
 done
@@ -59,4 +76,5 @@ if [ -n "${PQL_RELEASE_KEY:-}" ]; then
 else
   echo "PQL_RELEASE_KEY not set: archives are NOT signed (dry run)"
 fi
+ok=1
 ls -l "$OUT"

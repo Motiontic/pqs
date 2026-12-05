@@ -43,7 +43,8 @@ published.**
   - parser fuzzing in all three languages;
   - statistical timing tests;
   - 8 end-to-end use cases against real PostgreSQL and MinIO.
-- **Release artifacts are signed** with the PQL release key (`release/pql-release.public.json`).
+- **The `pql` CLI archives and `SHA256SUMS` on GitHub Releases are signed** with the PQL release
+  key (`release/pql-release.public.json`).
 - **Project documents:** `SECURITY.md` (private reporting, a 90-day disclosure window), the
   Apache-2.0 license, quickstarts, a migration guide and a threat model.
 

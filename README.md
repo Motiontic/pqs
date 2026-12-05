@@ -19,13 +19,14 @@ needs post-quantum protection before then.
 
 | | Install | Requires |
 |---|---|---|
-| Node.js | `npm install pqlock` | Node ≥ 26 (OpenSSL ≥ 3.5) |
+| Node.js | `npm install pqlock` | Node ≥ 26 (OpenSSL ≥ 3.5); TypeScript ≥ 5.0 with `@types/node` for types |
 | Python | `pip install pqlock` | Python ≥ 3.12, cryptography ≥ 47 |
 | Go | `go get github.com/Motiontic/pqs/packages/go@v0.1.0` | Go ≥ 1.27 |
 | CLI | download `pql` from [Releases](https://github.com/Motiontic/pqs/releases) | |
 
 The Go import path says `pqs` because that is the repository's name. It is the same project as
-`pqlock`. Every release artifact is signed with the PQL release key in [release/](release/README.md).
+`pqlock`. The `pql` CLI archives and `SHA256SUMS` on GitHub Releases are signed with the PQL
+release key in [release/](release/README.md).
 
 ## 30 seconds
 
@@ -85,8 +86,8 @@ pql scan --fail-on-vulnerable .           # CI gate: exit 3 while quantum-vulner
   opens and verifies in every other.
 - NIST ACVP vectors for ML-KEM and ML-DSA, parser fuzzing in every language, and statistical timing
   tests on PQL's own compare and parse paths.
-- Eight end-to-end use cases in [usecases/](usecases/) run on every change against real services
-  (PostgreSQL, MinIO): cross-language login tokens, sealed database fields, streamed backups,
+- Eight end-to-end use cases in [usecases/](usecases/) run in a Witness sandbox on every PR,
+  against real services (PostgreSQL, MinIO): cross-language login tokens, sealed database fields, streamed backups,
   release signing, webhooks, hybrid TLS, signed AI-agent tool calls, and a full migration of a
   legacy app.
 

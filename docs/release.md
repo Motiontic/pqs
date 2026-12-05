@@ -28,36 +28,55 @@ A release ships from one commit on `main`:
 
 ## The release (done from a maintainer's machine)
 
-Do these steps in order, on the release commit on `main`.
+Do these steps in order. From step 4 on, work on a clean checkout of the release tag (the CLI
+build refuses anything else):
+
+    git switch --detach vX.Y.Z && [ -z "$(git status --porcelain)" ] && make ci
 
 1. **Green.**
    - `make ci` and `make release-dry-run` pass.
    - GitHub CI is green.
    - All 8 use cases pass on a fresh `witness base-deploy`.
-2. **Tags:**
+2. **Public repository** (first release only; before publishing, so the links on the npm and PyPI
+   pages work):
+   - Set the visibility to public: `gh repo edit Motiontic/pqs --visibility public`.
+   - Turn on private vulnerability reporting. `SECURITY.md` and the issue-template link depend
+     on it.
+   - Turn on secret scanning with push protection, Dependabot alerts and Dependabot security
+     updates.
+   - Protect `main`: no force-push or deletion, changes only through a PR, and the `make ci` check
+     required.
+   - Set the repo description and topics.
+3. **Tags:**
 
        git tag -a vX.Y.Z -m "PQL vX.Y.Z"
        git tag -a packages/go/vX.Y.Z -m "PQL Go SDK vX.Y.Z"
        git push origin vX.Y.Z packages/go/vX.Y.Z
 
-3. **CLI archives**, signed with the private release keyset (it is kept outside the repo; its
-   public half is `release/pql-release.public.json`):
+4. **CLI archives**, signed with the private release keyset. It is kept outside the repo and
+   backed up offline; its public half is `release/pql-release.public.json`.
+   `scripts/release-cli.sh` signs only a clean tree at tag `vX.Y.Z`:
 
        PQL_RELEASE_KEY=~/.config/pql/release-signing.keyset.json scripts/release-cli.sh X.Y.Z
        gh release create vX.Y.Z dist/cli-X.Y.Z/* --title "PQL vX.Y.Z" --notes-file <section of CHANGELOG.md>
 
-4. **npm**, with the maintainer logged in (`npm login`, with 2FA):
+5. **npm**, with the maintainer logged in (`npm login`, with 2FA). `prepack` runs `tsc`, so the
+   dev dependencies must be installed first:
 
-       cd packages/ts && npm publish --access public      # prepack builds dist/
+       cd packages/ts && npm ci && npm publish --access public
 
-5. **PyPI**, using a token in `~/.pypirc`, scoped to the `pqlock` project after the first upload:
+6. **PyPI**, with twine ≥ 6.1 (needed for Metadata 2.4 / License-Expression). Use a token in
+   `~/.pypirc`, scoped to the `pqlock` project after the first upload:
 
        python -m build --outdir dist/py packages/py && twine check dist/py/* && twine upload dist/py/*
 
-6. **Verify from the public registries** in an empty directory:
+7. **Verify from the public registries**, in an empty directory:
    - `npm install pqlock`, `pip install pqlock` and `go get …@vX.Y.Z`;
    - run `scripts/ci/smoke/smoke.mjs` and `scripts/ci/smoke/smoke.py` against them;
-   - run `pql verify --release` on one downloaded archive.
+   - download one CLI archive and run `pql verify --release` on it.
+
+   macOS marks browser downloads as quarantined, and the binaries are not notarized. After
+   verifying, remove the flag with `xattr -d com.apple.quarantine pql`.
 
 ## After a release
 

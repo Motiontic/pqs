@@ -24,7 +24,7 @@ step "release: npm pack (packages/ts; prepack compiles to dist/)"
 (cd packages/ts && npm_config_cache="$TMP/npm-cache" npm pack --pack-destination "$TMP" 2>&1) | tee "$TMP/npm.txt"
 tgz=$(ls "$TMP"/pqlock-*.tgz)
 tar -tzf "$tgz" > "$TMP/npm-files.txt"
-if grep -E '\.ts$|\.key$|\.pem$|\.env' "$TMP/npm-files.txt" | grep -v '\.d\.ts$'; then
+if grep -E '\.ts$|\.key$|\.pem$|\.env|/test/|\.test\.' "$TMP/npm-files.txt" | grep -v '\.d\.ts$'; then
   echo "npm tarball would ship TypeScript sources, tests or secrets"; exit 1
 fi
 grep -qx 'package/dist/index.js' "$TMP/npm-files.txt" && grep -qx 'package/dist/index.d.ts' "$TMP/npm-files.txt" \
@@ -47,6 +47,8 @@ d = pathlib.Path(sys.argv[1])
 for f in sorted(d.iterdir()):
     names = zipfile.ZipFile(f).namelist() if f.suffix == ".whl" else tarfile.open(f).getnames()
     bad = [n for n in names if n.endswith((".key", ".pem", ".env")) or "/.env" in n]
+    if f.suffix == ".whl":  # tests and the fixed-nonce vector helper stay out of the wheel (setup.py)
+        bad += [n for n in names if n.rsplit("/", 1)[-1].startswith("test_") or n.endswith("/_testing.py")]
     print(f"{f.name}: {len(names)} files")
     for n in names:
         print("   ", n)

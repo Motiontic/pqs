@@ -27,6 +27,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: py
         with:
           python-version: "3.12"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -34,7 +35,7 @@ jobs:
           path: |
             .toolchain
             ~/go/pkg/mod
-          key: toolchain-${{ runner.os }}-${{ hashFiles('scripts/toolchain.sh', '**/requirements*.txt', '**/package-lock.json', '**/go.sum') }}
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('scripts/toolchain.sh', '**/requirements*.txt', '**/package-lock.json', '**/go.sum') }}
       - name: toolchain, lint, unit, vectors, conformance, build
         run: make toolchain lint unit vectors conformance build
       - name: release dry run (pack npm + PyPI, install both, smoke-test)
@@ -42,6 +43,8 @@ jobs:
           git config user.name "pql ci"
           git config user.email "ci@invalid"
           make release-dry-run
+      - name: CLI release build (all platforms, unsigned)
+        run: scripts/release-cli.sh 0.0.0 "$RUNNER_TEMP/cli"
 
   # Statistical timing tests and time-boxed random fuzzing are noisy on shared runners: they run
   # on every change but do not block a merge. A real finding still shows up as a failed job.
@@ -55,6 +58,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: py
         with:
           python-version: "3.12"
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -62,6 +66,6 @@ jobs:
           path: |
             .toolchain
             ~/go/pkg/mod
-          key: toolchain-${{ runner.os }}-${{ hashFiles('scripts/toolchain.sh', '**/requirements*.txt', '**/package-lock.json', '**/go.sum') }}
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('scripts/toolchain.sh', '**/requirements*.txt', '**/package-lock.json', '**/go.sum') }}
       - name: timing and fuzz
         run: make toolchain timing fuzz

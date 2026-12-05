@@ -39,7 +39,7 @@ tokens.check(keyset.toPublic(tokenKeys), token, { iss: 'https://login.example', 
 
 Also exported: `stream` (large files), `sealBatch`, `rotate`, `webhooks`, `tls` (hybrid
 X25519MLKEM768), `audit` (hash-chained log), `legacy` (verify old RS256/ES256 tokens while you
-migrate) and `policy`. TypeScript types are included.
+migrate) and `policy`. TypeScript types are included (TypeScript ≥ 5.0, with `@types/node`).
 
 | Suite | Seal | Sign |
 |---|---|---|
