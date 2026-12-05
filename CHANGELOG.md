@@ -20,7 +20,8 @@ wire format.
 ### Changed (behavior)
 - `seal` and `seal_batch` refuse plaintext over 64 MiB (`MAX_PLAINTEXT`); use `stream` for
   larger data. Inputs over the new limits that 0.1.0 accepted are now rejected, so this ships
-  as 0.2.0.
+  as 0.2.0. This includes `open`: an envelope that 0.1.0 sealed from more than 64 MiB of
+  plaintext no longer opens (open it with 0.1.0 and re-seal with `stream`).
 
 ## [0.1.0] - 2026-12-05
 

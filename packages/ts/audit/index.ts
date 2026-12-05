@@ -201,8 +201,8 @@ export class AuditLog {
 
   /** Sign and chain `event` (a string, or a JSON value serialized with JSON.stringify). */
   append(event: unknown, now: number = Date.now()): Entry {
-    const e = buildEntry(this.#keyset, this.#lines.length, Math.max(now, this.#lastTs), this.#head, eventText(event));
-    this.#lines.push(JSON.stringify(e) + '\n');
+    const e = buildEntry(this.#keyset, this.#lines.length, Math.max(now, this.#lastTs), this.#head, boundedEvent(event));
+    this.#lines.push(entryLine(e));
     this.#head = e.hash;
     this.#lastTs = e.ts;
     return e;
@@ -237,9 +237,23 @@ export function append(keyset: Keyset, logText: string, event: unknown, now: num
     prev = last.hash;
     lastTs = last.ts as number;
   }
-  const e = buildEntry(keyset, lines.length, Math.max(now, lastTs), prev, eventText(event));
+  const e = buildEntry(keyset, lines.length, Math.max(now, lastTs), prev, boundedEvent(event));
   const base = logText.length && !logText.endsWith('\n') ? logText + '\n' : logText;
-  return base + JSON.stringify(e) + '\n';
+  return base + entryLine(e);
+}
+
+// The writer never produces a line that verify would reject (spec/limits.md): the event is checked
+// before signing, and the finished line (without its newline) before it is added.
+function boundedEvent(event: unknown): string {
+  const ev = eventText(event);
+  if (overBytes(ev, MAX_AUDIT_LINE_BYTES)) throw new PQLError('pql: audit: event too large for one log line');
+  return ev;
+}
+
+function entryLine(e: Entry): string {
+  const line = JSON.stringify(e);
+  if (overBytes(line, MAX_AUDIT_LINE_BYTES)) throw new PQLError('pql: audit: event too large for one log line');
+  return line + '\n';
 }
 
 export interface Anchor {

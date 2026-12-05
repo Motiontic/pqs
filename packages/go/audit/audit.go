@@ -241,6 +241,8 @@ type Log struct {
 // NewLog returns an empty log that signs with the primary key of a private sign keyset.
 func NewLog(ks *keyset.Keyset) *Log { return &Log{ks: ks, head: zeroHash} }
 
+var errEventTooLarge = errors.New("pql: audit: event too large for one log line")
+
 // Append signs and chains event (usually JSON text) and returns the new entry.
 func (l *Log) Append(event string, now time.Time) (*Entry, error) {
 	if !utf8.ValidString(event) {
@@ -251,6 +253,11 @@ func (l *Log) Append(event string, now time.Time) (*Entry, error) {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
+	// The writer never produces a line that Verify would reject (spec/limits.md): the event is
+	// checked before signing, and the finished line (without its newline) before it is added.
+	if len(event) > pql.MaxAuditLineBytes {
+		return nil, errEventTooLarge
+	}
 	ts := max(now.UnixMilli(), l.lastTS)
 	seq := int64(len(l.lines))
 	msg := EntryMessage(seq, ts, l.head, event)
@@ -265,7 +272,10 @@ func (l *Log) Append(event string, now time.Time) (*Entry, error) {
 	if err := enc.Encode(e); err != nil {
 		return nil, err
 	}
-	l.lines = append(l.lines, buf.Bytes()) // Encode ends the line with "\n"
+	if buf.Len()-1 > pql.MaxAuditLineBytes { // Encode ends the line with "\n"
+		return nil, errEventTooLarge
+	}
+	l.lines = append(l.lines, buf.Bytes())
 	l.head, l.lastTS = e.Hash, ts
 	return e, nil
 }

@@ -251,10 +251,17 @@ def _event_text(event: object) -> str:
 def _entry_line(keyset: Keyset, seq: int, ts: int, prev: str, event: str) -> tuple[str, str]:
     if not _is_safe_int(ts):
         raise PQLError("pql: audit: bad timestamp")
+    # The writer never produces a line that verify would reject (spec/limits.md): the event is
+    # checked before signing, and the finished line (without its newline) before it is returned.
+    if too_long(event, MAX_AUDIT_LINE_BYTES):
+        raise PQLError("pql: audit: event too large for one log line")
     msg = entry_message(seq, ts, prev, event)
     h = _sha256_hex(msg)
     e = {"v": LOG_VERSION, "seq": seq, "ts": ts, "prev": prev, "event": event, "hash": h, "sig": _sign.to_text(_sign.sign(msg, keyset))}
-    return json.dumps(e, separators=(",", ":"), ensure_ascii=False) + "\n", h
+    line = json.dumps(e, separators=(",", ":"), ensure_ascii=False)
+    if too_long(line, MAX_AUDIT_LINE_BYTES):
+        raise PQLError("pql: audit: event too large for one log line")
+    return line + "\n", h
 
 
 class AuditLog:
@@ -301,7 +308,7 @@ def append(log_text: str, event: object, keyset: Keyset, now_ms: int | None = No
     lines = _split_lines(log_text)
     prev, last_ts = ZERO_HASH, 0
     if lines:
-        last = _strict_object(lines[-1], _ENTRY_KEYS)
+        last = None if too_long(lines[-1], MAX_AUDIT_LINE_BYTES) else _strict_object(lines[-1], _ENTRY_KEYS)
         if last is None or last["seq"] != len(lines) - 1 or not isinstance(last["hash"], str) or _HEX64_RE.fullmatch(last["hash"]) is None or not _is_safe_int(last["ts"]):
             raise PQLError("pql: audit: the last entry is malformed")
         prev, last_ts = last["hash"], last["ts"]

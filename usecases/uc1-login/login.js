@@ -29,19 +29,22 @@ const DEMO_PASSWORD = process.env.PQL_UC1_DEMO_PASSWORD || 'uc1-demo-password'; 
 const MAX_BODY = 4096;
 
 // Demo password check, done the way a real service should: a slow, salted password hash (scrypt
-// from node:crypto, async so it never blocks the event loop) and a constant-time compare. The salt is
-// random per process because the only account is the in-memory demo user.
+// from node:crypto, async so it never blocks the event loop) and constant-time compares. Only the
+// password is hashed slowly, once per attempt; the username is compared as a SHA-256 digest. The salt
+// is random per process because the only account is the in-memory demo user. A real service also
+// rate-limits login attempts (out of scope for this demo).
 const SCRYPT_SALT = crypto.randomBytes(16);
 const scrypt = (s) => new Promise((resolve, reject) =>
   crypto.scrypt(String(s), SCRYPT_SALT, 32, (err, key) => (err ? reject(err) : resolve(key))));
-const USER_HASH = scrypt(DEMO_USER);
+const digest = (s) => crypto.createHash('sha256').update(String(s)).digest();
+const USER_DIGEST = digest(DEMO_USER);
 const PASSWORD_HASH = scrypt(DEMO_PASSWORD);
 
 async function credentialsOk(body) {
   if (!body || typeof body.username !== 'string' || typeof body.password !== 'string') return false;
   if (body.username.length > 256 || body.password.length > 256) return false;
-  const [user, pass] = await Promise.all([scrypt(body.username), scrypt(body.password)]);
-  const userOk = crypto.timingSafeEqual(user, await USER_HASH);
+  const pass = await scrypt(body.password);
+  const userOk = crypto.timingSafeEqual(digest(body.username), USER_DIGEST);
   const passOk = crypto.timingSafeEqual(pass, await PASSWORD_HASH);
   return userOk && passOk;
 }

@@ -55,9 +55,26 @@ func TestCLIFileLimits(t *testing.T) {
 	}
 	os.WriteFile(sig, []byte(text+"\r\n"), 0o600)
 	must(t, run(t, "", "verify", "-k", pub, "--sig", sig, msg))
+	if len(text) != pql.MaxSigText {
+		t.Fatalf("PQL-HIGH text signature is %d bytes, want MaxSigText", len(text))
+	}
 	os.WriteFile(sig, []byte(text+"\r\n\n"), 0o600)
 	if r := run(t, "", "verify", "-k", pub, "--sig", sig, msg); r.code != ExitFail || strings.TrimSpace(r.stderr) != pql.ErrVerify.Error() {
 		t.Fatalf("signature file over the limit: %+v", r)
+	}
+	// No valid signature file of MaxSigText + 3 bytes exists (textForm trims one "\r\n" only), so
+	// the result above cannot tell the size limit from the text parser. The order can: verify reads
+	// the signature before the message, so with a missing message file a signature within the
+	// limit reaches the message read and reports its error, while one over the limit is refused
+	// first with the plain verify error.
+	missing := filepath.Join(d, "missing")
+	os.WriteFile(sig, []byte(text+"\r\n"), 0o600)
+	if r := run(t, "", "verify", "-k", pub, "--sig", sig, missing); r.code == ExitOK || !strings.Contains(r.stderr, "missing") {
+		t.Fatalf("control: a signature within the limit should reach the message read: %+v", r)
+	}
+	os.WriteFile(sig, []byte(text+"\r\n\n"), 0o600)
+	if r := run(t, "", "verify", "-k", pub, "--sig", sig, missing); r.code != ExitFail || strings.TrimSpace(r.stderr) != pql.ErrVerify.Error() {
+		t.Fatalf("signature file over the limit was not refused before the message read: %+v", r)
 	}
 
 	big := filepath.Join(d, "big.json")

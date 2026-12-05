@@ -53,3 +53,20 @@ func TestLogLineLimit(t *testing.T) {
 		}
 	}
 }
+
+// Append never produces a line that Verify would reject.
+func TestAppendRefusesOversizedLine(t *testing.T) {
+	keys(t)
+	l := NewLog(agentKS)
+	for _, n := range []int{pql.MaxAuditLineBytes + 1, pql.MaxAuditLineBytes - 100} {
+		if _, err := l.Append(strings.Repeat("x", n), time.Time{}); !errors.Is(err, errEventTooLarge) {
+			t.Fatalf("event of %d bytes: got %v", n, err)
+		}
+	}
+	if _, err := l.Append("ok", time.Time{}); err != nil {
+		t.Fatal(err)
+	}
+	if r := Verify(agentPublic, l.Bytes(), Anchor{}); !r.OK {
+		t.Fatalf("verify: %+v", r)
+	}
+}

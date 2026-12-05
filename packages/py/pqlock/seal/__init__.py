@@ -20,7 +20,7 @@ import os
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .. import _suite as S
-from .._limits import MAX_PLAINTEXT, MAX_SEAL_TEXT
+from .._limits import MAX_PLAINTEXT, MAX_SEAL_TEXT, too_long
 from ..errors import KeysetError, OpenError, PQLError
 from ..keyset import Keyset
 
@@ -92,9 +92,9 @@ def seal(plaintext: bytes, keyset: Keyset) -> bytes:
     """Seal ``plaintext`` (at most MAX_PLAINTEXT bytes; larger data uses pqlock.stream) to the
     keyset's primary key. Returns the binary PQL1 envelope."""
     key = _seal_key(keyset)
+    if isinstance(plaintext, (bytes, bytearray, memoryview)) and too_long(plaintext, MAX_PLAINTEXT):
+        raise PQLError("pql: plaintext is larger than MAX_PLAINTEXT; use pqlock.stream")  # before any copy
     pt = _as_bytes(plaintext, "plaintext")
-    if len(pt) > MAX_PLAINTEXT:
-        raise PQLError("pql: plaintext is larger than MAX_PLAINTEXT; use pqlock.stream")
     kem_ct, ss = S.kem_encaps(key.suite_id, key.public)
     return _seal_with(key.suite_id, key.kid, pt, kem_ct, ss, os.urandom(NONCE_LEN))
 
@@ -112,6 +112,8 @@ def open(envelope: bytes | str, keyset: Keyset) -> bytes:  # noqa: A001 - spec v
 
 
 def _open(envelope: bytes | str, keyset: Keyset) -> bytes:
+    if isinstance(envelope, (bytes, bytearray, memoryview)) and too_long(envelope, max(min_len(s) for s in S.SUITE_IDS) + MAX_PLAINTEXT):
+        raise ValueError("too long")  # before any copy; the exact per-suite bound follows
     env = from_text(envelope) if isinstance(envelope, str) else _as_bytes(envelope, "envelope")
     if len(env) < 7:
         raise ValueError("truncated")

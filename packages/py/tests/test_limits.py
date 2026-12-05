@@ -275,10 +275,6 @@ class Policy(unittest.TestCase):
                 policy.load(Path(d, "missing.yaml"))
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class TokenIssueLimit(unittest.TestCase):
     def test_issue_refuses_token_check_would_reject(self):
         ks = keyset.create("token")
@@ -286,3 +282,24 @@ class TokenIssueLimit(unittest.TestCase):
             tokens.issue({"iss": "i", "aud": "a", "sub": "s", "pad": "x" * 70000}, ks)
         tok = tokens.issue({"iss": "i", "aud": "a", "sub": "s", "pad": "x" * 1000}, ks)
         self.assertEqual(tokens.check(tok, ks, iss="i", aud="a")["sub"], "s")
+
+
+MAX_LINE = _limits.MAX_AUDIT_LINE_BYTES
+
+
+class AuditWriterLimit(unittest.TestCase):
+    def test_writer_never_produces_a_line_verify_rejects(self):
+        ks = keyset.create("sign")
+        log = audit.AuditLog(ks)
+        with self.assertRaises(PQLError):
+            log.append("x" * (MAX_LINE + 1))
+        with self.assertRaises(PQLError):  # event fits, but the signed line would not
+            log.append("x" * (MAX_LINE - 100))
+        with self.assertRaises(PQLError):
+            audit.append("", "x" * (MAX_LINE - 100), ks)
+        log.append("ok")
+        self.assertTrue(audit.verify(log.text(), keyset.public(ks)).ok)
+
+
+if __name__ == "__main__":
+    unittest.main()

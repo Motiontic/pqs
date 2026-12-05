@@ -169,3 +169,14 @@ test('audit log: a line of MAX_AUDIT_LINE_BYTES verifies, one byte more is malfo
   assert.equal((r as { reason: string }).reason, 'malformed');
   assert.throws(() => audit.append(logKs, at + ' \n', 'next', NOW), PQLError);
 });
+
+test('audit writers never produce a line that verify rejects', () => {
+  const max = audit.MAX_AUDIT_LINE_BYTES;
+  const log = new audit.AuditLog(logKs);
+  assert.throws(() => log.append('x'.repeat(max + 1)), PQLError);
+  assert.throws(() => log.append('x'.repeat(max - 100)), PQLError); // the event fits, the signed line would not
+  assert.throws(() => audit.append(logKs, '', 'x'.repeat(max - 100)), PQLError);
+  log.append('ok');
+  assert.equal(log.length, 1);
+  assert.equal(audit.verify(logPub, log.text()).ok, true);
+});

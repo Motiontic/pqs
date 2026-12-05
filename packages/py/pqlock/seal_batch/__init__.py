@@ -21,7 +21,7 @@ from collections.abc import Sequence
 from cryptography.hazmat.primitives.ciphers.aead import AESGCM
 
 from .. import rotate as _rotate
-from .._limits import MAX_PLAINTEXT
+from .._limits import MAX_PLAINTEXT, too_long
 from ..errors import KeysetError, OpenError, PQLError
 from ..keyset import Keyset
 
@@ -64,9 +64,9 @@ class Sealer:
     def seal(self, context: Context, plaintext: bytes) -> bytes:
         if not isinstance(plaintext, (bytes, bytearray, memoryview)):
             raise TypeError("plaintext must be bytes")
-        plaintext = bytes(plaintext)
-        if len(plaintext) > MAX_PLAINTEXT:
+        if too_long(plaintext, MAX_PLAINTEXT):  # before any copy
             raise PQLError("pql: seal_batch: plaintext is larger than MAX_PLAINTEXT")
+        plaintext = bytes(plaintext)
         a = aad(self.id, context)
         with self._lock:
             if self._n >= MAX_FIELDS:
@@ -88,8 +88,10 @@ class Opener:
         try:
             if not isinstance(field, (bytes, bytearray, memoryview)):
                 raise TypeError("field must be bytes")
+            if too_long(field, FIELD_OVERHEAD + MAX_PLAINTEXT):  # before any copy
+                raise ValueError("bad field framing")
             field = bytes(field)
-            if len(field) < FIELD_OVERHEAD or len(field) > FIELD_OVERHEAD + MAX_PLAINTEXT or field[0] != FIELD_VERSION:
+            if len(field) < FIELD_OVERHEAD or field[0] != FIELD_VERSION:
                 raise ValueError("bad field framing")
             return self._aead.decrypt(field[1 : 1 + NONCE_LEN], field[1 + NONCE_LEN :], aad(self.id, context))
         except Exception as e:
