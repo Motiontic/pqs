@@ -76,7 +76,7 @@ It never implements primitive math, and it adds no runtime dependencies beyond t
   - Strict parsers: canonical base64url, exact lengths per suite, unknown fields rejected.
   - Keyset files parse by one rule in every SDK ([spec/keyset.md](../spec/keyset.md) §4.1): valid
     UTF-8, no BOM, exact member names that appear once, no `null`, `pql_keyset` written `0`, a real
-    `created` time. A file loads in every SDK or in none.
+    `created` time. A file loads in every SDK or in none, and the differential fuzzer checks it.
   - Every input has a maximum size ([spec/limits.md](../spec/limits.md)), checked before any decode, parse or allocation.
   - Files are read bounded, and size arithmetic cannot overflow.
   - Coverage is in [How it is tested](#how-it-is-tested).
@@ -94,7 +94,9 @@ It never implements primitive math, and it adds no runtime dependencies beyond t
 |---|---|---|
 | Spec vectors and the cross-language matrix (seal/sign in each SDK, open/verify in each) | `spec/vectors`, `conformance/` | every PR (`make ci`) |
 | NIST ACVP vectors for ML-KEM and ML-DSA | `timing/acvp` | every PR |
-| Fuzzing of the parsers that take untrusted input, in every SDK | `fuzz/` | every PR |
+| **Differential fuzzing**: mutated envelopes, signatures, tokens and keyset files go to all three SDKs, which must give the same answer (accept with the same output, or reject) | `conformance/diff.mjs` | every PR |
+| **Wycheproof** (C2SP) vectors for every primitive PQL calls, through the same calls PQL makes in production | `vectors/wycheproof/` | every PR |
+| **Fuzzing** of every parser that takes untrusted input, in every SDK, including inputs grown past their limits | `fuzz/` | every PR (blocking), and daily with ClusterFuzzLite |
 | FIPS-mode restrictions (Go under `GODEBUG=fips140=on`; TS and Python through a test-only engine-state hook) | `packages/*/fips` | every PR |
 | Statistical timing tests | `timing/` | every PR (non-blocking: shared runners are noisy) |
 | 8 end-to-end use cases against real PostgreSQL and MinIO | `usecases/`, Witness | every PR |
@@ -141,7 +143,7 @@ approved algorithms and runs inside the validated module the engine provides.
 ## Out of scope
 
 - **Engine bugs.** PQL inherits the security of OpenSSL, pyca `cryptography` and Go's standard
-  library. ACVP vectors run through each engine on every PR. They are known-answer
+  library. Wycheproof and ACVP vectors run through each engine on every PR. They are known-answer
   and edge-case tests, not a proof.
 - **Compromised host.** An attacker who can read process memory or the secret store has the keys.
   - Go: PQL clears shared secrets, data keys and seed expansions once used.
@@ -175,7 +177,8 @@ approved algorithms and runs inside the validated module the engine provides.
 - PQL-HIGH relies on P-384 in addition to ML-KEM-1024 / ML-DSA-87. PQL-CNSA has no classical
   fallback if ML-KEM or ML-DSA is broken classically.
 - Some engine paths can't be exercised through every SDK: ML-KEM decapsulation with an expanded
-  key, and derandomized encapsulation. Seed-only APIs have no way to call them.
+  key, and derandomized encapsulation. Seed-only APIs have no way to call them. The Wycheproof
+  runners print how many cases each SDK skips and why.
 - `pql.policy.yaml` enforces only `fips`. `suite`, `legacy`, `rotate_every` and `cbom` record
   decisions; PQL does not act on them yet.
 

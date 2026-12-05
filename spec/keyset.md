@@ -73,7 +73,8 @@ from the file is the only way to stop it opening/verifying; there is no `destroy
 
 ### 4.1 Strict parsing
 
-Every SDK parses a keyset file by the same rules, so a file either loads everywhere or nowhere.
+Every SDK parses a keyset file by the same rules, so a file either loads everywhere or nowhere. The
+cross-SDK differential fuzzer (`conformance/diff.mjs`) checks this on every PR.
 
 - The file is valid UTF-8 without a byte-order mark.
 - Member names are matched exactly and case-sensitively. A member not listed in this section is
