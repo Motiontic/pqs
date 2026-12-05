@@ -23,7 +23,7 @@ How it differs from the first draft, and why:
   (`.toolchain/bin/python3` runs it), and `npm ci` runs wherever a `package-lock.json` is tracked.
 - **No `backing` containers.** Witness has no Postgres/MinIO service type, but a service is any
   command, so the real servers run as services of their own: `uc2-postgres` and `uc3-minio` (below).
-  There is no `migrationPaths`: uc2 runs its own migrations against `uc2-postgres`, and no
+  `migrationPaths` is empty: uc2 runs its own migrations against `uc2-postgres`, and no
   provider database branch is created, so nothing else can supply a `DATABASE_URL`.
 - **No `secrets` list.** Secrets are set with `witness secrets`, encrypted on the device. PQL needs
   three, all random and used only inside the deployment: `PGPASSWORD` (the `uc2-postgres` superuser,

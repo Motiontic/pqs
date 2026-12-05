@@ -2,6 +2,7 @@
   "repo": "Motiontic/pqs",
   "targetBranch": "main",
   "deployable": true,
+  "migrationPaths": [],
   "wiring": {
     "PORT": "{{port}}",
     "PQL_DEPLOYMENT": "{{deployment}}",
