@@ -121,7 +121,7 @@ def wh_verifier():
     return webhooks.Verifier([WH_KEY.public], cache=webhooks.ReplayCache(), clock=lambda: T0)
 
 
-LG = {"iss": "https://legacy.example", "aud": "pql-fuzz", "now": T0}
+LG = {"iss": "https://legacy.example", "aud": "pql-fuzz", "now": T0, "policy": policy.load("legacy: verify-only\n")}
 _ec = ec.generate_private_key(ec.SECP256R1())
 _rsa = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 _ecn, _rsn = _ec.public_key().public_numbers(), _rsa.public_key().public_numbers()

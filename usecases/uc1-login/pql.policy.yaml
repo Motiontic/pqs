@@ -1,0 +1,4 @@
+# uc1-api policy. Old ES256 tokens from the retired IdP stay readable (read-only sessions) until
+# the longest one expires; then set legacy: deny (the default) and delete the legacy path.
+suite: PQL-DEFAULT
+legacy: verify-only

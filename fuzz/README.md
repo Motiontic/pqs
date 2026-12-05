@@ -20,7 +20,7 @@ encodings (JSON whitespace, escapes, member order) "unmodified" means "with the 
 | keyset; `FuzzKeysetLoad` | keyset JSON | `load` fails only with the keyset error; a loaded keyset re-serializes byte-stably |
 | webhook; `FuzzWebhookVerify` | `PQL-Webhook-Signature` header and body, both mutated | `Verifier.verify` returns the kid only for the known delivery; otherwise `WebhookError` / `*webhooks.Error` (matches the verify error) |
 | legacy-jwks; `FuzzLegacyJWKS` | JWKS JSON | `loadJwks` / `load_jwks` / `LoadJWKS` fails only with the PQL error and never returns an empty key set |
-| legacy-jwt; `FuzzLegacyJWT` | RS256 / ES256 JWT text | `verifyJwt` returns claims only for the known tokens; otherwise exactly the verify error |
+| legacy-jwt; `FuzzLegacyJWT` | RS256 / ES256 JWT text | `verifyJwt` (with a `legacy: verify-only` policy) returns claims only for the known tokens; otherwise exactly the verify error |
 | audit-call; `FuzzAuditCall` | signed tool call JSON | `parseCall` + `verifyCall` fail only with `CallError` (Go: the audit parse error, then `*audit.CallError`); accept only the known call's content |
 | audit-log; `FuzzAuditLog` | audit log (JSON Lines), with and without an anchor | `verify` never throws; `ok` only for the known chain (anchored) or a prefix of it (unanchored); a failure names one of the documented reasons |
 | policy; `FuzzPolicyLoad` | policy YAML | `parse` / `load` / `Load` fail only with the policy error; a loaded policy holds only allowed values |

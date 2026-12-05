@@ -105,7 +105,7 @@ const WH_BODY = Buffer.from('{"event":"invoice.paid","id":42}');
 const WH_HEADER = webhooks.sign(WH_KEY, WH_BODY, T0);
 const whInput = (h, b) => Buffer.concat([Buffer.from(h, 'utf8'), Buffer.from('\n'), b]);
 
-const LG = { iss: 'https://legacy.example', aud: 'pql-fuzz', now: T0 };
+const LG = { iss: 'https://legacy.example', aud: 'pql-fuzz', now: T0, policy: policy.parse('legacy: verify-only\n') };
 const ecPair = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
 const rsaPair = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
 const ecJwk = { ...ecPair.publicKey.export({ format: 'jwk' }), kid: 'ec-1', alg: 'ES256', use: 'sig' };

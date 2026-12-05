@@ -26,6 +26,9 @@ class Policy(unittest.TestCase):
         self.assertEqual(p, policy.Policy("PQL-DEFAULT", False, "verify-only", 90 * 86400, "./cbom.json"))
 
     def test_defaults(self) -> None:
+        # Same defaults as TS policy.DEFAULTS and Go policy.Default(): legacy verification is off.
+        self.assertEqual(policy.DEFAULT, policy.Policy("PQL-DEFAULT", False, "deny", None, None))
+        self.assertEqual(policy.load("suite: PQL-HIGH\n").legacy, "deny")
         self.assertEqual(policy.load(""), policy.DEFAULT)
         self.assertEqual(policy.load("# only a comment\n\n"), policy.DEFAULT)
 

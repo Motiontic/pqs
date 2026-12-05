@@ -406,10 +406,13 @@ type legacyFx struct {
 	opts   legacy.Options
 }
 
+// legacyOn turns legacy JWT verification on (the default policy says deny).
+var legacyOn = must(policy.Load([]byte("legacy: verify-only\n")))
+
 var lgFx = sync.OnceValue(func() *legacyFx {
 	g := gen()
 	lf := &legacyFx{jwks: g.JWKS, keys: must(legacy.LoadJWKS(g.JWKS[0])), tokens: map[string]bool{}, list: g.JWTs,
-		opts: legacy.Options{Iss: legacyIss, Aud: legacyAud, Now: T0}}
+		opts: legacy.Options{Iss: legacyIss, Aud: legacyAud, Policy: legacyOn, Now: T0}}
 	for _, t := range g.JWTs {
 		lf.tokens[t] = true
 	}

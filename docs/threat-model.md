@@ -58,7 +58,7 @@ It never implements primitive math, and it adds no runtime dependencies beyond t
   - There is no negotiation: the suite comes from the bytes and must match the key.
   - `keyset.add` without a suite keeps the primary key's suite.
   - `tokens.check` accepts only `ML-DSA-65` and rejects `none`, RS256, ES256 and `crit`.
-  - Classical JWTs are readable only through the separate `legacy` module, which only verifies, and only RS256 (2048–8192-bit, odd e) and ES256.
+  - Classical JWTs are readable only through the separate `legacy` module, which only verifies, and only RS256 (2048–8192-bit, odd e) and ES256. It is off by default: it refuses unless the app passes a policy that says `legacy: verify-only`.
 
 **Replay attacker.**
 - Promise: a captured webhook delivery or signed tool call is accepted at most once inside its freshness window.
@@ -180,7 +180,7 @@ approved algorithms and runs inside the validated module the engine provides.
 - Some engine paths can't be exercised through every SDK: ML-KEM decapsulation with an expanded
   key, and derandomized encapsulation. Seed-only APIs have no way to call them. The Wycheproof
   runners print how many cases each SDK skips and why.
-- `pql.policy.yaml` enforces only `fips`. `suite`, `legacy`, `rotate_every` and `cbom` record
+- `pql.policy.yaml` enforces `fips` and `legacy`. `suite`, `rotate_every` and `cbom` record
   decisions; PQL does not act on them yet.
 
 ## Reporting

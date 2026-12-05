@@ -71,6 +71,15 @@ wire format.
   never prints its seed. Use the `tokens` package rather than the field.
 - Asking for secrets from a public keyset (`serialize(ks, {secret: true})`, `dump(ks,
   secret=True)`, `MarshalSecret`) fails instead of writing the public form.
+- **Legacy JWT verification is off unless the policy turns it on.** `legacy.verifyJwt` /
+  `legacy.verify_jwt` / `legacy.VerifyJwt` take the app's policy (`policy` option; Go
+  `Options.Policy`) and refuse unless it says `legacy: verify-only`. With no policy they
+  refuse, because the default is `deny`. The refusal is the policy error (TS `PQLError`,
+  Python `PolicyError`, Go `pql.ErrPolicy` via `legacy.ErrLegacyOff`), never the verify error.
+  To keep reading old tokens, put `legacy: verify-only` in `pql.policy.yaml` and pass the
+  loaded policy.
+- Python: the policy default for `legacy` is now `deny`, as in TS and Go (it was
+  `verify-only`).
 
 ### Security
 - Go keys, keysets and every private-key type print `secret: <redacted>` with every `fmt` verb

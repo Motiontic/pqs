@@ -18,12 +18,24 @@ import (
 	pql "github.com/Motiontic/pqs/packages/go"
 	"github.com/Motiontic/pqs/packages/go/internal/core"
 	"github.com/Motiontic/pqs/packages/go/keyset"
+	"github.com/Motiontic/pqs/packages/go/policy"
 	"github.com/Motiontic/pqs/packages/go/tokens"
 )
 
 const iss, aud = "https://old-idp.test", "api.test"
 
 var now = time.Unix(1_800_000_000, 0)
+
+// verifyOnly turns legacy verification on; every verifying test passes it.
+var verifyOnly = mustPolicy("legacy: verify-only\n")
+
+func mustPolicy(s string) *policy.Policy {
+	p, err := policy.Load([]byte(s))
+	if err != nil {
+		panic(err)
+	}
+	return p
+}
 
 func enc(v any) string { b, _ := json.Marshal(v); return core.B64(b) }
 
@@ -97,7 +109,7 @@ func TestLegacy(t *testing.T) {
 		t.Fatal(err)
 	}
 	claims := map[string]any{"iss": iss, "sub": "u1", "aud": aud, "iat": now.Unix(), "exp": now.Unix() + 600}
-	o := Options{Iss: iss, Aud: aud, Now: now}
+	o := Options{Iss: iss, Aud: aud, Policy: verifyOnly, Now: now}
 
 	for name, tok := range map[string]string{
 		"es256":       jwt(t, map[string]any{"alg": "ES256", "kid": "old-ec"}, claims, ecK),
@@ -151,7 +163,7 @@ func TestLegacy(t *testing.T) {
 	if _, err := VerifyJwt(good, nil, o); !errors.Is(err, pql.ErrVerify) {
 		t.Error("nil keys accepted")
 	}
-	// tokens.Check never accepts a classical token
+	// tokens.Check never accepts a classical token, even with legacy verification on
 	pqKid := core.B64(pqKS.Primary().Kid[:])
 	cl := jwt(t, map[string]any{"alg": "ES256", "kid": pqKid}, claims, ecK)
 	if _, err := tokens.Check(pqKS, cl, tokens.CheckOptions{Iss: iss, Aud: aud, Now: now}); !errors.Is(err, pql.ErrVerify) {
@@ -184,5 +196,39 @@ func TestLoadJWKSRejects(t *testing.T) {
 		if _, err := LoadJWKS(b); err == nil {
 			t.Errorf("%s loaded", name)
 		}
+	}
+}
+
+func TestVerifyJwtOffUnlessPolicySaysVerifyOnly(t *testing.T) {
+	ecK, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	jwks, _ := json.Marshal(map[string]any{"keys": []any{ecJWK(&ecK.PublicKey, map[string]any{"kid": "old-ec"})}})
+	keys, err := LoadJWKS(jwks)
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := map[string]any{"iss": iss, "sub": "u1", "aud": aud, "iat": now.Unix(), "exp": now.Unix() + 600}
+	good := jwt(t, map[string]any{"alg": "ES256", "kid": "old-ec"}, claims, ecK)
+	if policy.Default().Legacy != policy.LegacyDeny {
+		t.Fatal("default policy must deny legacy")
+	}
+	refused := map[string]*policy.Policy{
+		"nil policy":        nil,
+		"policy.Default()":  policy.Default(),
+		"empty policy file": mustPolicy(""),
+		"explicit deny":     mustPolicy("legacy: deny\n"),
+		"zero Policy":       {},
+		"wrong case":        {Legacy: "Verify-Only"},
+	}
+	for name, p := range refused {
+		// Refused before the token is read: a malformed or oversized token gets the same error.
+		for _, tok := range []string{good, "not a jwt", strings.Repeat("A", pql.MaxJWTBytes+1)} {
+			c, err := VerifyJwt(tok, keys, Options{Iss: iss, Aud: aud, Policy: p, Now: now})
+			if c != nil || !errors.Is(err, pql.ErrPolicy) || !errors.Is(err, ErrLegacyOff) || errors.Is(err, pql.ErrVerify) {
+				t.Errorf("%s: got %v, %v", name, c, err)
+			}
+		}
+	}
+	if c, err := VerifyJwt(good, keys, Options{Iss: iss, Aud: aud, Policy: verifyOnly, Now: now}); err != nil || c["sub"] != "u1" {
+		t.Fatalf("verify-only: %v", err)
 	}
 }

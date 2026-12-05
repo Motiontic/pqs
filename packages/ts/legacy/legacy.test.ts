@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import { PQLError, PQLVerifyError } from '../errors.ts';
 import * as keyset from '../keyset/index.ts';
+import * as policy from '../policy/index.ts';
 import * as tokens from '../tokens/index.ts';
 import * as legacy from './index.ts';
 
@@ -13,7 +14,9 @@ const ecJwk = { ...ec.publicKey.export({ format: 'jwk' }), kid: 'old-ec', alg: '
 const rsaJwk = { ...rsa.publicKey.export({ format: 'jwk' }), kid: 'old-rsa' };
 const keys = legacy.loadJwks({ keys: [ecJwk, rsaJwk] });
 const now = 1_800_000_000;
-const opts = { iss: 'https://old-idp.test', aud: 'api.test', now };
+// Legacy verification is off unless the policy turns it on; every verifying test passes this policy.
+const verifyOnly = policy.parse('legacy: verify-only\n');
+const opts = { iss: 'https://old-idp.test', aud: 'api.test', now, policy: verifyOnly };
 const claims = { iss: opts.iss, sub: 'u1', aud: opts.aud, iat: now, exp: now + 600 };
 
 const enc = (o: unknown) => Buffer.from(JSON.stringify(o)).toString('base64url');
@@ -112,7 +115,6 @@ test('verifyJwt fails closed with one error type', () => {
     assert.throws(() => legacy.verifyJwt(t, keys, opts), PQLVerifyError, name);
   }
   assert.throws(() => legacy.verifyJwt(good, {} as never, opts), PQLVerifyError);
-  assert.throws(() => legacy.verifyJwt(good, keys, undefined as never), PQLVerifyError);
   assert.throws(() => legacy.verifyJwt(42 as never, keys, opts), PQLVerifyError);
   // skew boundary
   assert.ok(legacy.verifyJwt(jwt({ alg: 'ES256' }, { ...claims, exp: now - 59 }, ec.privateKey), keys, opts));
@@ -150,4 +152,33 @@ test('tokens.check never accepts a classical token, even one legacy accepts', ()
   const kid = Buffer.from(ks.primary.kid, 'hex').toString('base64url');
   const t = jwt({ alg: 'ES256', kid }, claims, ec.privateKey);
   assert.throws(() => tokens.check(ks, t, opts), PQLVerifyError);
+});
+
+test('verifyJwt is off unless the policy says legacy: verify-only', () => {
+  const good = jwt({ alg: 'ES256', kid: 'old-ec' }, claims, ec.privateKey);
+  const off = { name: 'PQLError', message: /legacy token verification is off/ };
+  const refused: [string, unknown][] = [
+    ['default policy (DEFAULTS)', policy.DEFAULTS],
+    ['empty policy file', policy.parse('')],
+    ['explicit legacy: deny', policy.parse('legacy: deny\n')],
+    ['no policy option', undefined],
+    ['null policy', null],
+    ['policy without legacy', {}],
+    ['wrong case', { legacy: 'Verify-Only' }],
+  ];
+  assert.equal(policy.DEFAULTS.legacy, 'deny');
+  for (const [name, p] of refused) {
+    const o = { iss: opts.iss, aud: opts.aud, now, policy: p } as legacy.VerifyOptions;
+    assert.throws(() => legacy.verifyJwt(good, keys, o), off, name);
+    // Refused before the token is read: a malformed or oversized token gets the same policy error.
+    assert.throws(() => legacy.verifyJwt('not a jwt', keys, o), off, name);
+    assert.throws(() => legacy.verifyJwt('a'.repeat(legacy.MAX_JWT_BYTES + 1), keys, o), off, name);
+    assert.throws(() => legacy.verifyJwt(good, keys, o), (e: unknown) => !(e instanceof PQLVerifyError), name);
+  }
+  assert.throws(() => legacy.verifyJwt(good, keys, undefined as never), off);
+  assert.throws(() => legacy.verifyJwt(good, keys, { iss: opts.iss, aud: opts.aud, now }), off);
+  // A throwing getter on the options counts as deny, never as a crash or a verify.
+  const trap = { iss: opts.iss, aud: opts.aud, now, get policy(): never { throw new Error('boom'); } };
+  assert.throws(() => legacy.verifyJwt(good, keys, trap), off);
+  assert.equal(legacy.verifyJwt(good, keys, opts).sub, 'u1');
 });

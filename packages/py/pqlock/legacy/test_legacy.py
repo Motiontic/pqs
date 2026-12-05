@@ -10,11 +10,13 @@ from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
 from cryptography.hazmat.primitives.asymmetric.utils import decode_dss_signature
 
 from pqlock import _suite as S
-from pqlock import keyset, legacy, tokens
-from pqlock.errors import PQLError, VerifyError
+from pqlock import keyset, legacy, policy, tokens
+from pqlock.errors import PolicyError, PQLError, VerifyError
 
 NOW = 1_800_000_000
 ISS, AUD = "https://old-idp.test", "api.test"
+# Legacy verification is off unless the policy turns it on; every verifying test passes this policy.
+VERIFY_ONLY = policy.load("legacy: verify-only\n")
 
 
 def b64(o) -> str:
@@ -70,7 +72,7 @@ class Legacy(unittest.TestCase):
         cls.claims = {"iss": ISS, "sub": "u1", "aud": AUD, "iat": NOW, "exp": NOW + 600}
 
     def verify(self, t):
-        return legacy.verify_jwt(t, self.keys, iss=ISS, aud=AUD, now=NOW)
+        return legacy.verify_jwt(t, self.keys, iss=ISS, aud=AUD, policy=VERIFY_ONLY, now=NOW)
 
     def test_es256_and_rs256_verify(self) -> None:
         self.assertEqual(self.verify(jwt({"alg": "ES256", "kid": "old-ec"}, self.claims, self.ec))["sub"], "u1")
@@ -148,12 +150,33 @@ class Legacy(unittest.TestCase):
             with self.subTest(name=name), self.assertRaises(VerifyError):
                 self.verify(t)
         with self.assertRaises(VerifyError):
-            legacy.verify_jwt(good, object(), iss=ISS, aud=AUD, now=NOW)  # type: ignore[arg-type]
+            legacy.verify_jwt(good, object(), iss=ISS, aud=AUD, policy=VERIFY_ONLY, now=NOW)  # type: ignore[arg-type]
         with self.assertRaises(VerifyError):
-            legacy.verify_jwt(42, self.keys, iss=ISS, aud=AUD, now=NOW)  # type: ignore[arg-type]
+            legacy.verify_jwt(42, self.keys, iss=ISS, aud=AUD, policy=VERIFY_ONLY, now=NOW)  # type: ignore[arg-type]
         self.assertTrue(self.verify(jwt({"alg": "ES256"}, {**self.claims, "exp": NOW - 59}, self.ec)))
 
+    def test_off_unless_policy_says_verify_only(self) -> None:
+        good = jwt({"alg": "ES256", "kid": "old-ec"}, self.claims, self.ec)
+        self.assertEqual(policy.DEFAULT.legacy, "deny")
+        refused = {
+            "no policy": {},
+            "None": {"policy": None},
+            "DEFAULT": {"policy": policy.DEFAULT},
+            "empty policy file": {"policy": policy.load("")},
+            "explicit deny": {"policy": policy.load("legacy: deny\n")},
+            "not a Policy": {"policy": {"legacy": "verify-only"}},
+        }
+        for name, kw in refused.items():
+            for tok in (good, "not a jwt", "A" * (legacy.MAX_JWT_BYTES + 1), 42):
+                # Refused before the token is read: a malformed or oversized token gets the same error.
+                with self.subTest(name=name, tok=str(tok)[:20]), self.assertRaisesRegex(PolicyError, "legacy token verification is off"):
+                    legacy.verify_jwt(tok, self.keys, iss=ISS, aud=AUD, now=NOW, **kw)  # type: ignore[arg-type]
+        self.assertFalse(issubclass(PolicyError, VerifyError))
+        self.assertEqual(self.verify(good)["sub"], "u1")
+
     def test_tokens_check_never_accepts_classical(self) -> None:
+        # Even with legacy verification on, tokens.check never reads a classical token.
+        self.assertEqual(self.verify(jwt({"alg": "ES256"}, self.claims, self.ec))["sub"], "u1")
         ks = keyset.create("token")
         t = jwt({"alg": "ES256", "kid": S.b64u(ks.primary.kid)}, self.claims, self.ec)
         with self.assertRaises(VerifyError):

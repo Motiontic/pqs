@@ -3,7 +3,7 @@
 // Fields (from the PQL PRD, section 8 "Developer experience"):
 //   suite: PQL-DEFAULT        # PQL-DEFAULT | PQL-HIGH | PQL-CNSA (spec/suites.md)
 //   fips: false               # true = turn on pql.fips (FIPS mode); fails unless node:crypto is in FIPS mode
-//   legacy: verify-only       # verify-only (old classical data readable, never created) | deny
+//   legacy: deny              # deny (default) | verify-only: legacy.verifyJwt may read old classical tokens
 //   rotate_every: 90d         # optional; <n>s|m|h|d
 //   cbom: ./cbom.json         # optional; where the CBOM is written
 //
