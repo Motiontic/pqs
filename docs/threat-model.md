@@ -95,8 +95,9 @@ It never implements primitive math, and it adds no runtime dependencies beyond t
 | Spec vectors and the cross-language matrix (seal/sign in each SDK, open/verify in each) | `spec/vectors`, `conformance/` | every PR (`make ci`) |
 | NIST ACVP vectors for ML-KEM and ML-DSA | `timing/acvp` | every PR |
 | **Differential fuzzing**: mutated envelopes, signatures, tokens and keyset files go to all three SDKs, which must give the same answer (accept with the same output, or reject) | `conformance/diff.mjs` | every PR |
-| **Wycheproof** (C2SP) vectors for every primitive PQL calls, through the same calls PQL makes in production | `vectors/wycheproof/` | every PR |
-| **Fuzzing** of every parser that takes untrusted input, in every SDK, including inputs grown past their limits | `fuzz/` | every PR (blocking), and daily with ClusterFuzzLite |
+| **Wycheproof** (C2SP) vectors for every primitive PQL calls, through PQL's own wrappers where it has one, else the engine call with PQL's parameters | `vectors/wycheproof/` | every PR |
+| **Fuzzing** of every parser that takes untrusted input, in every SDK, including huge inputs past each limit (refused with the module error, never a crash) | `fuzz/` | every PR (blocking), and daily with ClusterFuzzLite |
+| Each input limit's exact boundary (the limit accepted, one byte more rejected before decoding) | unit tests in each SDK | every PR |
 | FIPS-mode restrictions (Go under `GODEBUG=fips140=on`; TS and Python through a test-only engine-state hook) | `packages/*/fips` | every PR |
 | Statistical timing tests | `timing/` | every PR (non-blocking: shared runners are noisy) |
 | 8 end-to-end use cases against real PostgreSQL and MinIO | `usecases/`, Witness | every PR |

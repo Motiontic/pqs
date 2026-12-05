@@ -2,8 +2,11 @@
 // mutation (Go's fuzzing engine caps its own inputs well below most limits). For every input with
 // a spec/limits.md limit, a known-valid input is padded to exactly the limit (where padding keeps
 // it valid: JSON or YAML whitespace, which proves the boundary is inclusive) and then to limit+1,
-// +2 and +16, which must fail with the module's normal error. The limits are the SDK's own pql.Max*
-// constants, never numbers written here. Runs with `go test .` (the seed replay step of make fuzz).
+// +2 and +16, which must fail with the module's normal error. For signed or authenticated inputs
+// (tokens, JWTs, webhook headers, binary envelopes, batch fields) the padded input is invalid anyway,
+// so those checks show only that a huge input is refused cleanly; the exact boundary of every limit
+// is pinned by the SDK unit tests (packages/go/*/limits_test.go). The limits are the SDK's own
+// pql.Max* constants, never numbers written here. Runs with `go test .` (the seed replay step of make fuzz).
 //
 // This file is a _test.go file that is not the fuzz file, so ClusterFuzzLite's build never compiles
 // it; it may use anything from package testing.

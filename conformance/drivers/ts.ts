@@ -92,7 +92,10 @@ async function batch(cfg: {
         h = sha256(canon(tokens.check(need(tokKs), data.toString('utf8'), { iss: cfg.iss, aud: cfg.aud, now: cfg.now })));
       } else if (q.op === 'load') {
         const k = keyset.load(data);
-        h = sha256(canon({ purpose: k.purpose, keys: k.keys.map((x) => ({ kid: x.kid, suite: x.suite, status: x.status, secret: x.hasSecret })) }));
+        // created is compared as YYYY-MM-DDTHH:MM:SS.nnnnnnnnnZ (fraction padded to 9 digits), so the
+        // SDKs must agree on the instant, not just on accepting the file.
+        const created = (c: string) => { const [s, f = ''] = c.slice(0, -1).split('.'); return `${s}.${f.padEnd(9, '0')}Z`; };
+        h = sha256(canon({ purpose: k.purpose, keys: k.keys.map((x) => ({ kid: x.kid, suite: x.suite, status: x.status, created: created(x.created), secret: x.hasSecret })) }));
       } else {
         throw new Error(`driver: unknown op ${q.op}`);
       }

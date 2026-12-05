@@ -1,7 +1,9 @@
 """Wycheproof runner for the Python SDK (vectors/wycheproof, C2SP/wycheproof testvectors_v1, pinned).
 
-Every test group goes through the wrapper (or, where PQL inlines it, the exact pyca/cryptography call)
-that PQL uses in production, so a wrong flag, encoding or check in PQL's call fails here:
+Each test group goes through PQL's own wrapper where one exists, so a wrong flag, encoding or check
+there fails here. Where PQL inlines the pyca/cryptography call, the runner repeats that call with PQL's
+algorithm and parameters: that tests the engine, not PQL's copy of the call, which the spec vectors
+and the three-SDK conformance matrix pin instead. Per primitive:
 
     ML-KEM-1024          _suite.cnsa_kem_secret / cnsa_encaps / cnsa_decaps (PQL-CNSA)
     ML-KEM-768           _suite.xwing_encaps / xwing_decaps (X-Wing is PQL's only ML-KEM-768 use)

@@ -135,7 +135,13 @@ def batch(cfg: dict) -> None:
                 h = _sha(canon(claims))
             elif op == "load":
                 k = keyset.load(data)
-                keys = [{"kid": x.kid.hex(), "suite": x.suite, "status": x.status, "secret": x.secret is not None} for x in k.keys]
+                # created as YYYY-MM-DDTHH:MM:SS.nnnnnnnnnZ, so the SDKs must agree on the instant.
+                def created(c):
+                    s, _, f = c[:-1].partition(".")
+                    return f"{s}.{f.ljust(9, '0')}Z"
+
+                keys = [{"kid": x.kid.hex(), "suite": x.suite, "status": x.status, "created": created(x.created),
+                         "secret": x.secret is not None} for x in k.keys]
                 h = _sha(canon({"purpose": k.purpose, "keys": keys}))
             else:
                 raise LookupError(f"driver: unknown op {op}")

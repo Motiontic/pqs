@@ -547,10 +547,16 @@ func FuzzTextOpen(f *testing.F) {
 			if err.Error() != pql.ErrOpen.Error() {
 				t.Fatalf("open text returned %v, want exactly ErrOpen", err)
 			}
+			if pt != nil {
+				t.Fatal("plaintext returned with an error")
+			}
 			return
 		}
+		// Look the envelope up with ok: a missing entry reads as "", which equals the hex of an
+		// empty plaintext, so a modified envelope opening to nothing would otherwise pass.
 		bin, derr := seal.Decode(text)
-		if derr != nil || fx.envelopes[hex.EncodeToString(bin)] != hex.EncodeToString(pt) {
+		want, ok := fx.envelopes[hex.EncodeToString(bin)]
+		if derr != nil || !ok || want != hex.EncodeToString(pt) {
 			t.Fatal("a modified text envelope opened")
 		}
 	})

@@ -10,7 +10,9 @@ succeeds only for an unmodified known-valid input (or, where the format has equi
 such as JSON whitespace, only with the known content). Keys are the labelled test keys in
 spec/vectors plus keys generated in memory at start; no private key is committed. The "grow past
 the limit" mutation pads a valid input to limit+1..limit+16 (pqlock._limits constants) and asserts
-the module error; 64 MiB-class limits are grown once per run. Anything else is a crash: the input
+the module error; 64 MiB-class limits are grown once per run. Only JSON/YAML padding keeps an input
+otherwise valid; for signed or authenticated inputs this shows that a huge input is refused cleanly,
+and the SDK unit tests pin each limit's exact boundary. Anything else is a crash: the input
 is written to the crash directory and the exit code is 1.
 """
 
@@ -40,7 +42,14 @@ ap.add_argument("--seed", default=os.environ.get("PQL_FUZZ_SEED") or os.urandom(
 ap.add_argument("--only", default=os.environ.get("PQL_FUZZ_ONLY", ""))
 args = ap.parse_args()
 ONLY = [x for x in args.only.split(",") if x]
+# Each target gets its own stream, seed XOR SHA-256(name), so `--seed S --only X` replays target X
+# exactly however long the earlier targets ran.
 R = random.Random(int(args.seed, 16))
+
+
+def reseed(name):
+    R.seed(int(args.seed, 16) ^ int.from_bytes(hashlib.sha256(name.encode()).digest()[:8], "big"))
+
 CRASH_DIR = os.environ.get("PQL_FUZZ_CRASH_DIR") or os.path.join(tempfile.gettempdir(), "pql-fuzz-crashers")
 
 
@@ -536,7 +545,10 @@ def write_crash(name, inp, e):
     path = os.path.join(CRASH_DIR, f"py-{name}-{hashlib.sha256(raw).hexdigest()[:16]}")
     with open(path, "wb") as f:
         f.write(raw)
-    print(f"CRASH {name}: {e} (input: {path})")
+    # The log must be enough to reproduce: the seed, the target and the input itself (base64).
+    more = "…" if len(raw) > 4096 else ""
+    print(f"CRASH {name}: {e}\n  replay: python3 fuzz/py/fuzz.py --seed {args.seed} --only {name.removesuffix('-grow')}\n"
+          f"  input ({len(raw)} bytes, saved to {path}): {base64.b64encode(raw[:4096]).decode()}{more}")
 
 
 print(f"fuzz py: seed={args.seed} seconds/target={args.seconds}")
@@ -544,6 +556,7 @@ failed = 0
 for t in TARGETS:
     if ONLY and t.name not in ONLY:
         continue
+    reseed(t.name)
     pool = t.seeds
     deadline = time.monotonic() + args.seconds
     # Grow cadence: once per run for the 64 MiB-class limits, else every ~limit/1024 executions.

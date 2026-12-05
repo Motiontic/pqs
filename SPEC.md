@@ -25,9 +25,13 @@ except a test-only export if a runner cannot reach a wrapper otherwise), `timing
    `aes_gcm_test`, `ecdh_secp384r1_test`, `ecdsa_secp384r1_sha512_p1363_test`,
    `ecdsa_secp256r1_sha256_p1363_test`, `hkdf_sha256_test`, `hkdf_sha384_test`,
    `rsa_signature_{2048,3072,4096,8192}_sha256_test`.
-2. **Runners in all three SDKs**, run by `make vectors`: each test group goes through the same
-   wrapper or engine call PQL uses in production (as listed in the recon of each module), so a
-   wrong flag, encoding or check in PQL's call fails the test. Every `valid` case must pass, every
+2. **Runners in all three SDKs**, run by `make unit` (`make vectors` checks the vendored hashes): each
+   test group goes through PQL's own wrapper where one exists, so a wrong flag, encoding or check
+   there fails the test. Where PQL inlines the engine call inside a larger function (composite
+   halves, AES-GCM in seal, the HKDF key schedule, ML-DSA-44 with the webhook context), the runner
+   repeats the call with PQL's parameters; PQL's copy is pinned by `spec/vectors` and the
+   conformance matrix instead (review finding: exporting those halves would change product code on
+   the crypto path, which this loop does not own). Every `valid` case must pass, every
    `invalid` case must be rejected; `acceptable` cases are recorded per SDK with an explicit,
    commented allow-list. Cases an engine API cannot express (for example expanded-key decaps in a
    seed-only API) are skipped by flag name with a count printed, never silently. Each runner checks
@@ -37,7 +41,9 @@ except a test-only export if a runner cannot reach a wrapper otherwise), `timing
    rotate record, stream reader, and the base64url decoder (round trip and canonical rejection). Every
    target asserts the module's single-error contract. Mutators gain a "grow past the limit" mutation
    (repeat or pad an input to just over its `spec/limits.md` limit) for targets with a limit, and the
-   targets assert the module error.
+   targets assert the module error. For signed or authenticated inputs the padded input is invalid
+   anyway, so this shows a huge input is refused cleanly; the exact boundary of each limit is pinned
+   by the SDK unit tests (harden-limits).
 4. **Differential fuzzing.** A driver mutates valid envelopes, signatures, tokens and keysets (seeded,
    reproducible, `PQL_DIFF_SECONDS` time box) and asks all three SDKs to open, verify, check or load
    the same bytes. The three must agree exactly on accept or reject (and on the plaintext or claims
@@ -48,7 +54,8 @@ except a test-only export if a runner cannot reach a wrapper otherwise), `timing
    crash); `cflite_batch.yml` runs longer batch fuzzing on a schedule and keeps a corpus. Actions
    pinned by SHA, minimal permissions.
 6. **CI layout.** In `ci.yml`, fuzzing becomes blocking (it is deterministic in its seeds and
-   bounded), timing stays non-blocking (it is noisy on shared runners). Wycheproof and differential
+   bounded; each TS/Python target has its own seed stream, and failing inputs are printed and uploaded
+   as a CI artifact), timing stays non-blocking (it is noisy on shared runners). Wycheproof and differential
    tests run in the blocking job.
 7. `make ci` green; Witness 8/8; docs (`fuzz/README.md`, `timing/README.md` or a new
    `vectors/wycheproof/README.md`) say what runs where; CHANGELOG `Unreleased` lists it.

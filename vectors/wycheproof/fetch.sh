@@ -1,6 +1,11 @@
 #!/usr/bin/env bash
-# Reproduce vectors/wycheproof/*.json.gz from C2SP/wycheproof at the pinned commit and (re)write
-# MANIFEST.json. With --check, only verify the vendored files against MANIFEST.json.
+# Vendored Wycheproof vectors (C2SP/wycheproof testvectors_v1 at the pinned commit).
+#   fetch.sh            re-download every file and accept it only if its SHA-256 matches the
+#                       committed MANIFEST.json; nothing is replaced on a mismatch.
+#   fetch.sh --check    verify the vendored *.json.gz against MANIFEST.json, offline: same commit,
+#                       exactly the files listed below, no extra .json.gz, every hash equal.
+#   fetch.sh --update   after changing COMMIT or FILES on purpose: download and rewrite
+#                       MANIFEST.json from what was downloaded. Review the diff.
 set -euo pipefail
 cd "$(dirname "$0")"
 COMMIT=c0cfeee0654850a5f407628a00381e6e685227cd
@@ -14,26 +19,55 @@ FILES=(
   rsa_signature_2048_sha256_test rsa_signature_3072_sha256_test rsa_signature_4096_sha256_test rsa_signature_8192_sha256_test
 )
 sha() { if command -v sha256sum >/dev/null; then sha256sum | cut -d' ' -f1; else shasum -a 256 | cut -d' ' -f1; fi; }
+mode=${1:-fetch}
 
-if [ "${1:-}" = "--check" ]; then
-  python3 - <<'PY'
-import gzip, hashlib, json, sys
+if [ "$mode" = "--check" ]; then
+  COMMIT=$COMMIT FILES="${FILES[*]}" python3 - <<'PY'
+import glob, gzip, hashlib, json, os, sys
 m = json.load(open("MANIFEST.json"))
-bad = [f for f, h in m["files"].items() if hashlib.sha256(gzip.open(f + ".json.gz").read()).hexdigest() != h]
-print("wycheproof: %d files, commit %s, %s" % (len(m["files"]), m["commit"][:12], "MISMATCH " + " ".join(bad) if bad else "hashes ok"))
-sys.exit(1 if bad else 0)
+want = sorted(os.environ["FILES"].split())
+problems = []
+if m.get("commit") != os.environ["COMMIT"]:
+    problems.append("manifest commit %s != fetch.sh COMMIT" % m.get("commit"))
+if sorted(m["files"]) != want:
+    problems.append("manifest files differ from fetch.sh FILES")
+extra = sorted(set(f[: -len(".json.gz")] for f in glob.glob("*.json.gz")) - set(want))
+if extra:
+    problems.append("unlisted files: " + " ".join(extra))
+for f in want:
+    try:
+        h = hashlib.sha256(gzip.open(f + ".json.gz").read()).hexdigest()
+    except OSError as e:
+        problems.append("%s: %s" % (f, e))
+        continue
+    if h != m["files"].get(f):
+        problems.append("MISMATCH " + f)
+print("wycheproof: %d files, commit %s, %s" % (len(want), os.environ["COMMIT"][:12], "; ".join(problems) or "hashes ok"))
+sys.exit(1 if problems else 0)
 PY
   exit
 fi
+case "$mode" in fetch|--update) ;; *) echo "usage: fetch.sh [--check|--update]" >&2; exit 2 ;; esac
 
+tmp=$(mktemp -d "${TMPDIR:-/tmp}/wycheproof.XXXXXX")
+trap 'rm -rf "$tmp"' EXIT
 entries=()
 for f in "${FILES[@]}"; do
-  curl -fsSL "https://raw.githubusercontent.com/C2SP/wycheproof/$COMMIT/testvectors_v1/$f.json" -o "$f.json"
-  h=$(sha < "$f.json")
-  gzip -9 -n -f "$f.json"
+  curl -fsSL "https://raw.githubusercontent.com/C2SP/wycheproof/$COMMIT/testvectors_v1/$f.json" -o "$tmp/$f.json"
+  h=$(sha < "$tmp/$f.json")
+  if [ "$mode" = fetch ]; then
+    want=$(python3 -c 'import json,sys; print(json.load(open("MANIFEST.json"))["files"].get(sys.argv[1], ""))' "$f")
+    [ "$h" = "$want" ] || { echo "wycheproof: $f does not match MANIFEST.json (got $h); nothing replaced" >&2; exit 1; }
+  fi
   entries+=("\"$f\": \"$h\"")
 done
-{ printf '{\n  "source": "https://github.com/C2SP/wycheproof/tree/%s/testvectors_v1",\n  "commit": "%s",\n  "files": {\n' "$COMMIT" "$COMMIT"
-  for i in "${!entries[@]}"; do printf '    %s%s\n' "${entries[$i]}" "$([ "$i" -lt $((${#entries[@]}-1)) ] && echo ,)"; done
-  printf '  }\n}\n'; } > MANIFEST.json
-echo "fetched ${#FILES[@]} files at $COMMIT"
+# Every download is verified (or, with --update, accepted) before any vendored file changes.
+for f in "${FILES[@]}"; do gzip -9 -n -c "$tmp/$f.json" > "$f.json.gz"; done
+if [ "$mode" = --update ]; then
+  { printf '{\n  "source": "https://github.com/C2SP/wycheproof/tree/%s/testvectors_v1",\n  "commit": "%s",\n  "files": {\n' "$COMMIT" "$COMMIT"
+    for i in "${!entries[@]}"; do printf '    %s%s\n' "${entries[$i]}" "$([ "$i" -lt $((${#entries[@]}-1)) ] && echo ,)"; done
+    printf '  }\n}\n'; } > MANIFEST.json
+  echo "fetched ${#FILES[@]} files at $COMMIT and rewrote MANIFEST.json"
+else
+  echo "fetched ${#FILES[@]} files at $COMMIT; all match MANIFEST.json"
+fi

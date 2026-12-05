@@ -1,9 +1,13 @@
 # Wycheproof vectors
 
 Test vectors from [C2SP/wycheproof](https://github.com/C2SP/wycheproof) (`testvectors_v1`), vendored
-gzipped so CI never needs the network. They check PQL's *glue*: every test group goes through the
-wrapper, or where PQL inlines it the exact engine call, that PQL uses in production, so a wrong flag,
-encoding or check in PQL's call fails the test. PQL implements no primitive math, and neither do the
+gzipped so CI never needs the network. Each test group goes through PQL's own wrapper where one
+exists (ML-KEM and X-Wing encaps/decaps, key imports, the Ed25519 small-order check, legacy JWT
+verify), so a wrong flag, encoding or check there fails the test. Where PQL inlines the engine call
+inside a larger function (the composite signature halves, AES-GCM in seal, the HKDF key schedule,
+ML-DSA-44 with the webhook context), the runner repeats the call with PQL's algorithm and parameters
+and the vector's own context. That tests the engine, not PQL's copy of the call; PQL's composed
+calls are pinned by `spec/vectors` and the three-SDK conformance matrix. PQL implements no primitive math, and neither do the
 runners.
 
 ## What is vendored

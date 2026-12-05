@@ -27,9 +27,12 @@
 //                             non-canonical / padded / foreign-alphabet text rejected, same result
 //                             through seal.fromText (PQLOpenError) and sign.fromText (PQLVerifyError)
 // "Grow past the limit": for every target with a spec/limits.md limit, the driver now and then pads
-// a valid input to limit+1..limit+16 (the SDK's own constants) and asserts the module error. Padding
-// is chosen to keep the input otherwise valid where it can (JSON or YAML whitespace), so a missing
-// limit check shows up as an acceptance. 64 MiB-class limits are grown once per run.
+// a valid input to limit+1..limit+16 (the SDK's own constants) and asserts the module error. Where
+// padding keeps the input otherwise valid (JSON or YAML whitespace: keyset, JWKS, audit, policy), a
+// missing limit check shows up as an acceptance. For signed or authenticated inputs (envelopes,
+// tokens, JWTs, webhook headers, batch fields) the padded input is invalid anyway, so these show
+// only that a huge input is refused cleanly; the SDK unit tests pin each limit's exact boundary.
+// 64 MiB-class limits are grown once per run.
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -51,8 +54,13 @@ const ONLY = (args.only ?? process.env.PQL_FUZZ_ONLY ?? '').split(',').filter(Bo
 const CRASH_DIR = process.env.PQL_FUZZ_CRASH_DIR ?? path.join(os.tmpdir(), 'pql-fuzz-crashers');
 
 // ---- deterministic PRNG (xorshift64*), so a crash reproduces with --seed ----
-let st = BigInt('0x' + SEED.padStart(16, '0').slice(-16)) || 1n;
+// Each target gets its own stream, seed XOR SHA-256(name), so `--seed S --only X` replays target X
+// exactly however long the earlier targets ran.
 const M64 = (1n << 64n) - 1n;
+let st = 1n;
+const reseed = (name) => {
+  st = (BigInt('0x' + SEED.padStart(16, '0').slice(-16)) ^ BigInt('0x' + crypto.createHash('sha256').update(name).digest('hex').slice(0, 16))) || 1n;
+};
 function rnd32() {
   st ^= st >> 12n; st ^= (st << 25n) & M64; st ^= st >> 27n;
   return Number(((st * 0x2545f4914f6cdd1dn) & M64) >> 32n);
@@ -457,12 +465,14 @@ const crash = (name, input, e) => {
   const raw = Buffer.isBuffer(input) ? input : Buffer.from(input, 'utf8');
   const f = path.join(CRASH_DIR, `ts-${name}-${crypto.createHash('sha256').update(raw).digest('hex').slice(0, 16)}`);
   fs.writeFileSync(f, raw);
-  console.log(`CRASH ${name}: ${e.message} (input: ${f})`);
+  // The log must be enough to reproduce: the seed, the target and the input itself (base64).
+  console.log(`CRASH ${name}: ${e.message}\n  replay: node fuzz/ts/fuzz.mjs --seed ${SEED} --only ${name.replace(/-grow$/, '')}\n  input (${raw.length} bytes, saved to ${f}): ${raw.subarray(0, 4096).toString('base64')}${raw.length > 4096 ? '…' : ''}`);
   failed++;
 };
 console.log(`fuzz ts: seed=${SEED} seconds/target=${SECONDS}`);
 for (const [name, t] of Object.entries(TARGETS)) {
   if (ONLY.length && !ONLY.includes(name)) continue;
+  reseed(name);
   const pool = t.seeds;
   if (pool.length === 0) throw new Error(`no seeds for ${name}`);
   const deadline = Date.now() + SECONDS * 1000;

@@ -471,7 +471,9 @@ func op1(q *batchReq, sealKs, signKs, tok *keyset.Keyset, cfg *batchConfig) (str
 		}
 		keys := make([]any, 0, len(k.Keys))
 		for _, x := range k.Keys {
-			keys = append(keys, map[string]any{"kid": x.KidHex(), "suite": x.Suite.String(), "status": string(x.Status), "secret": x.HasSecret()})
+			// created as YYYY-MM-DDTHH:MM:SS.nnnnnnnnnZ, so the SDKs must agree on the instant.
+			created := x.Created.UTC().Format("2006-01-02T15:04:05.000000000Z")
+			keys = append(keys, map[string]any{"kid": x.KidHex(), "suite": x.Suite.String(), "status": string(x.Status), "created": created, "secret": x.HasSecret()})
 		}
 		s, err := canon(map[string]any{"purpose": string(k.Purpose), "keys": keys})
 		if err != nil {
