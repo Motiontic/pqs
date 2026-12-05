@@ -10,3 +10,7 @@ if have go; then
 else
   skip "vectors (go): go not installed"
 fi
+# Wycheproof: the vendored files must match the pinned upstream hashes. The per-SDK runners
+# (packages/*/…wycheproof…) run with each SDK's unit tests and re-check the hashes themselves.
+step "vectors: wycheproof manifest"
+bash vectors/wycheproof/fetch.sh --check

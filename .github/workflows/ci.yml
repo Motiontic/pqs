@@ -46,10 +46,33 @@ jobs:
       - name: CLI release build (all platforms, unsigned)
         run: scripts/release-cli.sh 0.0.0 "$RUNNER_TEMP/cli"
 
-  # Statistical timing tests and time-boxed random fuzzing are noisy on shared runners: they run
-  # on every change but do not block a merge. A real finding still shows up as a failed job.
-  hardening:
-    name: timing + fuzz (non-blocking)
+  # Fuzzing blocks a merge: every target asserts its module's single-error contract, so any crash,
+  # hang or wrong exception is a real bug. The input that triggered it is printed and saved.
+  fuzz:
+    name: fuzz
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        id: py
+        with:
+          python-version: "3.12"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .toolchain
+            ~/go/pkg/mod
+          key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('scripts/toolchain.sh', '**/requirements*.txt', '**/package-lock.json', '**/go.sum') }}
+      - name: fuzz (every target, every SDK, time-boxed)
+        run: make toolchain fuzz
+
+  # Statistical timing tests are noisy on shared runners: they run on every change but do not block
+  # a merge. A real finding still shows up as a failed job.
+  timing:
+    name: timing (non-blocking)
     runs-on: ubuntu-latest
     timeout-minutes: 30
     continue-on-error: true
@@ -67,5 +90,5 @@ jobs:
             .toolchain
             ~/go/pkg/mod
           key: toolchain-${{ runner.os }}-${{ runner.arch }}-${{ env.ImageOS }}-py${{ steps.py.outputs.python-version }}-${{ hashFiles('scripts/toolchain.sh', '**/requirements*.txt', '**/package-lock.json', '**/go.sum') }}
-      - name: timing and fuzz
-        run: make toolchain timing fuzz
+      - name: timing
+        run: make toolchain timing

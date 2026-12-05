@@ -1,0 +1,2 @@
+# ClusterFuzzLite project: the native Go fuzz targets in fuzz/go (see build.sh and fuzz/README.md).
+language: go
