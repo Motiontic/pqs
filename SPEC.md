@@ -18,6 +18,11 @@ The legacy verify call takes the policy as a new option, next to `iss` and `aud`
 
 Unless `policy.legacy` is exactly `verify-only`, the call refuses before it reads the token or the
 keys. A missing policy (`undefined` / `None` / `nil`) counts as the default, which is `deny`.
+The policy must be the SDK's own policy type: Python checks `isinstance(policy, Policy)` and that
+`legacy` is a real `str`; Go takes `*policy.Policy`. TS has no nominal types, so it accepts only
+an own `policy` property holding an object made by `policy.parse` / `policy.load` (tracked in a
+`WeakSet`): a hand-built literal or a polluted `Object.prototype` cannot turn verification on
+(security review finding).
 - TS throws `PQLError` (TS has no separate policy error class; it is never `PQLVerifyError`).
 - Python raises `PolicyError`.
 - Go returns an error wrapping `pql.ErrPolicy` (never `pql.ErrVerify`).
@@ -45,9 +50,11 @@ token without the policy check.
    - no policy, and the default policy, refuse with the policy error;
    - a policy parsed from `legacy: verify-only` verifies exactly as before (all existing legacy tests
      pass it);
-   - the refusal happens before the token is parsed (a malformed or oversized token with a deny
-     policy still gets the policy error, not the verify error);
-   - `tokens.check` still rejects an RS256 / ES256 token, even with a `verify-only` policy loaded.
+   - the refusal happens before the token is parsed and before the keys are used (a malformed or
+     oversized token, or bad keys, with a deny policy still get the policy error, not the verify
+     error);
+   - TS: a hand-built object and a polluted `Object.prototype` are refused;
+   - `tokens.check` still rejects RS256 and ES256 tokens, even with a `verify-only` policy loaded.
 4. **Callers updated:** the fuzzers (TS, Python, Go), the limit tests, the FIPS tests and the
    uc1-login API (the only use case that calls the PQL legacy verifier; uc8-migration verifies
    old tokens with its own seeded legacy app) pass a `verify-only` policy. uc1 loads it from a

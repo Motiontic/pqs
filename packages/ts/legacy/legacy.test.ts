@@ -150,8 +150,9 @@ test('JWT: MAX_JWT_BYTES accepted, one byte more rejected', () => {
 test('tokens.check never accepts a classical token, even one legacy accepts', () => {
   const ks = keyset.create('token');
   const kid = Buffer.from(ks.primary.kid, 'hex').toString('base64url');
-  const t = jwt({ alg: 'ES256', kid }, claims, ec.privateKey);
-  assert.throws(() => tokens.check(ks, t, opts), PQLVerifyError);
+  for (const t of [jwt({ alg: 'ES256', kid }, claims, ec.privateKey), jwt({ alg: 'RS256', kid }, claims, rsa.privateKey)]) {
+    assert.throws(() => tokens.check(ks, t, opts), PQLVerifyError);
+  }
 });
 
 test('verifyJwt is off unless the policy says legacy: verify-only', () => {
@@ -165,6 +166,8 @@ test('verifyJwt is off unless the policy says legacy: verify-only', () => {
     ['null policy', null],
     ['policy without legacy', {}],
     ['wrong case', { legacy: 'Verify-Only' }],
+    ['hand-built object', { legacy: 'verify-only' }],
+    ['hand-built copy of a parsed policy', { ...verifyOnly }],
   ];
   assert.equal(policy.DEFAULTS.legacy, 'deny');
   for (const [name, p] of refused) {
@@ -173,6 +176,8 @@ test('verifyJwt is off unless the policy says legacy: verify-only', () => {
     // Refused before the token is read: a malformed or oversized token gets the same policy error.
     assert.throws(() => legacy.verifyJwt('not a jwt', keys, o), off, name);
     assert.throws(() => legacy.verifyJwt('a'.repeat(legacy.MAX_JWT_BYTES + 1), keys, o), off, name);
+    // ... and before the keys are looked at.
+    assert.throws(() => legacy.verifyJwt(good, {} as never, o), off, name);
     assert.throws(() => legacy.verifyJwt(good, keys, o), (e: unknown) => !(e instanceof PQLVerifyError), name);
   }
   assert.throws(() => legacy.verifyJwt(good, keys, undefined as never), off);
@@ -180,5 +185,23 @@ test('verifyJwt is off unless the policy says legacy: verify-only', () => {
   // A throwing getter on the options counts as deny, never as a crash or a verify.
   const trap = { iss: opts.iss, aud: opts.aud, now, get policy(): never { throw new Error('boom'); } };
   assert.throws(() => legacy.verifyJwt(good, keys, trap), off);
+  assert.equal(legacy.verifyJwt(good, keys, opts).sub, 'u1');
+});
+
+test('a polluted Object.prototype cannot turn legacy verification on', () => {
+  const good = jwt({ alg: 'ES256', kid: 'old-ec' }, claims, ec.privateKey);
+  const off = { name: 'PQLError', message: /legacy token verification is off/ };
+  const proto = Object.prototype as Record<string, unknown>;
+  try {
+    proto.policy = verifyOnly; // even a real verify-only policy, inherited rather than passed
+    assert.throws(() => legacy.verifyJwt(good, keys, { iss: opts.iss, aud: opts.aud, now }), off);
+    delete proto.policy;
+    proto.legacy = 'verify-only';
+    assert.throws(() => legacy.verifyJwt(good, keys, { iss: opts.iss, aud: opts.aud, now, policy: {} as never }), off);
+    assert.throws(() => legacy.verifyJwt(good, keys, { iss: opts.iss, aud: opts.aud, now, policy: policy.parse('') }), off);
+  } finally {
+    delete proto.policy;
+    delete proto.legacy;
+  }
   assert.equal(legacy.verifyJwt(good, keys, opts).sub, 'u1');
 });

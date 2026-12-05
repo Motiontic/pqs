@@ -60,6 +60,13 @@ def jwt(header: dict, claims: dict, key=None) -> str:
     return si + "." + S.b64u(sig)
 
 
+class _AlwaysEqual(str):
+    def __eq__(self, other: object) -> bool:
+        return True
+
+    __hash__ = str.__hash__
+
+
 class Legacy(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -165,12 +172,17 @@ class Legacy(unittest.TestCase):
             "empty policy file": {"policy": policy.load("")},
             "explicit deny": {"policy": policy.load("legacy: deny\n")},
             "not a Policy": {"policy": {"legacy": "verify-only"}},
+            "wrong case": {"policy": policy.Policy(legacy="Verify-Only")},
+            "str subclass": {"policy": policy.Policy(legacy=_AlwaysEqual("x"))},
         }
         for name, kw in refused.items():
             for tok in (good, "not a jwt", "A" * (legacy.MAX_JWT_BYTES + 1), 42):
                 # Refused before the token is read: a malformed or oversized token gets the same error.
                 with self.subTest(name=name, tok=str(tok)[:20]), self.assertRaisesRegex(PolicyError, "legacy token verification is off"):
                     legacy.verify_jwt(tok, self.keys, iss=ISS, aud=AUD, now=NOW, **kw)  # type: ignore[arg-type]
+            # ... and before the keys are looked at.
+            with self.subTest(name=name, keys="not keys"), self.assertRaisesRegex(PolicyError, "legacy token verification is off"):
+                legacy.verify_jwt(good, object(), iss=ISS, aud=AUD, now=NOW, **kw)  # type: ignore[arg-type]
         self.assertFalse(issubclass(PolicyError, VerifyError))
         self.assertEqual(self.verify(good)["sub"], "u1")
 
@@ -178,9 +190,10 @@ class Legacy(unittest.TestCase):
         # Even with legacy verification on, tokens.check never reads a classical token.
         self.assertEqual(self.verify(jwt({"alg": "ES256"}, self.claims, self.ec))["sub"], "u1")
         ks = keyset.create("token")
-        t = jwt({"alg": "ES256", "kid": S.b64u(ks.primary.kid)}, self.claims, self.ec)
-        with self.assertRaises(VerifyError):
-            tokens.check(t, ks, iss=ISS, aud=AUD, now=NOW)
+        kid = S.b64u(ks.primary.kid)
+        for t in (jwt({"alg": "ES256", "kid": kid}, self.claims, self.ec), jwt({"alg": "RS256", "kid": kid}, self.claims, self.rsa)):
+            with self.assertRaises(VerifyError):
+                tokens.check(t, ks, iss=ISS, aud=AUD, now=NOW)
 
 
 if __name__ == "__main__":

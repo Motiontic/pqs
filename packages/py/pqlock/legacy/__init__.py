@@ -153,10 +153,10 @@ def verify_jwt(token: str, keys: LegacyKeys, *, iss: str, aud: str, policy: Poli
     no crit; key chosen by kid when present and must match the alg; iss equal, aud contains the
     expected audience; exp required, iat / nbf optional, 60 s skew.
 
-    Raises PolicyError, before looking at the token, unless ``policy`` is a pqlock.policy.Policy
+    Raises PolicyError, before looking at the token or the keys, unless ``policy`` is a pqlock.policy.Policy
     with ``legacy == "verify-only"``. No policy means the default policy, which says ``deny``."""
-    if not (isinstance(policy, Policy) and policy.legacy == "verify-only"):
-        raise PolicyError("pql: legacy token verification is off (the policy says legacy: deny; set legacy: verify-only to allow it)")
+    if not (isinstance(policy, Policy) and type(policy.legacy) is str and policy.legacy == "verify-only"):
+        raise PolicyError("pql: legacy token verification is off: pass a policy that says legacy: verify-only (the default is deny)")
     t = int(time.time()) if now is None else now
     try:
         return _verify(token, keys, iss, aud, t)

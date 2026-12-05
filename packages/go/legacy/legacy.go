@@ -69,8 +69,16 @@ type Options struct {
 }
 
 // ErrLegacyOff is returned by VerifyJwt when the policy does not say "legacy: verify-only".
-// It wraps pql.ErrPolicy.
-var ErrLegacyOff = fmt.Errorf("%w: legacy token verification is off (the policy says legacy: deny; set legacy: verify-only to allow it)", pql.ErrPolicy)
+// errors.Is(err, pql.ErrPolicy) is true for it; errors.Is(err, pql.ErrVerify) is not.
+var ErrLegacyOff error = legacyOff{}
+
+type legacyOff struct{}
+
+func (legacyOff) Error() string {
+	return "pql: legacy token verification is off: pass a policy that says legacy: verify-only (the default is deny)"
+}
+
+func (legacyOff) Is(target error) bool { return target == pql.ErrPolicy }
 
 func errf(format string, a ...any) error { return fmt.Errorf("pql: "+format, a...) }
 
@@ -207,7 +215,7 @@ func LoadJWKS(data []byte) (*Keys, error) {
 // is chosen by kid when present and must match the alg; iss equal, aud contains the expected
 // audience; exp required, iat / nbf optional, 60 s skew.
 //
-// Before it looks at the token, VerifyJwt returns ErrLegacyOff (wrapping pql.ErrPolicy, never
+// Before it looks at the token or the keys, VerifyJwt returns ErrLegacyOff (wrapping pql.ErrPolicy, never
 // pql.ErrVerify) unless opts.Policy.Legacy is policy.LegacyVerifyOnly.
 func VerifyJwt(token string, keys *Keys, opts Options) (Claims, error) {
 	if opts.Policy == nil || opts.Policy.Legacy != policy.LegacyVerifyOnly {

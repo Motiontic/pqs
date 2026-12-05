@@ -63,7 +63,7 @@ All three SDKs read and write the same bytes, so you can seal in Python and open
 | `webhooks` | signed webhooks |
 | `tls` | hybrid TLS (X25519MLKEM768) between services |
 | `audit` | a hash-chained, signed audit log |
-| `legacy` | keep verifying old RS256/ES256 tokens while you migrate (off unless `pql.policy.yaml` says `legacy: verify-only`) |
+| `legacy` | keep verifying old RS256/ES256 tokens while you migrate (off unless the app passes a policy that says `legacy: verify-only`) |
 
 The `pql` CLI does the same from a shell (`keys`, `seal`, `open`, `sign`, `verify`), plus:
 

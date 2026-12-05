@@ -165,9 +165,13 @@ func TestLegacy(t *testing.T) {
 	}
 	// tokens.Check never accepts a classical token, even with legacy verification on
 	pqKid := core.B64(pqKS.Primary().Kid[:])
-	cl := jwt(t, map[string]any{"alg": "ES256", "kid": pqKid}, claims, ecK)
-	if _, err := tokens.Check(pqKS, cl, tokens.CheckOptions{Iss: iss, Aud: aud, Now: now}); !errors.Is(err, pql.ErrVerify) {
-		t.Error("tokens.Check accepted ES256")
+	for alg, cl := range map[string]string{
+		"ES256": jwt(t, map[string]any{"alg": "ES256", "kid": pqKid}, claims, ecK),
+		"RS256": jwt(t, map[string]any{"alg": "RS256", "kid": pqKid}, claims, rsaK),
+	} {
+		if _, err := tokens.Check(pqKS, cl, tokens.CheckOptions{Iss: iss, Aud: aud, Now: now}); !errors.Is(err, pql.ErrVerify) {
+			t.Errorf("tokens.Check accepted %s", alg)
+		}
 	}
 }
 
@@ -226,6 +230,10 @@ func TestVerifyJwtOffUnlessPolicySaysVerifyOnly(t *testing.T) {
 			if c != nil || !errors.Is(err, pql.ErrPolicy) || !errors.Is(err, ErrLegacyOff) || errors.Is(err, pql.ErrVerify) {
 				t.Errorf("%s: got %v, %v", name, c, err)
 			}
+		}
+		// ... and before the keys are looked at.
+		if _, err := VerifyJwt(good, nil, Options{Iss: iss, Aud: aud, Policy: p, Now: now}); err != ErrLegacyOff {
+			t.Errorf("%s, nil keys: got %v", name, err)
 		}
 	}
 	if c, err := VerifyJwt(good, keys, Options{Iss: iss, Aud: aud, Policy: verifyOnly, Now: now}); err != nil || c["sub"] != "u1" {

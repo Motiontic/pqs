@@ -3,13 +3,13 @@
 // refuses JWKs that carry private key material, so this module can never mint a classical token.
 // New tokens are issued only by pql.tokens (ML-DSA-65).
 //
-// verifyJwt is off by default: it throws PQLError unless opts.policy says `legacy: verify-only`
-// (policy.DEFAULTS says deny). Pass the policy the app loaded at startup with policy.load().
+// verifyJwt is off by default: it throws PQLError unless opts.policy is a policy from policy.load() /
+// policy.parse() that says `legacy: verify-only` (policy.DEFAULTS says deny).
 import crypto from 'node:crypto';
 import { PQLError, PQLVerifyError } from '../errors.ts';
 import { fromB64uOrNull } from '../internal/bytes.ts';
 import { MAX_JWKS_BYTES, MAX_JWT_BYTES, MAX_RSA_BITS, MIN_RSA_BITS, overBytes } from '../internal/limits.ts';
-import type { Policy } from '../policy/index.ts';
+import { isLoaded, type Policy } from '../policy/index.ts';
 
 export type LegacyAlg = 'RS256' | 'ES256';
 export const ALGS: readonly LegacyAlg[] = Object.freeze(['RS256', 'ES256']);
@@ -142,8 +142,8 @@ export function loadJwks(input: string | object): LegacyKeys {
 export interface VerifyOptions {
   iss: string;
   aud: string;
-  /** The app's policy (policy.load()). verifyJwt refuses unless its legacy is 'verify-only'; none means deny. */
-  policy?: Pick<Policy, 'legacy'>;
+  /** The app's policy from policy.load() / policy.parse(). verifyJwt refuses unless its legacy is 'verify-only'; none means deny. */
+  policy?: Policy;
   now?: number; // seconds since the epoch
 }
 
@@ -161,12 +161,14 @@ export interface LegacyClaims {
  * the header has one and must match the alg; iss equals, aud contains the expected audience; exp
  * required, iat / nbf optional, all with 60 s skew.
  *
- * Throws PQLError (never PQLVerifyError), before looking at the token, unless opts.policy.legacy is
- * 'verify-only'. No policy means the default policy, which says deny.
+ * Throws PQLError (never PQLVerifyError), before looking at the token or the keys, unless opts.policy
+ * is a policy from policy.load() / policy.parse() whose legacy is 'verify-only'. No policy means the
+ * default policy, which says deny. Hand-built objects are refused (TS has no nominal types, so the
+ * parsed policy is the proof the app opted in).
  */
 export function verifyJwt(token: string, keys: LegacyKeys, opts: VerifyOptions): LegacyClaims {
   if (legacyMode(opts) !== 'verify-only') {
-    throw new PQLError('pql: legacy token verification is off (the policy says legacy: deny; set legacy: verify-only to allow it)');
+    throw new PQLError('pql: legacy token verification is off: pass a policy that says legacy: verify-only (the default is deny)');
   }
   try {
     return verifyInner(token, keys, opts);
@@ -175,13 +177,16 @@ export function verifyJwt(token: string, keys: LegacyKeys, opts: VerifyOptions):
   }
 }
 
-/** opts.policy.legacy read once, without running getters twice; anything unexpected counts as deny. */
+/**
+ * The legacy mode of opts.policy, or 'deny'. Only an own `policy` property counts (never one inherited
+ * from a polluted Object.prototype), and only a policy made by policy.parse()/load(), which is frozen.
+ * A throwing getter counts as deny.
+ */
 function legacyMode(opts: unknown): unknown {
   try {
-    if (typeof opts !== 'object' || opts === null) return 'deny';
+    if (typeof opts !== 'object' || opts === null || !Object.hasOwn(opts, 'policy')) return 'deny';
     const p: unknown = (opts as { policy?: unknown }).policy;
-    if (typeof p !== 'object' || p === null) return 'deny';
-    return (p as { legacy?: unknown }).legacy;
+    return isLoaded(p) ? p.legacy : 'deny';
   } catch {
     return 'deny';
   }
