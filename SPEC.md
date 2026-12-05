@@ -1,37 +1,58 @@
-# Loop release-blockers: license, security policy, real UC2/UC3 services
+# Loop release-v010: make v0.1.0 releasable to the public
 
 ## Goal
-Fix the release blockers in one PR with a Witness verdict. Nothing is published, and the repo
-stays private.
+Everything the public release needs on `main`, so the release itself is mechanical: tag, publish
+npm and PyPI from this Mac, attach the CLI binaries, flip the repo public. The user decided:
+`Motiontic/pqs` goes public as it is, and packages are published from this Mac with the user's own
+npm login and PyPI token.
+
+## Found while preparing (blockers)
+- **The npm package does not import.** It ships raw `.ts`, and Node refuses to strip types under
+  `node_modules` (`ERR_UNSUPPORTED_NODE_MODULES_TYPE_STRIPPING`, checked on Node 26.10). The
+  release dry run only listed the tarball, so it never caught this.
+- **The TypeScript was never type-checked.** `tsc` reports 2 errors (`crypto.JsonWebKey` in
+  `legacy`).
+- **The CLI has no install path.** `cli/go.mod` uses a `replace`, so `go install …@v0.1.0` cannot
+  work, and nothing documents how to get `pql`.
 
 ## Acceptance
-1. **License.** Apache-2.0 `LICENSE` plus a `NOTICE` at the repo root, with copies in
-   `packages/{ts,py,go}`, so the npm tarball, the Python sdist/wheel and the Go module each carry
-   it. Set `"license": "Apache-2.0"` in `packages/ts/package.json`, and `license = "Apache-2.0"`
-   with `license-files` in `packages/py/pyproject.toml` (PEP 639). `"private": true` stays, and the
-   human removes it in the release commit (`docs/release.md`).
-2. **Go module path.** Decided: keep `github.com/Motiontic/pqs/packages/go`. The GitHub repo stays
-   `Motiontic/pqs` (Witness can't follow repo renames), so that is the path that resolves, and the
-   Witness project is unchanged. Only true leftovers are fixed: wrong-repo links (none found), the
-   local remote (already `Motiontic/pqs.git`), and text that still calls the product "PQS". The
-   README says the Go path keeps "pqs" on purpose. `go list ./...` and the Go vectors pass.
-3. **Security policy.** `SECURITY.md` covers private reporting (GitHub private vulnerability
-   reporting, plus an email placeholder), supported versions (0.1.x preview), a 90-day disclosure
-   window and scope. The "unaudited preview, not for production data until audited" notice also
-   goes at the top of `README.md` and in the npm and PyPI package descriptions. `docs/threat-model.md`
-   points to `SECURITY.md`.
-4. **Real services for UC2 and UC3.** No embedded Postgres and no in-process S3: the fallbacks
-   are removed, not just hidden behind a flag. In the Witness deployment:
-   - `uc2-postgres` runs a real PostgreSQL 19 server, using pinned binaries checked against the
-     Maven Central sha256. It listens on 127.0.0.1:5433 with scram-sha-256 auth, and the password
-     is the Witness secret `PGPASSWORD`. uc2 connects through `DATABASE_URL`.
-   - `uc3-minio` runs a real MinIO server, built from source at the commit of a pinned release tag
-     (MinIO publishes no binaries any more). Its root credentials are the Witness secrets
-     `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. uc3 connects through `S3_ENDPOINT`.
-   - Each scenario gains a check: "runs on a real Postgres server" (the server version, from both
-     uc2 and the postgres service) and "runs on a real MinIO server" (the S3 `Server` header).
-5. `pqlock` is confirmed unclaimed on npm and PyPI, and the result goes in the PR.
+1. **npm package works when installed.**
+   - `packages/ts` compiles with `tsc` to `dist/` (`.js` plus `.d.ts`; `rewriteRelativeImportExtensions`).
+   - `exports` points `types` and `default` at `dist`. `prepack` builds. `"private": true` is removed.
+   - `typescript` and `@types/node` are pinned devDependencies with a lockfile.
+   - The repo itself keeps running the `.ts` sources directly.
+2. **Type checking runs in `make ci`.** `tsc --noEmit` is part of lint, and the 2 errors are fixed.
+3. **The release dry run installs what it builds.**
+   - npm: `npm pack`, install the tarball into an empty project, and run a seal/open, sign/verify and
+     tokens round trip.
+   - Python: build the wheel, install it into a fresh venv, and run the same round trip.
+4. **CLI binaries.**
+   - `scripts/release-cli.sh` builds `pql` for darwin/linux × amd64/arm64 and windows/amd64
+     (CGO off, `-trimpath`, version stamped). It writes `SHA256SUMS` and signs each archive with
+     `pql sign --release` using the release signing keyset.
+   - `pql version` prints the version.
+   - The public release keyset is committed at `release/pql-release.public.json`. The private one
+     never enters the repo.
+5. **Package metadata.**
+   - npm: `repository` (with `directory`), `homepage`, `bugs`, `keywords`, README.
+   - PyPI: `[project.urls]`, `readme`, `keywords`, `classifiers` (Alpha, Security :: Cryptography), `authors`.
+   - Each package has its own README with the unaudited-preview notice, install, a short example and links.
+6. **Public-facing repo files.**
+   - The README is rewritten for a newcomer: what it is, install for the 3 SDKs and the CLI, a
+     30-second example, suites, docs, status.
+   - The development process (waves, loops, Witness) moves to `CONTRIBUTING.md`.
+   - `CHANGELOG.md` covers 0.1.0.
+   - GitHub CI runs `make ci` on PRs and pushes to main. Timing and fuzz run in a separate,
+     non-blocking job, because shared runners are noisy.
+   - Actions are pinned by SHA. Dependabot covers actions, npm, pip and gomod. There is an issue
+     template config that sends security reports to SECURITY.md.
+   - Private Intraface PRD links are removed.
+7. **`docs/release.md`** describes the real sequence used for v0.1.0, and the Go quickstart
+   explains the `pqs` import path and how to get the CLI.
 
 ## Done
-`make ci` passes. The PR is green in Witness: all 8 use cases pass, and the logs show UC2 and UC3
-using the real servers. The verdict is recorded. The PR is not merged.
+- `make ci` and `make release-dry-run` pass, including both install smoke tests.
+- A fresh-context review is converged.
+- The PR passes in Witness with 8/8 use cases, and is merged.
+- The release steps (tags, GitHub release, npm, PyPI, repo public plus security settings) follow
+  `docs/release.md`.
