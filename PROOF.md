@@ -97,7 +97,12 @@ Stacked on #18 (input limits). Lands before the harden-testing PR, which is stac
     - It found 1 important issue (Python `check` skipped the claim rules) and 4 nits: a zero-value
       Go webhook `SigningKey` panicking, the `TokPriv` type change missing from the CHANGELOG, a
       misleading Python FIPS open message, and stale docstrings. All are fixed in 3273e7a.
-- **Witness:** WITNESS
+- **Witness: 8/8 use cases pass** against real PostgreSQL and MinIO
+  ([report](https://app.witness.motiontic.com/d/PQS-19/report/2)).
+  - The first run failed uc7. Its "edited log entry" check still called `pql audit verify` with no
+    anchor, and this PR makes the anchor required. The SDK's own verify did name the edited entry.
+  - Fixed in a244083: the check now passes the good log's length and head. The edit is still
+    named as the first bad entry.
 
 ### Risk
 - **Breaking API changes, so this ships in 0.2.0.** All are listed in CHANGELOG `Unreleased`:
