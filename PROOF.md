@@ -5,7 +5,7 @@ the compositions in `spec/`, and the way PQL calls each engine. This loop makes 
 heavily tested part of the project. It adds no crypto and no runtime dependency, and changes no
 product code. Spec: [SPEC.md](SPEC.md).
 
-Stacked on the threat-model-fips PR, whose strict keyset rule (spec/keyset.md §4.1) the
+Stacked on Motiontic/pqs#19 (threat-model-fips), whose strict keyset rule (spec/keyset.md §4.1) the
 differential fuzzer depends on. Lands after it.
 
 ### What changed
