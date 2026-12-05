@@ -116,7 +116,8 @@ export async function run(ctx) {
       check('edited log entry detected', false, `no audit_seq for the replayed call: ${short(replayed)}`);
     } else {
       await fs.writeFile(badPath, edited);
-      const bad = await pql(ctx, ['audit', 'verify', '-k', pubPath, badPath]);
+      // The same anchor as the good log: the anchor is required, and the edit must still be named.
+      const bad = await pql(ctx, ['audit', 'verify', '-k', pubPath, '--length', String(head.entries), '--head', head.head, badPath]);
       const server = await post(tools, '/audit/verify', edited, true);
       check(
         'edited log entry detected',
