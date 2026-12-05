@@ -27,6 +27,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"strconv"
 	"strings"
@@ -145,6 +146,33 @@ func (k *SigningKey) Public() []byte { return bytes.Clone(k.public) }
 
 // Seed returns a copy of the 32-byte secret seed. It is a secret: never log or commit it.
 func (k *SigningKey) Seed() []byte { return bytes.Clone(k.seed) }
+
+// A SigningKey never prints its seed: every fmt verb, String, GoString and slog show only the kid,
+// the algorithm and "secret: <redacted>". Value receivers cover a key printed by value too.
+
+func (k SigningKey) summary() string {
+	return "SigningKey{kid: " + k.kid + ", suite: ML-DSA-44, secret: <redacted>}"
+}
+
+// String describes the key without its seed.
+func (k SigningKey) String() string { return k.summary() }
+
+// GoString is String: %#v never dumps the fields.
+func (k SigningKey) GoString() string { return k.summary() }
+
+// Format writes the redacted description for every verb (%q quotes it).
+func (k SigningKey) Format(f fmt.State, verb rune) {
+	s := k.summary()
+	if verb == 'q' {
+		s = strconv.Quote(s)
+	}
+	fmt.Fprint(f, s)
+}
+
+// LogValue gives slog the kid, the algorithm and a redacted secret.
+func (k SigningKey) LogValue() slog.Value {
+	return slog.GroupValue(slog.String("kid", k.kid), slog.String("suite", "ML-DSA-44"), slog.String("secret", "<redacted>"))
+}
 
 // ---------- sign ----------
 
@@ -305,23 +333,23 @@ type Option func(*Verifier)
 // WithTolerance sets the timestamp window (default 5 minutes). It must be positive.
 func WithTolerance(d time.Duration) Option { return func(v *Verifier) { v.tolerance = d } }
 
-// WithReplayCache shares a replay cache between verifiers (default: a new cache per verifier).
-func WithReplayCache(c *ReplayCache) Option { return func(v *Verifier) { v.cache = c } }
-
 // WithClock replaces time.Now (tests).
 func WithClock(now func() time.Time) Option { return func(v *Verifier) { v.now = now } }
 
-// NewVerifier trusts the given ML-DSA-44 public keys.
-func NewVerifier(publics [][]byte, opts ...Option) (*Verifier, error) {
-	v := &Verifier{keys: make(map[string]*mldsa.PublicKey), tolerance: DefaultTolerance, now: time.Now}
+// NewVerifier trusts the given ML-DSA-44 public keys and records accepted deliveries in cache.
+// The cache is required (a nil cache is an error): share one cache between every verifier and
+// every process instance that accepts the same deliveries, or a delivery accepted by one can be
+// replayed to another.
+func NewVerifier(publics [][]byte, cache *ReplayCache, opts ...Option) (*Verifier, error) {
+	if cache == nil {
+		return nil, errors.New("pql: webhook verifier needs a replay cache (NewReplayCache)")
+	}
+	v := &Verifier{keys: make(map[string]*mldsa.PublicKey), tolerance: DefaultTolerance, cache: cache, now: time.Now}
 	for _, o := range opts {
 		o(v)
 	}
 	if v.tolerance <= 0 {
 		return nil, errors.New("pql: webhook tolerance must be positive")
-	}
-	if v.cache == nil {
-		v.cache = NewReplayCache(0)
 	}
 	if len(publics) == 0 {
 		return nil, fmt.Errorf("%w: no trusted webhook keys", pql.ErrKeyset)

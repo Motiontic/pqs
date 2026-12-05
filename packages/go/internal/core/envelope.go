@@ -9,6 +9,7 @@ import (
 	"crypto/sha512"
 	"crypto/subtle"
 	"encoding/binary"
+	"fmt"
 	"strings"
 
 	pql "github.com/Motiontic/pqs/packages/go"
@@ -91,10 +92,14 @@ func SealPrimary(ks *Keyset, plaintext []byte) ([]byte, error) {
 	if k == nil || k.SealPub == nil {
 		return nil, errf("seal keyset has no primary key")
 	}
+	if !SealSuiteAllowed(k.Suite) {
+		return nil, errFIPSSeal(k.Suite)
+	}
 	ct, ss, err := k.SealPub.Encaps()
 	if err != nil {
 		return nil, errf("kem encapsulation failed")
 	}
+	defer clear(ss)
 	nonce := make([]byte, NonceLen)
 	rand.Read(nonce)
 	return SealWith(k, plaintext, ct, ss, nonce)
@@ -107,6 +112,9 @@ func SealPrimary(ks *Keyset, plaintext []byte) ([]byte, error) {
 func SealWith(k *Key, plaintext, kemCT, ss, nonce []byte) ([]byte, error) {
 	if k == nil || !k.Suite.Known() {
 		return nil, errf("bad seal key")
+	}
+	if !SealSuiteAllowed(k.Suite) {
+		return nil, errFIPSSeal(k.Suite)
 	}
 	if len(kemCT) != KEMCTLenFor(k.Suite) || len(ss) != SharedLen || len(nonce) != NonceLen {
 		return nil, errf("bad seal inputs")
@@ -122,6 +130,7 @@ func SealWith(k *Key, plaintext, kemCT, ss, nonce []byte) ([]byte, error) {
 	header = append(header, kemCT...)
 	header = append(header, nonce...)
 	dek, commitment := SealKeysFor(k.Suite, ss, header)
+	defer clear(dek)
 	aad := append([]byte(nil), header...) // AEAD: dst and additionalData must not overlap
 	out := gcm(dek).Seal(header, nonce, plaintext, aad)
 	return append(out, commitment...), nil
@@ -149,6 +158,9 @@ func Open(ks *Keyset, env []byte) ([]byte, error) {
 	if k == nil || k.Suite != suite || k.SealPriv == nil {
 		return nil, pql.ErrOpen
 	}
+	if !SealSuiteAllowed(suite) {
+		return nil, fmt.Errorf("%w: FIPS mode allows only PQL-CNSA seal keys, not %s", pql.ErrOpen, suite)
+	}
 	hlen := SealHeaderLenFor(suite)
 	header := env[:hlen]
 	ss, err := k.SealPriv.Decaps(env[7+KidLen : hlen-NonceLen])
@@ -156,6 +168,8 @@ func Open(ks *Keyset, env []byte) ([]byte, error) {
 		return nil, pql.ErrOpen
 	}
 	dek, commitment := SealKeysFor(suite, ss, header)
+	clear(ss)
+	defer clear(dek)
 	if subtle.ConstantTimeCompare(commitment, env[len(env)-CommitLen:]) != 1 {
 		return nil, pql.ErrOpen
 	}

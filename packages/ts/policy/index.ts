@@ -2,7 +2,7 @@
 //
 // Fields (from the PQL PRD, section 8 "Developer experience"):
 //   suite: PQL-DEFAULT        # PQL-DEFAULT | PQL-HIGH | PQL-CNSA (spec/suites.md)
-//   fips: false               # true = refuse to run unless node:crypto is in FIPS mode
+//   fips: false               # true = turn on pql.fips (FIPS mode); fails unless node:crypto is in FIPS mode
 //   legacy: verify-only       # verify-only (old classical data readable, never created) | deny
 //   rotate_every: 90d         # optional; <n>s|m|h|d
 //   cbom: ./cbom.json         # optional; where the CBOM is written
@@ -10,8 +10,8 @@
 // The parser accepts a deliberately small YAML subset: one `key: scalar` per line, `#` comments,
 // blank lines, optional single/double quotes. Nesting, lists, anchors, tags, multi-documents,
 // duplicate keys and unknown keys are errors, so a typo never silently weakens the policy.
-import crypto from 'node:crypto';
 import { PQLError } from '../errors.ts';
+import * as fipsMode from '../fips/index.ts';
 import { MAX_POLICY_BYTES, overBytes, readFileBounded } from '../internal/limits.ts';
 
 export const DEFAULT_PATH = 'pql.policy.yaml';
@@ -44,7 +44,10 @@ export function load(path: string = DEFAULT_PATH): Policy {
   return parse(raw.toString('utf8'));
 }
 
-/** Parse policy YAML text. Missing fields take DEFAULTS. */
+/**
+ * Parse policy YAML text. Missing fields take DEFAULTS. `fips: true` turns on FIPS mode
+ * (pql.fips.enable(), process-wide and permanent) and throws unless node:crypto runs a FIPS provider.
+ */
 export function parse(text: string): Policy {
   if (typeof text !== 'string') throw new PQLError('pql: policy must be text');
   if (overBytes(text, MAX_POLICY_BYTES)) throw new PQLError('pql: policy file too large');
@@ -72,9 +75,6 @@ export function parse(text: string): Policy {
     if (v !== 'true' && v !== 'false') throw new PQLError('pql: policy fips must be true or false');
     fips = v === 'true';
   }
-  if (fips && crypto.getFips() !== 1) {
-    throw new PQLError('pql: policy requires FIPS mode but node:crypto is not running with a FIPS provider');
-  }
 
   const legacy = raw.get('legacy') ?? DEFAULTS.legacy;
   if (legacy !== 'verify-only' && legacy !== 'deny') throw new PQLError('pql: policy legacy must be verify-only or deny');
@@ -92,6 +92,8 @@ export function parse(text: string): Policy {
     if (cbom.length === 0 || cbom.includes('\0')) throw new PQLError('pql: policy cbom must be a non-empty path');
   }
 
+  // Last, so a policy that fails to parse never changes process state.
+  if (fips) fipsMode.enable();
   return Object.freeze({ suite, fips, legacy, rotateEvery, cbom });
 }
 

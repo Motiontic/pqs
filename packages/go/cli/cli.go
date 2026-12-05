@@ -28,22 +28,26 @@ const (
 	ExitUsage = 2
 )
 
-const usage = `pql: post-quantum seal, open, sign and verify (PQL v0, suite PQL-DEFAULT)
+const usage = `pql: post-quantum seal, open, sign and verify (PQL v0)
 
 Usage:
-  pql keys new --purpose seal|sign|token --out KEYSET [--public-out PUBLIC]
-  pql keys add KEYSET                    add an active key, print its kid
+  pql keys new --purpose seal|sign|token --out KEYSET [--public-out PUBLIC] [--suite SUITE]
+  pql keys add KEYSET [--suite SUITE]    add an active key (default: the primary's suite), print its kid
   pql keys promote KEYSET KID            make KID the primary key
   pql keys public KEYSET [-o PUBLIC]     write the keyset without secrets
   pql seal   -k KEYSET [--text] [-o OUT] [IN]
   pql open   -k KEYSET [-o OUT] [IN]     accepts binary or "pql1." text
   pql sign   -k KEYSET [--text] [-o OUT] [IN]
   pql verify -k KEYSET --sig SIG [IN]    SIG is binary or "pqlg." text
-  pql audit verify -k KEYSET [--length N] [--head HEX] [LOG]   find the first bad audit log entry
+  pql audit verify -k KEYSET (--length N --head HEX | --unanchored) [LOG]
+                                         find the first bad audit log entry
 
+SUITE is PQL-DEFAULT (default for keys new), PQL-HIGH or PQL-CNSA. In FIPS mode
+(GODEBUG=fips140=on) seal keysets must be PQL-CNSA.
 IN and OUT default to stdin and stdout ("-" also means stdin/stdout). Flags may come before or after
 IN; "--" ends the flags.
 Private keysets are secrets: they are written with mode 0600 and must never be committed.
+Opened plaintext written to a file gets mode 0600 too (an existing file is replaced, not reused).
 Exit status: 0 ok, 1 failed (open or verify rejected, bad keyset, I/O), 2 usage error.
 `
 
@@ -142,8 +146,13 @@ func (e *env) keys(args []string) error {
 		purpose := fs.String("purpose", "", "seal, sign or token")
 		out := fs.String("out", "", "private keyset file to create")
 		pubOut := fs.String("public-out", "", "public keyset file to create")
+		suiteName := fs.String("suite", keyset.SuiteDefault.String(), "PQL-DEFAULT, PQL-HIGH or PQL-CNSA")
 		if _, err := parse(fs, args[1:], 0, 0); err != nil {
 			return err
+		}
+		suite, err := keyset.ParseSuite(*suiteName)
+		if err != nil {
+			return usageErr("keys new: --suite must be PQL-DEFAULT, PQL-HIGH or PQL-CNSA")
 		}
 		if *out == "" || *out == "-" {
 			return usageErr("keys new: --out FILE is required (a private keyset is never printed)")
@@ -152,7 +161,7 @@ func (e *env) keys(args []string) error {
 		if err != nil {
 			return usageErr("keys new: --purpose must be seal, sign or token")
 		}
-		ks, err := keyset.Create(p)
+		ks, err := keyset.Create(p, keyset.WithSuite(suite))
 		if err != nil {
 			return err
 		}
@@ -167,9 +176,19 @@ func (e *env) keys(args []string) error {
 		fmt.Fprintln(e.stdout, ks.Primary().KidHex())
 		return nil
 	case "add":
-		pos, err := parse(newFlags("keys add"), args[1:], 1, 1)
+		fs := newFlags("keys add")
+		suiteName := fs.String("suite", "", "suite of the new key (default: the primary key's)")
+		pos, err := parse(fs, args[1:], 1, 1)
 		if err != nil {
 			return err
+		}
+		var opts []keyset.Option
+		if *suiteName != "" {
+			suite, err := keyset.ParseSuite(*suiteName)
+			if err != nil {
+				return usageErr("keys add: --suite must be PQL-DEFAULT, PQL-HIGH or PQL-CNSA")
+			}
+			opts = append(opts, keyset.WithSuite(suite))
 		}
 		unlock, err := lockKeyset(pos[0])
 		if err != nil {
@@ -180,7 +199,7 @@ func (e *env) keys(args []string) error {
 		if err != nil {
 			return err
 		}
-		kid, err := keyset.Add(ks)
+		kid, err := keyset.Add(ks, opts...)
 		if err != nil {
 			return err
 		}
@@ -256,10 +275,15 @@ func lockKeyset(path string) (func(), error) {
 	}
 }
 
-// writeKeyset writes a keyset file with mode 0600. create=true refuses to overwrite an existing
-// file; create=false replaces the file atomically (temp file + rename in the same directory).
+// writeKeyset writes a keyset file with mode 0600: the private form (keyset.MarshalSecret) for a
+// private keyset, the public form otherwise. create=true refuses to overwrite an existing file;
+// create=false replaces the file atomically (temp file + rename in the same directory).
 func writeKeyset(path string, ks *keyset.Keyset, create bool) error {
-	b, err := keyset.Marshal(ks)
+	marshal := keyset.Marshal
+	if ks.IsPrivate() {
+		marshal = keyset.MarshalSecret
+	}
+	b, err := marshal(ks)
 	if err != nil {
 		return err
 	}
@@ -279,7 +303,14 @@ func writeKeyset(path string, ks *keyset.Keyset, create bool) error {
 		}
 		return nil
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".pql-keyset-*")
+	return writePrivate(path, b)
+}
+
+// writePrivate replaces path with b through a temp file created with mode 0600 in the same
+// directory, synced and renamed over path. The data is never written into an existing file, so
+// an existing file's (possibly wider) mode, hard links and partial content never see it.
+func writePrivate(path string, b []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".pql-tmp-*")
 	if err != nil {
 		return fmt.Errorf("pql: %w", err)
 	}
@@ -351,6 +382,9 @@ func (e *env) write(path string, b []byte, perm os.FileMode) error {
 	if path == "" || path == "-" {
 		_, err := e.stdout.Write(b)
 		return err
+	}
+	if perm&0o077 == 0 { // plaintext or secrets: never written into a file others can read
+		return writePrivate(path, b)
 	}
 	f, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 	if err != nil {

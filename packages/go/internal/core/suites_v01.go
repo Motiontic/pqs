@@ -156,6 +156,7 @@ func highCombine(ssM, ssE, ctE, pkE []byte) []byte {
 // Encaps returns (ct_M || ct_E, ss) with engine randomness.
 func (p *HighKEMPublic) Encaps() (ct, ss []byte, err error) {
 	ssM, ctM := p.ek.Encapsulate()
+	defer clear(ssM)
 	e, err := ecdh.P384().GenerateKey(rand.Reader)
 	if err != nil {
 		return nil, nil, errSuite
@@ -164,6 +165,7 @@ func (p *HighKEMPublic) Encaps() (ct, ss []byte, err error) {
 	if err != nil {
 		return nil, nil, errSuite
 	}
+	defer clear(ssE)
 	ctE := e.PublicKey().Bytes()
 	ct = append(append(make([]byte, 0, HighKEMCTLen), ctM...), ctE...)
 	return ct, highCombine(ssM, ssE, ctE, p.pkE.Bytes()), nil
@@ -179,6 +181,7 @@ func (x *HighKEMPrivate) Decaps(ct []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errSuite
 	}
+	defer clear(ssM)
 	ctE := ct[MLKEM1024CTLen:]
 	peer, err := p384ECDHPublic(ctE)
 	if err != nil {
@@ -188,6 +191,7 @@ func (x *HighKEMPrivate) Decaps(ct []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errSuite
 	}
+	defer clear(ssE)
 	return highCombine(ssM, ssE, ctE, x.pub.pkE.Bytes()), nil
 }
 

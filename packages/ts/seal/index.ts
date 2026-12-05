@@ -13,13 +13,19 @@ import {
 import type { SuiteName } from '../internal/suite.ts';
 import { findKey, privateEngineKey, requirePurpose } from '../keyset/index.ts';
 import type { Keyset } from '../keyset/index.ts';
+import { openRefusal, requireSealSuite } from '../fips/internal.ts';
+
+// Every KEM operation of the SDK goes through encaps/decaps (seal, open, and through them
+// sealBatch, stream and rotate), so FIPS mode is enforced here as well as up front.
 
 function encaps(suite: SuiteName, publicKey: Buffer): Encapsulation {
+  requireSealSuite(suite);
   if (suite === 'PQL-HIGH') return highKemEncaps(publicKey);
   if (suite === 'PQL-CNSA') return cnsaKemEncaps(publicKey);
   return xwingEncaps(publicKey);
 }
 function decaps(suite: SuiteName, sk: object, ct: Buffer): Buffer {
+  requireSealSuite(suite);
   if (suite === 'PQL-HIGH') return highKemDecaps(sk as HighKemPrivate, ct);
   if (suite === 'PQL-CNSA') return cnsaKemDecaps(sk as CnsaKemPrivate, ct);
   return xwingDecaps(sk as XWingPrivate, ct);
@@ -37,19 +43,26 @@ export function seal(keyset: Keyset, plaintext: Uint8Array): Buffer {
   const pt = asBytes(plaintext, 'plaintext');
   if (pt.length > MAX_PLAINTEXT) throw new PQLError(`pql: plaintext is longer than ${MAX_PLAINTEXT} bytes; use pql.stream`);
   const key = ks.primary;
-  return sealWith(Buffer.from(key.kid, 'hex'), pt, encaps(key.suite, key.publicKey), crypto.randomBytes(NONCE_LEN), key.suite);
+  requireSealSuite(key.suite);
+  const enc = encaps(key.suite, key.publicKey);
+  try {
+    return sealWith(Buffer.from(key.kid, 'hex'), pt, enc, crypto.randomBytes(NONCE_LEN), key.suite);
+  } finally {
+    enc.sharedSecret.fill(0);
+  }
 }
 
 /**
  * Open a PQL1 envelope (bytes or `pql1.` text). Fails closed: any failure (wrong keyset purpose,
  * truncation, bad magic/version/suite, unknown kid, missing secret, bad commitment, bad tag)
- * throws the single PQLOpenError and returns no plaintext.
+ * throws the single PQLOpenError and returns no plaintext. In FIPS mode an envelope of a suite
+ * other than PQL-CNSA is refused with a PQLOpenError naming FIPS mode.
  */
 export function open(keyset: Keyset, envelope: Uint8Array | string): Buffer {
   try {
     return openInner(keyset, envelope);
-  } catch {
-    throw new PQLOpenError('pql: open failed');
+  } catch (e) {
+    throw openRefusal(e) ?? new PQLOpenError('pql: open failed');
   }
 }
 
@@ -65,6 +78,7 @@ function openInner(keyset: Keyset, envelope: Uint8Array | string): Buffer {
   if (!env.subarray(0, 4).equals(MAGIC_SEAL) || env[4] !== VERSION) fail();
   const suite = SUITE_BY_ID.get(env.readUInt16BE(5));
   if (suite === undefined) fail();
+  requireSealSuite(suite);
   if (env.length < sealMinLen(suite) || env.length > sealMinLen(suite) + MAX_PLAINTEXT) fail();
   const headerLen = sealHeaderLen(suite);
   let o = 7;
@@ -81,8 +95,13 @@ function openInner(keyset: Keyset, envelope: Uint8Array | string): Buffer {
   if (!sk) fail();
   // 5. decapsulate, derive dek + commitment from the header
   const ss = decaps(suite, sk, kemCt);
-  const { dek, commitment: expected } = sealKeys(ss, header, suite);
-  ss.fill(0);
+  let keys: { dek: Buffer; commitment: Buffer };
+  try {
+    keys = sealKeys(ss, header, suite);
+  } finally {
+    ss.fill(0);
+  }
+  const { dek, commitment: expected } = keys;
   try {
     // 6. commitment, constant time, before decryption
     if (!crypto.timingSafeEqual(expected, commitment)) fail();

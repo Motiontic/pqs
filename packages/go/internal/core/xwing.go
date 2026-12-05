@@ -42,6 +42,7 @@ func XWingFromSeed(seed []byte) (*XWingPrivate, error) {
 		return nil, errXWing
 	}
 	expanded := sha3.SumSHAKE256(seed, 96)
+	defer clear(expanded) // the engine keys below hold their own copies
 	dk, err := mlkem.NewDecapsulationKey768(expanded[:64])
 	if err != nil {
 		return nil, errXWing
@@ -92,15 +93,20 @@ func (p *XWingPublic) Encaps() (ct, ss []byte, err error) {
 	ssM, ctM := p.ek.Encapsulate()
 	ekX, err := ecdh.X25519().GenerateKey(nil) // nil: the engine's own secure randomness
 	if err != nil {
+		clear(ssM)
 		return nil, nil, errXWing
 	}
 	ssX, err := ekX.ECDH(p.pkX)
 	if err != nil {
+		clear(ssM)
 		return nil, nil, errXWing
 	}
 	ctX := ekX.PublicKey().Bytes()
 	ct = append(append(make([]byte, 0, XWingCTLen), ctM...), ctX...)
-	return ct, combine(ssM, ssX, ctX, p.pkX.Bytes()), nil
+	ss = combine(ssM, ssX, ctX, p.pkX.Bytes())
+	clear(ssM)
+	clear(ssX)
+	return ct, ss, nil
 }
 
 // Decaps runs X-Wing Decaps(seed, ct). ML-KEM uses implicit rejection; only a wrong length or an
@@ -113,6 +119,7 @@ func (x *XWingPrivate) Decaps(ct []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errXWing
 	}
+	defer clear(ssM)
 	ctX := ct[MLKEMCTLen:]
 	peer, err := ecdh.X25519().NewPublicKey(ctX)
 	if err != nil {
@@ -122,5 +129,6 @@ func (x *XWingPrivate) Decaps(ct []byte) ([]byte, error) {
 	if err != nil {
 		return nil, errXWing
 	}
+	defer clear(ssX)
 	return combine(ssM, ssX, ctX, x.pub.pkX.Bytes()), nil
 }

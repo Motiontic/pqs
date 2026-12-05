@@ -28,11 +28,19 @@ export const MAX_FIELDS = 1 << 24;
 export const MAX_FIELD_LEN = FIELD_OVERHEAD + MAX_PLAINTEXT;
 export { MAX_PLAINTEXT };
 const LABEL = Buffer.from('PQLF v0', 'ascii');
+// Clears a Sealer's or Opener's data key; used by the one-shot sealBatch/openBatch (not exported).
+const WIPE = Symbol('pql.sealBatch.wipe');
 
-/** Associated data binding a field to its batch and (table, column, row). */
+/**
+ * Associated data binding a field to its batch and (table, column, row). No part may be empty: a
+ * field that is not bound to its exact location could be moved elsewhere and still open.
+ */
 export function aad(batchId: Uint8Array, ctx: Context): Buffer {
   if (!ctx || typeof ctx.table !== 'string' || typeof ctx.column !== 'string' || typeof ctx.row !== 'string') {
     throw new PQLError('pql: context must be { table, column, row } strings');
+  }
+  if (ctx.table === '' || ctx.column === '' || ctx.row === '') {
+    throw new PQLError('pql: sealBatch: empty context part; give the table, column and row id the field belongs to');
   }
   const parts: Buffer[] = [LABEL, Buffer.from(batchId)];
   for (const p of [ctx.table, ctx.column, ctx.row]) {
@@ -68,6 +76,10 @@ export class Sealer {
     c.setAAD(a);
     return Buffer.concat([Buffer.from([VERSION]), nonce, c.update(pt), c.final(), c.getAuthTag()]);
   }
+
+  [WIPE](): void {
+    this.#key.fill(0);
+  }
 }
 
 /** Opens the fields of one batch. The constructor throws PQLOpenError if the record does not open. */
@@ -101,6 +113,10 @@ export class Opener {
       throw new PQLOpenError('pql: open failed');
     }
   }
+
+  [WIPE](): void {
+    this.#key.fill(0);
+  }
 }
 
 export interface Item {
@@ -112,7 +128,11 @@ export interface Item {
 export function sealBatch(keyset: Keyset, items: readonly Item[]): { record: Buffer; fields: Buffer[] } {
   if (items.length > MAX_FIELDS) throw new PQLError('pql: sealBatch: too many items');
   const s = new Sealer(keyset);
-  return { record: s.record, fields: items.map((it) => s.seal(it.context, it.plaintext)) };
+  try {
+    return { record: s.record, fields: items.map((it) => s.seal(it.context, it.plaintext)) };
+  } finally {
+    s[WIPE]();
+  }
 }
 
 /** Open fields sealed by sealBatch. All or nothing: any failure throws PQLOpenError. */
@@ -125,6 +145,8 @@ export function openBatch(keyset: Keyset, record: Uint8Array, contexts: readonly
   } catch (e) {
     for (const p of out) p.fill(0);
     throw e;
+  } finally {
+    o[WIPE]();
   }
   return out;
 }

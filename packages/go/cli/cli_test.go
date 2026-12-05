@@ -6,7 +6,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Motiontic/pqs/packages/go/fips"
 )
+
+// sealSuite is the suite CLI tests create seal keysets with: PQL-CNSA in FIPS mode (the only one
+// allowed), else PQL-DEFAULT.
+func sealSuite() string {
+	if fips.Enabled() {
+		return "PQL-CNSA"
+	}
+	return "PQL-DEFAULT"
+}
 
 type result struct {
 	code           int
@@ -40,14 +51,14 @@ func mode(t *testing.T, path string) os.FileMode {
 func TestSealOpenFiles(t *testing.T) {
 	d := t.TempDir()
 	ks, pub := filepath.Join(d, "data.key"), filepath.Join(d, "data.pub.json")
-	kid := strings.TrimSpace(must(t, run(t, "", "keys", "new", "--purpose", "seal", "--out", ks, "--public-out", pub)).stdout)
+	kid := strings.TrimSpace(must(t, run(t, "", "keys", "new", "--purpose", "seal", "--suite", sealSuite(), "--out", ks, "--public-out", pub)).stdout)
 	if len(kid) != 16 {
 		t.Fatalf("kid %q", kid)
 	}
 	if mode(t, ks) != 0o600 {
 		t.Fatalf("private keyset mode %v", mode(t, ks))
 	}
-	if r := run(t, "", "keys", "new", "--purpose", "seal", "--out", ks); r.code != ExitFail {
+	if r := run(t, "", "keys", "new", "--purpose", "seal", "--suite", sealSuite(), "--out", ks); r.code != ExitFail {
 		t.Fatal("keys new overwrote an existing keyset")
 	}
 	b, _ := os.ReadFile(pub)
@@ -101,7 +112,7 @@ func TestSealOpenFiles(t *testing.T) {
 func TestKeysRotation(t *testing.T) {
 	d := t.TempDir()
 	ks := filepath.Join(d, "k.json")
-	first := strings.TrimSpace(must(t, run(t, "", "keys", "new", "--purpose", "seal", "--out", ks)).stdout)
+	first := strings.TrimSpace(must(t, run(t, "", "keys", "new", "--purpose", "seal", "--suite", sealSuite(), "--out", ks)).stdout)
 	old := must(t, run(t, "old data", "seal", "-k", ks)).stdout
 	second := strings.TrimSpace(must(t, run(t, "", "keys", "add", ks)).stdout)
 	if second == first || len(second) != 16 {
@@ -112,7 +123,7 @@ func TestKeysRotation(t *testing.T) {
 	}
 	must(t, run(t, "", "keys", "promote", ks, second))
 	b, _ := os.ReadFile(ks)
-	if !strings.Contains(string(b), `"kid": "`+second+`",`+"\n"+`      "suite": "PQL-DEFAULT",`+"\n"+`      "status": "primary"`) {
+	if !strings.Contains(string(b), `"kid": "`+second+`",`+"\n"+`      "suite": "`+sealSuite()+`",`+"\n"+`      "status": "primary"`) {
 		t.Fatalf("promote did not take: %s", b)
 	}
 	if got := must(t, run(t, old, "open", "-k", ks)).stdout; got != "old data" {
@@ -174,7 +185,7 @@ func TestSignVerifyFiles(t *testing.T) {
 		t.Fatal("wrong keyset verified")
 	}
 	sealKS := filepath.Join(d, "seal.key")
-	must(t, run(t, "", "keys", "new", "--purpose", "seal", "--out", sealKS))
+	must(t, run(t, "", "keys", "new", "--purpose", "seal", "--suite", sealSuite(), "--out", sealKS))
 	if r := run(t, "", "verify", "-k", sealKS, "--sig", sigTxt, art); r.code != ExitFail {
 		t.Fatal("seal keyset verified")
 	}

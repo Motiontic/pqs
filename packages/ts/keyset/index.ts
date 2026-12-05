@@ -9,6 +9,7 @@ import { b64u, fromB64uOrNull, sha256, u16, u8 } from '../internal/bytes.ts';
 import { MAX_KEYSET_BYTES, overBytes } from '../internal/limits.ts';
 import { compositeFromSeed, compositePublic, mldsa65FromSeed, mldsa65Public, publicBytes } from '../internal/composite.ts';
 import { xwingFromSeed } from '../internal/xwing.ts';
+import { requireSealSuite } from '../fips/internal.ts';
 import { KID_LEN, PURPOSE_CODE, SIZES, SUITE_IDS, SUITE_NAME_DEFAULT, isPurpose, isSuiteName } from '../internal/suite.ts';
 import type { Purpose, SuiteName } from '../internal/suite.ts';
 import {
@@ -158,7 +159,13 @@ function freshSecret(purpose: Purpose, suite: SuiteName): Buffer {
   if (suite !== 'PQL-HIGH') return crypto.randomBytes(len);
   const ec = crypto.generateKeyPairSync('ec', { namedCurve: 'P-384' }).privateKey;
   const scalar = ec.export({ format: 'raw-private' } as never) as Buffer;
-  return Buffer.concat([crypto.randomBytes(len - scalar.length), scalar]);
+  const seed = crypto.randomBytes(len - scalar.length);
+  try {
+    return Buffer.concat([seed, scalar]);
+  } finally {
+    seed.fill(0);
+    scalar.fill(0);
+  }
 }
 
 function newKey(purpose: Purpose, status: Status, suite: SuiteName): Key {
@@ -174,19 +181,28 @@ export interface CreateOptions {
   suite?: SuiteName;
 }
 
-/** New private keyset with one freshly generated primary key. */
+/**
+ * New private keyset with one freshly generated primary key. In FIPS mode a seal keyset must be
+ * PQL-CNSA.
+ */
 export function create(purpose: Purpose, opts: CreateOptions = {}): Keyset {
   if (!isPurpose(purpose)) throw new PQLError('pql: keyset purpose must be seal, sign or token');
   const suite = opts.suite ?? SUITE_NAME_DEFAULT;
   checkSuite(purpose, suite);
+  if (purpose === 'seal') requireSealSuite(suite);
   return new Keyset(purpose, [newKey(purpose, 'primary', suite)], CONSTRUCT);
 }
 
-/** Add a freshly generated key with status `active`. The primary is unchanged. */
+/**
+ * Add a freshly generated key with status `active` to a private keyset. The primary is unchanged.
+ * Without `opts.suite` the new key has the primary key's suite.
+ */
 export function add(ks: Keyset, opts: CreateOptions = {}): Keyset {
   assertKeyset(ks);
-  const suite = opts.suite ?? SUITE_NAME_DEFAULT;
+  if (!ks.isPrivate) throw new PQLError('pql: add needs a private keyset');
+  const suite = opts.suite ?? ks.primary.suite;
   checkSuite(ks.purpose, suite);
+  if (ks.purpose === 'seal') requireSealSuite(suite);
   const k = newKey(ks.purpose, 'active', suite);
   if (ks.keys.some((x) => x.kid === k.kid)) throw new PQLError('pql: duplicate kid');
   return new Keyset(ks.purpose, [...ks.keys, k], CONSTRUCT);
@@ -254,13 +270,55 @@ export { MAX_KEYSET_BYTES };
 
 const TOP_FIELDS = new Set(['pql_keyset', 'purpose', 'keys']);
 const KEY_FIELDS = new Set(['kid', 'suite', 'status', 'created', 'public', 'secret']);
-const RFC3339_RE = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?(Z|[+-]\d{2}:\d{2})$/;
+const CREATED_RE = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,9})?Z$/;
 const KID_RE = /^[0-9a-f]{16}$/;
 
+/** `created` (spec/keyset.md §4.1): YYYY-MM-DDTHH:MM:SS[.F]Z, F 1-9 digits, a real UTC calendar time. */
+function validCreated(s: unknown): s is string {
+  if (typeof s !== 'string') return false;
+  const m = CREATED_RE.exec(s);
+  if (!m) return false;
+  const [y, mo, d, h, mi, se] = m.slice(1, 7).map(Number);
+  const leap = (y % 4 === 0 && y % 100 !== 0) || y % 400 === 0;
+  const days = [31, leap ? 29 : 28, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+  return mo >= 1 && mo <= 12 && d >= 1 && d <= days[mo - 1] && h <= 23 && mi <= 59 && se <= 59;
+}
+
+const UTF8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
+
+/** JSON text of a keyset file: UTF-8, no byte-order mark, `pql_keyset` written exactly `0`. */
+function parseText(input: string | Uint8Array): unknown {
+  let text: string;
+  if (typeof input === 'string') {
+    text = input;
+  } else {
+    try {
+      text = UTF8.decode(input);
+    } catch {
+      throw new PQLError('pql: keyset is not valid UTF-8');
+    }
+  }
+  if (text.charCodeAt(0) === 0xfeff) throw new PQLError('pql: keyset must not start with a byte-order mark');
+  let badVersion = false;
+  let obj: unknown;
+  try {
+    // A pql_keyset member anywhere but the top level is an unknown member and rejected later.
+    obj = JSON.parse(text, (key: string, value: unknown, ctx?: { source?: string }) => {
+      if (key === 'pql_keyset' && typeof value === 'number' && ctx?.source !== '0') badVersion = true;
+      return value;
+    });
+  } catch {
+    throw new PQLError('pql: keyset is not valid JSON');
+  }
+  if (badVersion) throw new PQLError('pql: unsupported keyset format version (pql_keyset must be written 0)');
+  return obj;
+}
+
 /**
- * Load a keyset file (JSON text or the parsed object). Strict: rejects unknown fields, another
- * format version, unknown or reserved suites, bad statuses, zero or several primaries, duplicate
- * kids, and any key whose `public` does not match its `secret` or whose `kid` does not match its
+ * Load a keyset file (JSON text or the parsed object) by the strict rules of spec/keyset.md §4.1:
+ * UTF-8 without a byte-order mark, exact case-sensitive member names, `pql_keyset` written exactly
+ * `0`, `created` a real UTC calendar time ending in Z. Also rejects another format version, unknown or reserved suites, bad statuses, zero or several primaries, duplicate
+ * kids, a mix of keys with and without secrets (a keyset is all public or all private), and any key whose `public` does not match its `secret` or whose `kid` does not match its
  * `public`. JSON text over MAX_KEYSET_BYTES (1 MiB) is rejected before parsing.
  */
 export function load(input: string | Uint8Array | object): Keyset {
@@ -268,15 +326,11 @@ export function load(input: string | Uint8Array | object): Keyset {
   if (typeof input === 'string' || input instanceof Uint8Array) {
     const tooBig = typeof input === 'string' ? overBytes(input, MAX_KEYSET_BYTES) : input.byteLength > MAX_KEYSET_BYTES;
     if (tooBig) throw new PQLError(`pql: keyset is larger than ${MAX_KEYSET_BYTES} bytes`);
-    try {
-      obj = JSON.parse(typeof input === 'string' ? input : Buffer.from(input).toString('utf8'));
-    } catch {
-      throw new PQLError('pql: keyset is not valid JSON');
-    }
+    obj = parseText(input);
   }
   if (!isPlainObject(obj)) throw new PQLError('pql: keyset must be a JSON object');
   for (const f of Object.keys(obj)) if (!TOP_FIELDS.has(f)) throw new PQLError(`pql: unknown keyset field ${JSON.stringify(f)}`);
-  if (obj.pql_keyset !== FORMAT_VERSION) throw new PQLError('pql: unsupported keyset format version');
+  if (!Object.is(obj.pql_keyset, FORMAT_VERSION)) throw new PQLError('pql: unsupported keyset format version');
   const purpose = obj.purpose;
   if (!isPurpose(purpose)) throw new PQLError('pql: keyset purpose must be seal, sign or token');
   if (!Array.isArray(obj.keys) || obj.keys.length === 0) throw new PQLError('pql: keyset must hold at least one key');
@@ -290,9 +344,7 @@ export function load(input: string | Uint8Array | object): Keyset {
     checkSuite(purpose, suite);
     const status = raw.status;
     if (status !== 'primary' && status !== 'active' && status !== 'retired') throw new PQLError('pql: bad key status');
-    if (typeof raw.created !== 'string' || !RFC3339_RE.test(raw.created) || Number.isNaN(Date.parse(raw.created))) {
-      throw new PQLError('pql: bad key created timestamp');
-    }
+    if (!validCreated(raw.created)) throw new PQLError('pql: bad key created timestamp');
     const publicKey = fromB64uOrNull(raw.public);
     if (publicKey === null || publicKey.length !== publicLen(purpose, suite)) throw new PQLError('pql: bad public key');
     let secret: Buffer | undefined;
@@ -323,6 +375,9 @@ export function load(input: string | Uint8Array | object): Keyset {
     if (seen.has(key.kid)) throw new PQLError('pql: duplicate kid');
     seen.add(key.kid);
     keys.push(key);
+  }
+  if (keys.some((k) => k.hasSecret) && keys.some((k) => !k.hasSecret)) {
+    throw new PQLError('pql: keyset mixes keys with and without secrets; a keyset is all public or all private');
   }
   const primaries = keys.filter((k) => k.status === 'primary').length;
   if (primaries !== 1) throw new PQLError('pql: keyset must have exactly one primary key');

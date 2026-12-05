@@ -7,7 +7,8 @@
 //   GET  /audit/log           the audit log, JSON Lines
 //   GET  /audit/head          {"entries": n, "head": "<hash of the last entry>"}
 //   GET  /keys/audit-public   the public sign keyset that verifies the log
-//   POST /audit/verify        body: a log (JSON Lines); verified with this server's audit key
+//   POST /audit/verify        body: a log (JSON Lines); verified with this server's audit key,
+//                             anchored to this server's own length and head (a cut-off copy fails)
 //
 // Trust: the server knows one agent, PQL_UC7_AGENT_ID (default "uc7-agent"). Its public sign keyset
 // is fetched once from the agent's internal URL (PQL_UC7_AGENT_URL/keys/public) and pinned for the
@@ -155,7 +156,7 @@ async function main() {
     if (req.method === 'GET' && path === '/audit/log') return send(res, 200, log.text(), 'application/x-ndjson');
     if (req.method === 'GET' && path === '/audit/head') return send(res, 200, { entries: log.length, head: log.head });
     if (req.method === 'GET' && path === '/keys/audit-public') return send(res, 200, keyset.toJSON(logPublic, { secret: false }));
-    if (req.method === 'POST' && path === '/audit/verify') return send(res, 200, audit.verify(logPublic, await readBody(req, MAX_LOG_BODY)));
+    if (req.method === 'POST' && path === '/audit/verify') return send(res, 200, audit.verify(logPublic, await readBody(req, MAX_LOG_BODY), { length: log.length, head: log.head }));
     if (req.method === 'POST' && path === '/rpc') {
       let body;
       try {

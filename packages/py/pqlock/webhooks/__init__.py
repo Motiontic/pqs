@@ -3,7 +3,8 @@
     key = webhooks.generate_key()                       # sender
     header = webhooks.sign(key, body)                   # value of the PQL-Webhook-Signature header
 
-    v = webhooks.Verifier([key.public])                 # receiver: trusted public keys
+    cache = webhooks.ReplayCache()                      # receiver: one cache, shared across requests
+    v = webhooks.Verifier([key.public], cache=cache)    # trusted public keys
     kid = v.verify(header, body)                        # raises WebhookError(reason) if rejected
 
 The receiver accepts a delivery only if the kid is trusted, the timestamp is within the tolerance
@@ -177,16 +178,20 @@ class ReplayCache:
 
 
 class Verifier:
-    """Checks deliveries against a fixed set of trusted ML-DSA-44 public keys."""
+    """Checks deliveries against a fixed set of trusted ML-DSA-44 public keys. The replay cache is
+    required: pass one ReplayCache shared by every Verifier that serves the same endpoint (a
+    Verifier rebuilt per request with its own cache would accept every replay)."""
 
     def __init__(
         self,
         public_keys: Iterable[bytes],
         *,
+        cache: ReplayCache,
         tolerance: int = DEFAULT_TOLERANCE,
-        cache: ReplayCache | None = None,
         clock: Callable[[], float] = time.time,
     ) -> None:
+        if not isinstance(cache, ReplayCache):
+            raise TypeError("cache must be a pqlock.webhooks.ReplayCache shared across calls")
         if not isinstance(tolerance, int) or isinstance(tolerance, bool) or tolerance <= 0:
             raise ValueError("tolerance must be a positive number of seconds")
         self._keys: dict[str, mldsa.MLDSA44PublicKey] = {}
@@ -199,7 +204,7 @@ class Verifier:
         if not self._keys:
             raise KeysetError("pql: no trusted webhook keys")
         self._tolerance = tolerance
-        self._cache = cache if cache is not None else ReplayCache()
+        self._cache = cache
         self._clock = clock
 
     @property

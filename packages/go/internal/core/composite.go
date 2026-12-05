@@ -4,7 +4,11 @@ import (
 	"crypto/ed25519"
 	"crypto/mldsa"
 	"crypto/sha512"
+	"encoding/hex"
 	"errors"
+	"fmt"
+
+	pql "github.com/Motiontic/pqs/packages/go"
 )
 
 // Composite ML-DSA-65 + Ed25519 (id-MLDSA65-Ed25519-SHA512, RFC 10073), spec/suites.md section 3.
@@ -18,6 +22,47 @@ const (
 	CompositeSigLen  = MLDSA65SigLen + Ed25519SigLen // 3373
 	TokenSeedLen     = 32
 )
+
+// ed25519SmallOrderKeys are the Ed25519 public keys of small order, with the top (sign) bit of
+// byte 31 cleared (libsodium's blocklist; Wycheproof SmallOrderPublicKey). Engines differ on them
+// (Node rejects, Go and pyca accept), so every PQL SDK refuses them at import itself.
+var ed25519SmallOrderKeys = [7][32]byte{
+	unhex32("0000000000000000000000000000000000000000000000000000000000000000"),
+	unhex32("0100000000000000000000000000000000000000000000000000000000000000"),
+	unhex32("26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05"),
+	unhex32("c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a"),
+	unhex32("ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+	unhex32("edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+	unhex32("eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f"),
+}
+
+func unhex32(s string) [32]byte {
+	b, err := hex.DecodeString(s)
+	if err != nil || len(b) != 32 {
+		panic("pql: bad small-order table entry")
+	}
+	return [32]byte(b)
+}
+
+// ed25519SmallOrder reports whether pk is a small-order Ed25519 public key, whatever its sign
+// bit. Public data, so a plain compare is fine.
+func ed25519SmallOrder(pk []byte) bool {
+	if len(pk) != Ed25519PKLen {
+		return false
+	}
+	k := [32]byte(pk)
+	k[31] &= 0x7f
+	for _, bad := range ed25519SmallOrderKeys {
+		if k == bad {
+			return true
+		}
+	}
+	return false
+}
+
+// ErrEd25519SmallOrder is returned (it wraps pql.ErrKeyset) for a composite public key whose
+// Ed25519 half has small order.
+var ErrEd25519SmallOrder = fmt.Errorf("%w: pql: Ed25519 public key has small order", pql.ErrKeyset)
 
 var (
 	compositePrefix = []byte("CompositeAlgorithmSignatures2025")
@@ -62,6 +107,9 @@ func ParseCompositePublic(pk []byte) (*CompositePublic, error) {
 	pkD, err := mldsa.NewPublicKey(mldsa.MLDSA65(), pk[:MLDSA65PKLen])
 	if err != nil {
 		return nil, errComposite
+	}
+	if ed25519SmallOrder(pk[MLDSA65PKLen:]) {
+		return nil, ErrEd25519SmallOrder
 	}
 	pkE := ed25519.PublicKey(append([]byte(nil), pk[MLDSA65PKLen:]...))
 	return &CompositePublic{pkD: pkD, pkE: pkE, raw: append([]byte(nil), pk...)}, nil
@@ -109,7 +157,7 @@ func (c *CompositePrivate) Sign(ctx, msg []byte) ([]byte, error) {
 // Verify reports whether sig is a valid composite signature. Both components are always
 // evaluated; the result is the AND of the two.
 func (p *CompositePublic) Verify(ctx, msg, sig []byte) bool {
-	if len(sig) != CompositeSigLen {
+	if len(sig) != CompositeSigLen || ed25519SmallOrder(p.pkE) {
 		return false
 	}
 	mp, err := CompositeMessage(ctx, msg)

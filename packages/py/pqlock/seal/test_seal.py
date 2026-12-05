@@ -31,7 +31,7 @@ class SealSuites(unittest.TestCase):
         self.assertEqual(seal.open(old, ks), b"old")
         self.assertEqual(seal.open(new, ks), b"new")
         ks = keyset.retire(ks, ks.keys[0].kid)  # retired keys still open
-        self.assertEqual(seal.open(old, keyset.load(keyset.dump(ks))), b"old")
+        self.assertEqual(seal.open(old, keyset.load(keyset.dump(ks, secret=True))), b"old")
 
     def test_suite_rewrite_fails(self) -> None:
         ks = keyset.add(keyset.add(keyset.create("seal", suite="PQL-HIGH"), suite="PQL-CNSA"), suite="PQL-DEFAULT")
@@ -99,7 +99,7 @@ class SealOpen(unittest.TestCase):
         self.assertEqual(seal.open(old, ks), b"old")
         self.assertEqual(seal.open(new, ks), b"new")
         # Removing the key from the keyset is the only way to stop it opening.
-        obj = json.loads(keyset.dump(ks))
+        obj = json.loads(keyset.dump(ks, secret=True))
         obj["keys"] = obj["keys"][1:]
         only_new = keyset.load(obj)
         with self.assertRaises(OpenError):

@@ -17,7 +17,7 @@ import (
 func TestConcurrentKeysAddKeepsEveryKey(t *testing.T) {
 	d := t.TempDir()
 	ks := filepath.Join(d, "c.key")
-	must(t, run(t, "", "keys", "new", "--purpose", "seal", "--out", ks))
+	must(t, run(t, "", "keys", "new", "--purpose", "seal", "--suite", sealSuite(), "--out", ks))
 
 	const n = 8
 	kids := make([]string, n)
@@ -56,7 +56,7 @@ func TestConcurrentKeysAddKeepsEveryKey(t *testing.T) {
 func TestKeysAddStaleLock(t *testing.T) {
 	d := t.TempDir()
 	ks := filepath.Join(d, "c.key")
-	must(t, run(t, "", "keys", "new", "--purpose", "seal", "--out", ks))
+	must(t, run(t, "", "keys", "new", "--purpose", "seal", "--suite", sealSuite(), "--out", ks))
 	before, _ := os.ReadFile(ks)
 	os.WriteFile(ks+".lock", nil, 0o600)
 	r := run(t, "", "keys", "add", ks)

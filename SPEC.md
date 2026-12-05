@@ -11,7 +11,7 @@ in CHANGELOG).
 
 ## Owns
 `packages/ts`, `packages/py`, `packages/go` (incl. `packages/go/cli`), `cli/`, `docs/`, `README.md`,
-`packages/*/README.md`, `spec/keyset.md` (serialization default only), `CHANGELOG.md`,
+`packages/*/README.md`, `spec/keyset.md` (serialization default, mixed keysets, `add` suite, §4.1 strict parsing), `CHANGELOG.md`,
 `usecases/` (callers of changed APIs only), `conformance/drivers/` (callers only).
 
 ## Acceptance: misuse fixes (all three SDKs unless noted)
@@ -23,8 +23,12 @@ in CHANGELOG).
    caller opts in: TS `serialize(ks, {secret: true})` (already), Python `dump(ks, secret=True)`, Go
    `keyset.MarshalSecret(ks)` (`Marshal` writes the public form). All callers (CLI `keys`,
    use cases, drivers, docs) updated. `spec/keyset.md` states the rule.
-3. **Keysets are either public or private.** Loading a keyset where some keys have secrets and some
-   do not fails in every SDK (Go already does). Python validates `created` like TS and Go.
+3. **Keysets are either public or private, and parse the same everywhere.** Loading a keyset where
+   some keys have secrets and some do not fails in every SDK (Go already does). All SDKs follow
+   `spec/keyset.md` §4.1, the strict parsing rules: no BOM, exact case-sensitive member names, the
+   integer literal `pql_keyset: 0`, and a strict, calendar-valid `created`. The differential
+   fuzzer found five ways the SDKs disagreed; the `keyset.load` step of `conformance/diff.mjs`
+   passes once this lands.
 4. **`keyset.add` keeps the keyset's suite.** With no suite given, `add` (and `pql keys add`) uses
    the primary key's suite, never PQL-DEFAULT.
 5. **Secrets are cleared where the language allows.** Go: shared secrets, DEKs and seed expansions
@@ -45,6 +49,12 @@ in CHANGELOG).
     - CLI files that receive plaintext or secrets are created with mode 0600, and an existing file's
       mode is reset to 0600 before writing.
     - Python debug logs record only the exception type from caller store callbacks, never `%r`.
+    - **Ed25519 small-order public keys are rejected at import in every SDK.** Wycheproof showed
+      Node's OpenSSL rejects them while pyca and Go accept them, so the same composite key gave
+      different answers. Each SDK compares the 32-byte key, with the sign bit masked, against the
+      fixed list of small-order encodings (libsodium's blocklist, canonical and non-canonical).
+      This is a constant-table compare, not curve math. The Wycheproof allow-list for
+      `SmallOrderPublicKey` changes from "engine-dependent" to "rejected" in all three runners.
 11. **Docs.**
     - The Python quickstart installs `pqlock`; it still says `pql`, which is a typosquat risk.
     - `migration.md` no longer points Python users at the `tls` stub.

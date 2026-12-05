@@ -7,6 +7,7 @@ import (
 	"unsafe"
 
 	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/internal/fipstest"
 	"github.com/Motiontic/pqs/packages/go/keyset"
 	"github.com/Motiontic/pqs/packages/go/seal"
 	sealbatch "github.com/Motiontic/pqs/packages/go/seal_batch"
@@ -16,6 +17,7 @@ import (
 // SPEC item 9): a single buffer of MaxSealText + 1 bytes serves every seal-side and open-side
 // limit + 1 check of seal and seal_batch.
 func TestLimitsOverMaxPlaintext(t *testing.T) {
+	fipstest.SkipDefaultSeal(t) // seal_batch records need a PQL-DEFAULT primary
 	ks, err := keyset.Create(keyset.Seal)
 	if err != nil {
 		t.Fatal(err)

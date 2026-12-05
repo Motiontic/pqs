@@ -2,7 +2,7 @@
 // switches. v0 reads a strict, flat subset of YAML (no third-party parser):
 //
 //	suite: PQL-DEFAULT       # PQL-DEFAULT | PQL-HIGH | PQL-CNSA (spec/suites.md)
-//	fips: false              # true = only a FIPS 140-3 validated engine may run
+//	fips: false              # true = FIPS mode (package fips); fails unless crypto/fips140 is on
 //	legacy: verify-only      # verify-only | deny: may PQL-LEGACY keys read old data?
 //	rotate_every: 90d        # optional rotation reminder: <n>d, <n>h, <n>m or <n>s
 //	cbom: ./cbom.json        # optional CBOM output path
@@ -18,6 +18,7 @@ import (
 	"time"
 
 	pql "github.com/Motiontic/pqs/packages/go"
+	"github.com/Motiontic/pqs/packages/go/fips"
 	"github.com/Motiontic/pqs/packages/go/internal/core"
 )
 
@@ -33,7 +34,7 @@ const (
 // Policy is a loaded policy.
 type Policy struct {
 	Suite       string        // "PQL-DEFAULT", "PQL-HIGH" or "PQL-CNSA"
-	FIPS        bool          // only a FIPS 140-3 validated engine may run
+	FIPS        bool          // FIPS mode: Load turned it on (fips.Enable) for the whole process
 	Legacy      string        // LegacyVerifyOnly or LegacyDeny
 	RotateEvery time.Duration // 0 = not set
 	CBOM        string        // "" = not set
@@ -52,7 +53,10 @@ func errf(line int, format string, a ...any) error {
 	return fmt.Errorf("%w: "+format, append([]any{pql.ErrPolicy}, a...)...)
 }
 
-// Load parses policy file bytes. Missing keys keep their Default values.
+// Load parses policy file bytes. Missing keys keep their Default values. A policy with
+// "fips: true" turns FIPS mode on for the whole process (fips.Enable, which cannot be undone) and
+// fails, with an error wrapping pql.ErrPolicy, when the Go Cryptographic Module is not in FIPS
+// 140-3 mode. Enable runs only after the whole file parsed.
 func Load(data []byte) (*Policy, error) {
 	if len(data) > pql.MaxPolicyBytes {
 		return nil, errf(0, "policy larger than %d bytes", pql.MaxPolicyBytes)
@@ -107,6 +111,11 @@ func Load(data []byte) (*Policy, error) {
 			p.CBOM = val
 		default:
 			return nil, errf(n, "unknown key %q", key)
+		}
+	}
+	if p.FIPS {
+		if err := fips.Enable(); err != nil {
+			return nil, errf(0, "fips: true but FIPS mode cannot be turned on: %v", err)
 		}
 	}
 	return p, nil

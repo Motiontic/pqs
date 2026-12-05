@@ -18,6 +18,8 @@ fi
 if have go; then
   step "go sdk: go test"
   (cd packages/go && go test ./...)
+  step "go sdk: go test in FIPS 140-3 mode (GODEBUG=fips140=on)"
+  (cd packages/go && GODEBUG=fips140=on go test ./...)
   step "uc2 service: go test"
   (cd usecases/uc2-db-fields && go test ./...)
 else

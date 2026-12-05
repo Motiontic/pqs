@@ -38,7 +38,7 @@ class KeysetLifecycle(unittest.TestCase):
                 self.assertEqual(k.suite, suite)
                 self.assertEqual((len(k.secret), len(k.public)), (sec, pub))
                 self.assertEqual(k.kid, S.kid(S.SUITE_NAMES[suite], purpose, k.public))
-                self.assertEqual(keyset.load(keyset.dump(ks)), ks)
+                self.assertEqual(keyset.load(keyset.dump(ks, secret=True)), ks)
                 self.assertEqual(keyset.load(keyset.dump(keyset.public(ks))), keyset.public(ks))
 
     def test_bad_purpose_or_suite(self) -> None:
@@ -58,7 +58,7 @@ class KeysetLifecycle(unittest.TestCase):
     def test_mixed_suites(self) -> None:
         ks = keyset.add(keyset.add(keyset.create("seal"), suite="PQL-HIGH"), suite="PQL-CNSA")
         self.assertEqual([k.suite for k in ks.keys], ["PQL-DEFAULT", "PQL-HIGH", "PQL-CNSA"])
-        self.assertEqual(keyset.load(keyset.dump(ks)), ks)
+        self.assertEqual(keyset.load(keyset.dump(ks, secret=True)), ks)
 
     def test_add_promote_retire(self) -> None:
         ks = keyset.create("seal")
@@ -85,15 +85,15 @@ class KeysetLifecycle(unittest.TestCase):
         for purpose in ("seal", "sign", "token"):
             with self.subTest(purpose):
                 ks = keyset.add(keyset.create(purpose))
-                again = keyset.load(keyset.dump(ks))
+                again = keyset.load(keyset.dump(ks, secret=True))
                 self.assertEqual(again, ks)
-                self.assertEqual(keyset.load(keyset.dump(ks).encode()), ks)
+                self.assertEqual(keyset.load(keyset.dump(ks, secret=True).encode()), ks)
 
     def test_load_path(self) -> None:
         ks = keyset.create("sign")
         with tempfile.TemporaryDirectory() as d:
             p = Path(d) / "k.json"
-            p.write_text(keyset.dump(ks))
+            p.write_text(keyset.dump(ks, secret=True))
             self.assertEqual(keyset.load(p), ks)
 
     def test_public_strips_secrets(self) -> None:
@@ -114,10 +114,168 @@ class KeysetLifecycle(unittest.TestCase):
         self.assertNotIn("secret=", r)
 
 
+class KeysetMisuse(unittest.TestCase):
+    def test_dump_writes_public_unless_asked(self) -> None:
+        ks = keyset.add(keyset.create("seal"))
+        text = keyset.dump(ks)
+        self.assertNotIn('"secret"', text)
+        for k in ks.keys:
+            self.assertNotIn(S.b64u(k.secret), text)
+        self.assertEqual(keyset.load(text), keyset.public(ks))
+        self.assertEqual(text, keyset.dump(keyset.public(ks)))
+        full = keyset.dump(ks, secret=True)
+        self.assertEqual(full.count('"secret"'), 2)
+        self.assertEqual(keyset.load(full), ks)
+        self.assertEqual(keyset.dump(keyset.public(ks), secret=True), text)  # nothing secret to write
+        for bad in (1, "yes", None):
+            with self.subTest(bad=bad), self.assertRaises(TypeError):
+                keyset.dump(ks, secret=bad)  # type: ignore[arg-type]
+        with self.assertRaises(TypeError):
+            keyset.dump(ks, True)  # type: ignore[misc]  # keyword only
+
+    def test_mixed_public_private_rejected(self) -> None:
+        o = json.loads(keyset.dump(keyset.add(keyset.create("sign")), secret=True))
+        for i in (0, 1):
+            mixed = copy.deepcopy(o)
+            del mixed["keys"][i]["secret"]
+            with self.subTest(i), self.assertRaisesRegex(KeysetError, "mixes"):
+                keyset.load(mixed)
+        with self.assertRaises(KeysetError):
+            keyset.add(keyset.public(keyset.create("seal")))  # its new secret would mix the keyset
+
+    def test_add_keeps_primary_suite(self) -> None:
+        for suite in ("PQL-DEFAULT", "PQL-HIGH", "PQL-CNSA"):
+            for purpose in ("seal", "sign"):
+                with self.subTest((suite, purpose)):
+                    ks = keyset.add(keyset.create(purpose, suite=suite))
+                    self.assertEqual([k.suite for k in ks.keys], [suite, suite])
+        ks = keyset.add(keyset.create("seal", suite="PQL-HIGH"), suite="PQL-CNSA")
+        ks = keyset.promote(ks, ks.keys[1].kid)
+        self.assertEqual(keyset.add(ks).keys[-1].suite, "PQL-CNSA")  # the primary's suite, not the first key's
+
+    def test_created_exact_rule_inputs(self) -> None:
+        # The inputs the cross-SDK rule names: 10+ fractional digits, lower-case t/z, a space,
+        # 24:00:00, :60, "" and a bare date are all rejected.
+        o = json.loads(keyset.dump(keyset.create("seal")))
+        for created in (
+            "2026-12-03T16:00:00.1234567890Z",
+            "2026-12-03t16:00:00Z",
+            "2026-12-03T16:00:00z",
+            "2026-12-03 16:00:00Z",
+            "2026-12-03T24:00:00Z",
+            "2026-12-03T23:59:60Z",
+            "",
+            "2026-12-03",
+            "\u0662\u0660\u0662\u0666-12-03T16:00:00Z",  # Unicode digits are not [0-9]
+        ):
+            o["keys"][0]["created"] = created
+            with self.subTest(created), self.assertRaisesRegex(KeysetError, "created"):
+                keyset.load(o)
+
+    def test_created_validated(self) -> None:
+        o = json.loads(keyset.dump(keyset.create("seal")))
+        good = (
+            "2026-12-03T16:00:00Z",
+            "2026-12-03T16:00:00.5Z",
+            "2026-12-03T16:00:00.123456789Z",
+            "2024-02-29T23:59:59Z",
+            "2000-02-29T00:00:00Z",
+            "0001-01-01T00:00:00Z",
+        )
+        for created in good:
+            o["keys"][0]["created"] = created
+            with self.subTest(created):
+                self.assertEqual(keyset.load(o).primary.created, created)
+        bad = (
+            "", "now", "2026-12-03", "2026-12-03 16:00:00Z", "2026-12-03t16:00:00z", "2026-12-03T16:00:00",
+            "2026-13-03T16:00:00Z", "2026-02-30T16:00:00Z", "2025-02-29T00:00:00Z", "2026-12-03T24:00:00Z",
+            "2026-12-03T16:60:00Z", "2026-12-03T16:00:61Z", "2026-12-03T16:00:00.Z", "2026-12-03T16:00:00.1234567890Z",
+            "2026-12-03T16:00:00+05:30", "2026-12-03T16:00:00-08:00", "2026-12-03T16:00:00+00:00",
+            "2026-00-03T16:00:00Z", "2026-12-00T16:00:00Z", "2026-04-31T00:00:00Z", "1900-02-29T00:00:00Z",
+            "2026-12-03T16:00Z", "+2026-12-03T16:00:00Z", "2026-12-03T16:00:00ZZ",
+            "\u0662026-12-03T16:00:00Z", "2026-12-03T16:00:00Z\n", 1764777600, None, ["2026-12-03T16:00:00Z"],
+        )
+        for created in bad:
+            o["keys"][0]["created"] = created
+            with self.subTest(created), self.assertRaisesRegex(KeysetError, "created"):
+                keyset.load(o)
+
+
+class KeysetStrictJSON(unittest.TestCase):
+    """keyset.load follows one strict rule, identical in the TS, Python and Go SDKs."""
+
+    def setUp(self) -> None:
+        self.text = keyset.dump(keyset.create("seal"), secret=True)
+        self.obj = json.loads(self.text)
+
+    def test_bom_rejected(self) -> None:
+        raw = self.text.encode("utf-8")
+        self.assertEqual(len(keyset.load(raw).keys), 1)
+        for bad in (b"\xef\xbb\xbf" + raw, bytearray(b"\xef\xbb\xbf" + raw), "\ufeff" + self.text):
+            with self.subTest(type(bad).__name__), self.assertRaises(KeysetError):
+                keyset.load(bad)
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d, "ks.json")
+            p.write_bytes(b"\xef\xbb\xbf" + raw)
+            with self.assertRaises(KeysetError):
+                keyset.load(p)
+
+    def test_only_utf8(self) -> None:
+        for enc in ("utf-16", "utf-16-le", "utf-16-be", "utf-32"):
+            with self.subTest(enc), self.assertRaises(KeysetError):
+                keyset.load(self.text.encode(enc))
+        with self.assertRaises(KeysetError):
+            keyset.load(self.text.encode("utf-8") + b"\xff")
+
+    def test_member_names_exact(self) -> None:
+        def renamed(o, old, new):
+            o = copy.deepcopy(o)
+            o[new] = o.pop(old)
+            return o
+
+        def renamed_key(o, old, new):
+            o = copy.deepcopy(o)
+            o["keys"][0][new] = o["keys"][0].pop(old)
+            return o
+
+        cases = {
+            "Purpose": renamed(self.obj, "purpose", "Purpose"),
+            "PQL_KEYSET": renamed(self.obj, "pql_keyset", "PQL_KEYSET"),
+            "Keys": renamed(self.obj, "keys", "Keys"),
+            "unknown top": {**self.obj, "comment": "x"},
+            "key Kid": renamed_key(self.obj, "kid", "Kid"),
+            "key Secret": renamed_key(self.obj, "secret", "Secret"),
+            "key CREATED": renamed_key(self.obj, "created", "CREATED"),
+            "unknown key member": {**self.obj, "keys": [{**self.obj["keys"][0], "note": "x"}]},
+        }
+        for name, o in cases.items():
+            with self.subTest(name), self.assertRaises(KeysetError):
+                keyset.load(o)
+            with self.subTest(name + " (text)"), self.assertRaises(KeysetError):
+                keyset.load(json.dumps(o))
+
+    def test_format_version_is_integer_zero(self) -> None:
+        good = self.text.replace('"pql_keyset": 0', '"pql_keyset":0')
+        self.assertEqual(len(keyset.load(good).keys), 1)
+        for v in ("0.0", "0e0", "0E0", "-0.0", "false", "null", '"0"', "1", "[0]"):
+            with self.subTest(v), self.assertRaises(KeysetError):
+                keyset.load(self.text.replace('"pql_keyset": 0', f'"pql_keyset": {v}'))
+
+    def test_duplicate_member_last_wins(self) -> None:
+        text = self.text.replace('"pql_keyset": 0', '"pql_keyset": 1, "pql_keyset": 0')
+        self.assertEqual(len(keyset.load(text).keys), 1)
+
+    def test_mixed_public_private(self) -> None:
+        o = json.loads(keyset.dump(keyset.add(keyset.create("seal")), secret=True))
+        del o["keys"][1]["secret"]
+        with self.assertRaises(KeysetError):
+            keyset.load(o)
+
+
 class KeysetLoadRejects(unittest.TestCase):
     def setUp(self) -> None:
         ks = keyset.add(keyset.create("seal"))
-        self.good = json.loads(keyset.dump(ks))
+        self.good = json.loads(keyset.dump(ks, secret=True))
 
     def bad(self, mutate) -> None:
         obj = copy.deepcopy(self.good)
@@ -174,7 +332,7 @@ class KeysetLoadRejects(unittest.TestCase):
 
     def test_high_key_checks(self) -> None:
         ks = keyset.create("seal", suite="PQL-HIGH")
-        o = json.loads(keyset.dump(ks))
+        o = json.loads(keyset.dump(ks, secret=True))
         keyset.load(o)
         k = o["keys"][0]
         sec, pub = S.from_b64u(k["secret"]), S.from_b64u(k["public"])

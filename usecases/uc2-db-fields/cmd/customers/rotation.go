@@ -34,9 +34,10 @@ type rotation struct {
 	DurationMs int64     `json:"duration_ms"`
 }
 
-// cloneKeyset deep-copies a keyset through its file form, so the live one is never mutated.
+// cloneKeyset deep-copies a private keyset through its private file form (MarshalSecret: Marshal
+// writes only the public form), so the live one is never mutated.
 func cloneKeyset(ks *keyset.Keyset) (*keyset.Keyset, error) {
-	b, err := keyset.Marshal(ks)
+	b, err := keyset.MarshalSecret(ks)
 	if err != nil {
 		return nil, err
 	}

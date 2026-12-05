@@ -99,7 +99,7 @@ export async function run(ctx) {
       const sdk = await import(pathToFileURL(path.join(HERE, '..', '..', 'packages', 'ts', 'index.ts')).href);
       const keys = await json(await ctx.fetch(new URL('/keys', sender), { signal: ctx.signal }));
       const pub = Buffer.from(keys.body.keys[0].public, 'base64url');
-      const kid = new sdk.webhooks.Verifier([pub]).verify(signature, Buffer.from(body));
+      const kid = new sdk.webhooks.Verifier([pub], { cache: new sdk.webhooks.ReplayCache() }).verify(signature, Buffer.from(body));
       ok = kid === valid.kid;
       detail = `node verified kid ${kid}`;
     } catch (e) {

@@ -123,6 +123,12 @@ func TestCheckRejects(t *testing.T) {
 			t.Errorf("wrong %s accepted", name)
 		}
 	}
+	// Empty Iss or Aud in CheckOptions is refused whatever the token says.
+	for name, o := range map[string]CheckOptions{"no iss": {Aud: aud, Now: now}, "no aud": {Iss: iss, Now: now}, "zero": {}} {
+		if _, err := Check(ks, tok, o); !errors.Is(err, pql.ErrVerify) || !strings.Contains(err.Error(), "CheckOptions.Iss") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 	if _, err := Check(newKS(t), tok, opts()); !errors.Is(err, pql.ErrVerify) {
 		t.Error("other keyset accepted")
 	}

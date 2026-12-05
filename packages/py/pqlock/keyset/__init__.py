@@ -3,11 +3,15 @@
 Keysets are immutable: ``add``, ``promote`` and ``retire`` return a new keyset.
 
     ks = keyset.create("seal")
-    ks = keyset.add(ks)                       # new key, status "active"
+    ks = keyset.add(ks)                       # new key of the primary's suite, status "active"
     ks = keyset.promote(ks, ks.keys[1].kid)   # it becomes primary, the old primary "active"
-    text = keyset.dump(ks)                    # JSON; contains secrets: never commit it
-    ks2 = keyset.load(text)                   # str/bytes JSON, a dict, or a pathlib.Path
+    text = keyset.dump(ks)                    # JSON of the PUBLIC keyset (no secrets)
+    secret_text = keyset.dump(ks, secret=True)  # JSON with secrets: never commit it
+    ks2 = keyset.load(secret_text)            # str/bytes JSON, a dict, or a pathlib.Path
     pub = keyset.public(ks)                   # no secrets: can seal / verify only
+
+A keyset is either private (every key has its secret) or public (no key has one); mixing the two
+is a KeysetError. In FIPS mode (pqlock.fips) seal keys must be PQL-CNSA.
 
 Each key carries its own suite (PQL-DEFAULT, PQL-HIGH or PQL-CNSA); one keyset may mix suites,
 which is how an application migrates (spec/keyset.md section 4):
@@ -21,11 +25,13 @@ from __future__ import annotations
 import datetime as _dt
 import json
 import os
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field, replace
 from typing import Union
 
 from .. import _suite as S
+from .. import fips as _fips
 from .._limits import MAX_KEYSET_BYTES, read_file, too_long
 from ..errors import KeysetError
 
@@ -35,6 +41,8 @@ FORMAT_VERSION = 0
 STATUSES = ("primary", "active", "retired")
 _TOP_FIELDS = {"pql_keyset", "purpose", "keys"}
 _KEY_FIELDS = {"kid", "suite", "status", "created", "public", "secret"}
+# created: RFC 3339 UTC date-time, the one rule every SDK applies (ASCII digits, upper-case T and Z).
+_CREATED = re.compile(r"([0-9]{4})-([0-9]{2})-([0-9]{2})T([0-9]{2}):([0-9]{2}):([0-9]{2})(?:\.[0-9]{1,9})?Z")
 
 
 @dataclass(frozen=True)
@@ -103,12 +111,34 @@ def _check_purpose_suite(purpose: object, suite: object) -> None:
         raise KeysetError("pql: token keys are PQL-DEFAULT only in v0.1")
 
 
+def _check_fips(purpose: str, suite: str) -> None:
+    if purpose == "seal":
+        _fips._check_seal_suite(suite)
+
+
+def _valid_created(created: object) -> bool:
+    """YYYY-MM-DDTHH:MM:SS[.1-9 digits]Z with a real calendar date and time: month 01-12, a day
+    that exists (leap years included), hour 00-23, minute 00-59, second 00-59."""
+    if not isinstance(created, str):
+        return False
+    m = _CREATED.fullmatch(created)
+    if m is None:
+        return False
+    try:
+        _dt.datetime(*(int(m.group(i)) for i in range(1, 7)))  # rejects 24:00:00 and :60
+    except ValueError:
+        return False
+    return True
+
+
 def _validate(ks: Keyset) -> Keyset:
     primaries = sum(1 for k in ks.keys if k.status == "primary")
     if primaries != 1:
         raise KeysetError("pql: a keyset needs exactly one primary key")
     if len({k.kid for k in ks.keys}) != len(ks.keys):
         raise KeysetError("pql: duplicate kid in keyset")
+    if len({k.secret is None for k in ks.keys}) != 1:
+        raise KeysetError("pql: keyset mixes public and private keys")
     return ks
 
 
@@ -131,15 +161,23 @@ def _require(ks: object) -> Keyset:
 
 def create(purpose: str, suite: str = "PQL-DEFAULT") -> Keyset:
     """A new private keyset with one fresh primary key of ``suite`` (PQL-DEFAULT, PQL-HIGH or
-    PQL-CNSA; ``token`` keysets are PQL-DEFAULT only)."""
+    PQL-CNSA; ``token`` keysets are PQL-DEFAULT only). In FIPS mode seal keysets must be PQL-CNSA."""
     _check_purpose_suite(purpose, suite)
+    _check_fips(purpose, suite)
     return Keyset(purpose, (_new_key(purpose, suite, "primary"),))
 
 
-def add(ks: Keyset, suite: str = "PQL-DEFAULT") -> Keyset:
-    """A copy of ``ks`` with one new key of ``suite``, status ``active``. Suites may be mixed."""
+def add(ks: Keyset, suite: str | None = None) -> Keyset:
+    """A copy of ``ks`` with one new key of ``suite``, status ``active``. Without a suite the new
+    key takes the primary key's suite. Suites may be mixed. A public keyset cannot take a new key
+    (its secret would make the keyset mixed)."""
     _require(ks)
+    if suite is None:
+        suite = ks.primary.suite
     _check_purpose_suite(ks.purpose, suite)
+    _check_fips(ks.purpose, suite)
+    if not ks.is_private:
+        raise KeysetError("pql: cannot add a key to a public keyset")
     key = _new_key(ks.purpose, suite, "active")
     if ks.find(key.kid) is not None:
         raise KeysetError("pql: kid collision")
@@ -179,13 +217,16 @@ def public(ks: Keyset) -> Keyset:
     return Keyset(ks.purpose, tuple(replace(k, secret=None) for k in ks.keys))
 
 
-def dump(ks: Keyset) -> str:
-    """Keyset JSON (keyset.md section 4). A private keyset's JSON is a secret."""
+def dump(ks: Keyset, *, secret: bool = False) -> str:
+    """Keyset JSON (keyset.md section 4). Writes the public form (no secrets) unless the caller asks
+    for the secrets with ``secret=True``; that JSON is a secret: never log or commit it."""
     _require(ks)
+    if not isinstance(secret, bool):
+        raise TypeError("secret must be True or False")
     keys = []
     for k in ks.keys:
         d = {"kid": k.kid.hex(), "suite": k.suite, "status": k.status, "created": k.created, "public": S.b64u(k.public)}
-        if k.secret is not None:
+        if secret and k.secret is not None:
             d["secret"] = S.b64u(k.secret)
         keys.append(d)
     return json.dumps({"pql_keyset": FORMAT_VERSION, "purpose": ks.purpose, "keys": keys}, indent=2) + "\n"
@@ -199,6 +240,12 @@ def load(source: Source) -> Keyset:
     an ``os.PathLike`` (e.g. ``pathlib.Path``) is a file to read. Raises KeysetError on any problem;
     JSON text over MAX_KEYSET_BYTES (1 MiB) is refused before parsing.
 
+    One strict rule, the same in every SDK: strict UTF-8 with no BOM; member names exact and
+    case-sensitive, unknown members rejected (top level and per key); ``pql_keyset`` the JSON integer
+    0 (not ``0.0``, ``0e0`` or ``false``); ``created`` as ``YYYY-MM-DDTHH:MM:SS[.fraction]Z`` with a
+    real date and time; every key private or every key public. A duplicate member name: the last
+    one wins.
+
     A path must come from the application (its configuration), never from a request: PQL reads
     whatever file it is given. Only MAX_KEYSET_BYTES + 1 bytes are read; OSError (missing file, no
     permission) propagates unchanged."""
@@ -207,6 +254,13 @@ def load(source: Source) -> Keyset:
     if isinstance(source, (str, bytes, bytearray)):
         if too_long(source, MAX_KEYSET_BYTES):
             raise KeysetError("pql: keyset is larger than 1 MiB")
+        if isinstance(source, (bytes, bytearray)):
+            # Strict UTF-8, decoded here: json.loads(bytes) would accept a BOM and UTF-16/32. A
+            # leading BOM stays U+FEFF, which json.loads(str) rejects, as the TS and Go SDKs do.
+            try:
+                source = bytes(source).decode("utf-8")
+            except UnicodeDecodeError:
+                raise KeysetError("pql: keyset is not valid UTF-8") from None
         try:
             source = json.loads(source, parse_constant=_reject_constant)
         except (ValueError, UnicodeDecodeError, RecursionError):
@@ -246,8 +300,8 @@ def _key_from_obj(purpose: str, d: object) -> Key:
     _check_purpose_suite(purpose, suite)
     if status not in STATUSES:
         raise KeysetError("pql: unknown key status")
-    if not isinstance(created, str):
-        raise KeysetError("pql: created must be a string")
+    if not _valid_created(created):
+        raise KeysetError("pql: bad key created timestamp")
     try:
         kid_text = d["kid"]
         if not isinstance(kid_text, str) or kid_text != kid_text.lower() or len(kid_text) != 2 * S.KID_LEN:

@@ -216,7 +216,7 @@ class SuitesKeys(unittest.TestCase):
                 with self.subTest(label):
                     src = suite_keyset([label])
                     f = Path(d) / f"{label}.json"
-                    f.write_text(keyset.dump(src))
+                    f.write_text(keyset.dump(src, secret=True))
                     again = keyset.load(f)
                     self.assertEqual(again, src)
                     self.assertEqual(keyset.load(keyset.dump(keyset.public(again))).primary.public, src.primary.public)

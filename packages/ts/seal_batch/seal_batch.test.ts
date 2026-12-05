@@ -54,3 +54,23 @@ test('openBatch is all or nothing; rotation keeps fields readable', () => {
   assert.equal(r.changed, true);
   assert.deepEqual(sb.openBatch(ks2, r.record, [a, b], fields).map(String), ['one', 'two']);
 });
+
+test('an empty context part (table, column or row) is refused, sealing and opening', () => {
+  const s = new sb.Sealer(ks);
+  const empties = [
+    { table: '', column: '', row: '' },
+    { table: '', column: 'c', row: '7' },
+    { table: 't', column: '', row: '7' },
+    { table: 't', column: 'c', row: '' },
+  ];
+  for (const c of empties) {
+    assert.throws(() => s.seal(c, Buffer.from('x')), /empty context/);
+    assert.throws(() => sb.sealBatch(ks, [{ context: c, plaintext: Buffer.from('x') }]), /empty context/);
+    assert.throws(() => sb.aad(s.id, c), /empty context/);
+  }
+  const ok = { table: 't', column: 'c', row: '7' };
+  const f = s.seal(ok, Buffer.from('x'));
+  const o = new sb.Opener(ks, s.record);
+  assert.equal(o.open(ok, f).toString(), 'x');
+  for (const c of empties) assert.throws(() => o.open(c, f), PQLOpenError);
+});

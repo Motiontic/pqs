@@ -20,8 +20,6 @@ export interface Encapsulation {
   sharedSecret: Buffer; // 32
 }
 
-const x25519Private = (sk: Uint8Array) =>
-  crypto.createPrivateKey({ key: Buffer.from(sk), format: 'raw-private', asymmetricKeyType: 'x25519' } as never);
 const x25519Public = (pk: Uint8Array) =>
   crypto.createPublicKey({ key: Buffer.from(pk), format: 'raw-public', asymmetricKeyType: 'x25519' } as never);
 const rawPublic = (k: crypto.KeyObject): Buffer => k.export({ format: 'raw-public' } as never) as Buffer;
@@ -30,20 +28,31 @@ const rawPublic = (k: crypto.KeyObject): Buffer => k.export({ format: 'raw-publi
 export function xwingFromSeed(seed: Uint8Array): XWingPrivate {
   if (seed.length !== XWING_SEED_LEN) throw new PQLError('pql: x-wing seed must be 32 bytes');
   const expanded = shake256(seed, 96);
-  const skM = crypto.createPrivateKey({
-    key: expanded.subarray(0, 64), // d || z, FIPS 203 64-byte seed
-    format: 'raw-seed',
-    asymmetricKeyType: 'ml-kem-768',
-  } as never);
-  const skX = x25519Private(expanded.subarray(64, 96));
-  expanded.fill(0);
+  let skM: crypto.KeyObject;
+  let skX: crypto.KeyObject;
+  try {
+    skM = crypto.createPrivateKey({
+      key: expanded.subarray(0, 64), // d || z, FIPS 203 64-byte seed
+      format: 'raw-seed',
+      asymmetricKeyType: 'ml-kem-768',
+    } as never);
+    // The engine copies the key bytes, so the expansion is cleared right after import.
+    skX = crypto.createPrivateKey({ key: expanded.subarray(64, 96), format: 'raw-private', asymmetricKeyType: 'x25519' } as never);
+  } finally {
+    expanded.fill(0);
+  }
   const pkM = rawPublic(crypto.createPublicKey(skM));
   const pkX = rawPublic(crypto.createPublicKey(skX));
   return { skM, skX, pkX, publicKey: Buffer.concat([pkM, pkX]) };
 }
 
 export function xwingCombiner(ssM: Uint8Array, ssX: Uint8Array, ctX: Uint8Array, pkX: Uint8Array): Buffer {
-  return sha3_256(Buffer.concat([ssM, ssX, ctX, pkX, XWING_LABEL]));
+  const input = Buffer.concat([ssM, ssX, ctX, pkX, XWING_LABEL]);
+  try {
+    return sha3_256(input);
+  } finally {
+    input.fill(0); // holds both component shared secrets
+  }
 }
 
 /** Encaps(pk). Randomness comes from the engine (ML-KEM) and node:crypto's CSPRNG (X25519). */
@@ -58,11 +67,16 @@ export function xwingEncaps(publicKey: Uint8Array): Encapsulation {
   }).encapsulate(kemPub);
   const ek = crypto.generateKeyPairSync('x25519');
   const ctX = rawPublic(ek.publicKey);
-  const ssX = crypto.diffieHellman({ privateKey: ek.privateKey, publicKey: x25519Public(pkX) });
-  const sharedSecret = xwingCombiner(ssM, ssX, ctX, pkX);
-  ssM.fill(0);
-  ssX.fill(0);
-  return { ciphertext: Buffer.concat([ctM, ctX]), sharedSecret };
+  try {
+    const ssX = crypto.diffieHellman({ privateKey: ek.privateKey, publicKey: x25519Public(pkX) });
+    try {
+      return { ciphertext: Buffer.concat([ctM, ctX]), sharedSecret: xwingCombiner(ssM, ssX, ctX, pkX) };
+    } finally {
+      ssX.fill(0);
+    }
+  } finally {
+    ssM.fill(0);
+  }
 }
 
 /** Decaps(sk, ct). ML-KEM decapsulation uses implicit rejection; X25519 may throw on a low-order point. */
@@ -72,9 +86,14 @@ export function xwingDecaps(sk: XWingPrivate, ciphertext: Uint8Array): Buffer {
   const ctM = ct.subarray(0, MLKEM768_CT_LEN);
   const ctX = ct.subarray(MLKEM768_CT_LEN);
   const ssM = (crypto as unknown as { decapsulate(k: crypto.KeyObject, c: Buffer): Buffer }).decapsulate(sk.skM, ctM);
-  const ssX = crypto.diffieHellman({ privateKey: sk.skX, publicKey: x25519Public(ctX) });
-  const ss = xwingCombiner(ssM, ssX, ctX, sk.pkX);
-  ssM.fill(0);
-  ssX.fill(0);
-  return ss;
+  try {
+    const ssX = crypto.diffieHellman({ privateKey: sk.skX, publicKey: x25519Public(ctX) });
+    try {
+      return xwingCombiner(ssM, ssX, ctX, sk.pkX);
+    } finally {
+      ssX.fill(0);
+    }
+  } finally {
+    ssM.fill(0);
+  }
 }

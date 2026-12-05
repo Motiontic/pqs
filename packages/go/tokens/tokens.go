@@ -50,7 +50,8 @@ type IssueOptions struct {
 	TTL time.Duration // used when claims has no exp
 }
 
-// CheckOptions are the expected issuer and audience, and the time to check at (zero: now).
+// CheckOptions are the expected issuer and audience, and the time to check at (zero: now). Iss
+// and Aud are required: Check refuses every token when either is empty.
 type CheckOptions struct {
 	Iss string
 	Aud string
@@ -139,8 +140,12 @@ func Issue(ks *keyset.Keyset, claims Claims, opts *IssueOptions) (string, error)
 }
 
 // Check verifies a token against any token key in the keyset (any status) and returns its claims.
-// Every failure returns pql.ErrVerify (spec/tokens.md section 2).
+// Every failure returns pql.ErrVerify (spec/tokens.md section 2). Empty opts.Iss or opts.Aud is a
+// caller error: it returns an error wrapping pql.ErrVerify that says so, whatever the token.
 func Check(ks *keyset.Keyset, token string, opts CheckOptions) (Claims, error) {
+	if opts.Iss == "" || opts.Aud == "" {
+		return nil, errNoIssAud
+	}
 	c, ok := check(ks, token, opts)
 	if !ok {
 		return nil, pql.ErrVerify
@@ -232,6 +237,8 @@ func parseObject(b []byte) (map[string]any, error) {
 }
 
 const maxSafeInt = 1<<53 - 1
+
+var errNoIssAud = fmt.Errorf("%w: tokens.Check needs CheckOptions.Iss and CheckOptions.Aud", pql.ErrVerify)
 
 // intClaim accepts integers representable exactly in a JSON number (|v| <= 2^53-1), like the TS SDK.
 func intClaim(v any) (int64, bool) {

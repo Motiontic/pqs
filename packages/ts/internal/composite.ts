@@ -23,7 +23,12 @@ const rawPublic = (k: crypto.KeyObject): Buffer => k.export({ format: 'raw-publi
 
 export function mldsa65FromSeed(seed: Uint8Array): crypto.KeyObject {
   if (seed.length !== MLDSA65_SEED_LEN) throw new PQLError('pql: ml-dsa-65 seed must be 32 bytes');
-  return crypto.createPrivateKey({ key: Buffer.from(seed), format: 'raw-seed', asymmetricKeyType: 'ml-dsa-65' } as never);
+  const s = Buffer.from(seed);
+  try {
+    return crypto.createPrivateKey({ key: s, format: 'raw-seed', asymmetricKeyType: 'ml-dsa-65' } as never);
+  } finally {
+    s.fill(0); // our copy; the engine keeps its own
+  }
 }
 export function mldsa65Public(pk: Uint8Array): crypto.KeyObject {
   if (pk.length !== MLDSA65_PK_LEN) throw new PQLError('pql: bad ml-dsa-65 public key');
@@ -34,14 +39,41 @@ export const publicBytes = (sk: crypto.KeyObject): Buffer => rawPublic(crypto.cr
 export function compositeFromSeed(seed: Uint8Array): CompositePrivate {
   if (seed.length !== COMPOSITE_SEED_LEN) throw new PQLError('pql: composite seed must be 64 bytes');
   const s = Buffer.from(seed);
-  const skD = mldsa65FromSeed(s.subarray(0, 32));
-  const skE = crypto.createPrivateKey({ key: s.subarray(32), format: 'raw-private', asymmetricKeyType: 'ed25519' } as never);
+  let skD: crypto.KeyObject;
+  let skE: crypto.KeyObject;
+  try {
+    skD = mldsa65FromSeed(s.subarray(0, 32));
+    skE = crypto.createPrivateKey({ key: s.subarray(32), format: 'raw-private', asymmetricKeyType: 'ed25519' } as never);
+  } finally {
+    s.fill(0);
+  }
   return { skD, skE, publicKey: Buffer.concat([publicBytes(skD), publicBytes(skE)]) };
+}
+
+// The Ed25519 public keys of small order (libsodium's blocklist: canonical and non-canonical
+// encodings), compared with the sign bit cleared. Engines disagree on whether to accept them, so
+// PQL refuses them itself and every SDK gives the same answer. A table compare, not curve math.
+const ED25519_SMALL_ORDER = [
+  '0000000000000000000000000000000000000000000000000000000000000000',
+  '0100000000000000000000000000000000000000000000000000000000000000',
+  '26e8958fc2b227b045c3f489f2ef98f0d5dfac05d3c63339b13802886d53fc05',
+  'c7176a703d4dd84fba3c0b760d10670f2a2053fa2c39ccc64ec7fd7792ac037a',
+  'ecffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+  'edffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+  'eeffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff7f',
+].map((h) => Buffer.from(h, 'hex'));
+
+/** True if a 32-byte Ed25519 public key has small order (public data: no constant time needed). */
+export function ed25519SmallOrder(pk: Uint8Array): boolean {
+  const k = Buffer.from(pk);
+  k[31] &= 0x7f;
+  return ED25519_SMALL_ORDER.some((b) => b.equals(k));
 }
 
 export function compositePublic(publicKey: Uint8Array): CompositePublic {
   if (publicKey.length !== COMPOSITE_PK_LEN) throw new PQLError('pql: bad composite public key');
   const pk = Buffer.from(publicKey);
+  if (ed25519SmallOrder(pk.subarray(MLDSA65_PK_LEN))) throw new PQLError('pql: Ed25519 public key has small order');
   return {
     pkD: mldsa65Public(pk.subarray(0, MLDSA65_PK_LEN)),
     pkE: crypto.createPublicKey({ key: pk.subarray(MLDSA65_PK_LEN), format: 'raw-public', asymmetricKeyType: 'ed25519' } as never),

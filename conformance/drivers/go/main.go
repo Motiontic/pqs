@@ -88,7 +88,7 @@ func die(err error) {
 }
 
 func writeKeysets(ks *keyset.Keyset, private, public string) error {
-	priv, err := keyset.Marshal(ks)
+	priv, err := keyset.MarshalSecret(ks) // Marshal writes only the public form
 	if err != nil {
 		return err
 	}

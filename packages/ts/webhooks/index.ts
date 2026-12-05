@@ -2,7 +2,7 @@
 //
 //   const key = generateKey();                       // sender
 //   const header = sign(key, body);                  // value of the PQL-Webhook-Signature header
-//   const v = new Verifier([key.public]);            // receiver: trusted public keys
+//   const v = new Verifier([key.public], { cache }); // receiver: trusted keys + a shared ReplayCache
 //   const kid = v.verify(header, body);              // throws WebhookError (err.reason) if rejected
 //
 // Wire format v1 (identical in packages/{go,py,ts}/webhooks):
@@ -123,7 +123,8 @@ export class ReplayCache {
 
 export interface VerifierOptions {
   tolerance?: number; // seconds, default 300
-  cache?: ReplayCache;
+  /** Required: remembers accepted deliveries. Share one per receiver (all its Verifiers). */
+  cache: ReplayCache;
   clock?: () => number; // milliseconds, default Date.now
 }
 
@@ -133,7 +134,9 @@ export class Verifier {
   readonly #cache: ReplayCache;
   readonly #clock: () => number;
 
-  constructor(publicKeys: Iterable<Uint8Array>, opts: VerifierOptions = {}) {
+  /** The replay cache is required: a private one per Verifier would lose replays across instances. */
+  constructor(publicKeys: Iterable<Uint8Array>, opts: VerifierOptions) {
+    if (!(opts?.cache instanceof ReplayCache)) throw new PQLError('pql: Verifier needs a shared ReplayCache ({ cache })');
     const tol = opts.tolerance ?? DEFAULT_TOLERANCE;
     if (!Number.isSafeInteger(tol) || tol <= 0) throw new PQLError('pql: tolerance must be a positive number of seconds');
     for (const p of publicKeys) {
@@ -142,7 +145,7 @@ export class Verifier {
     }
     if (this.#keys.size === 0) throw new PQLError('pql: no trusted webhook keys');
     this.#tolerance = tol;
-    this.#cache = opts.cache ?? new ReplayCache();
+    this.#cache = opts.cache;
     this.#clock = opts.clock ?? Date.now;
   }
 
@@ -186,7 +189,6 @@ export class Verifier {
  * One-shot `new Verifier(publicKeys, { cache }).verify(header, body)`. The replay cache is
  * required: without one shared across calls, replays could not be detected.
  */
-export function verify(publicKeys: Iterable<Uint8Array>, header: string | null | undefined, body: Uint8Array, opts: VerifierOptions & { cache: ReplayCache }): string {
-  if (!(opts?.cache instanceof ReplayCache)) throw new PQLError('pql: verify needs a shared ReplayCache');
+export function verify(publicKeys: Iterable<Uint8Array>, header: string | null | undefined, body: Uint8Array, opts: VerifierOptions): string {
   return new Verifier(publicKeys, opts).verify(header, body);
 }

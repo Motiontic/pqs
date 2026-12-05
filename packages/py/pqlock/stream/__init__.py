@@ -124,7 +124,7 @@ def open_iter(data: Iterable[bytes], keyset: Keyset) -> Iterator[bytes]:
     ends without one)."""
     try:
         yield from _open_iter(data, keyset)
-    except GeneratorExit:
+    except (GeneratorExit, OpenError):  # OpenError: already the one error, keeps a FIPS mode message
         raise
     except Exception as e:
         _log.debug("pql: open stream failed: %r", e)

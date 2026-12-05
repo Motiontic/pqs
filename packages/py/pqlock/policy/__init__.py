@@ -3,7 +3,7 @@
 The file format is not in ``spec/`` yet; this follows the example in the PRD (section 8):
 
     suite: PQL-DEFAULT       # PQL-DEFAULT | PQL-HIGH | PQL-CNSA (spec/suites.md)
-    fips: false              # true = refuse to run unless the engine is in FIPS mode
+    fips: false              # true = turn on FIPS mode (pqlock.fips.enable()); fails unless the engine is in FIPS mode
     legacy: verify-only      # verify-only | deny
     rotate_every: 90d        # <n>s | <n>m | <n>h | <n>d
     cbom: ./cbom.json        # where a CBOM is written
@@ -21,8 +21,9 @@ from dataclasses import dataclass
 from typing import Union
 
 from .. import _suite as S
+from .. import fips as _fips
 from .._limits import MAX_POLICY_BYTES, read_file, too_long
-from ..errors import PolicyError
+from ..errors import PolicyError, PQLError
 
 __all__ = ["Policy", "load", "DEFAULT", "MAX_POLICY_BYTES"]
 
@@ -66,8 +67,11 @@ def load(source: Source) -> Policy:
         raise TypeError("policy source must be text, bytes or a path")
     values = _parse(source)
     policy = Policy(**{k: _convert(k, v) for k, v in values.items()})
-    if policy.fips and not _engine_fips():
-        raise PolicyError("pql: policy requires FIPS mode but the engine is not in FIPS mode")
+    if policy.fips:
+        try:
+            _fips.enable()  # process-wide and one-way
+        except PQLError:
+            raise PolicyError("pql: policy requires FIPS mode but the engine is not in FIPS mode") from None
     return policy
 
 
@@ -138,11 +142,3 @@ def _convert(key: str, v: str) -> object:
         return int(m.group(1)) * _UNITS[m.group(2)]
     return v  # cbom: a path, kept as written
 
-
-def _engine_fips() -> bool:
-    try:
-        from cryptography.hazmat.bindings._rust import openssl as rust_openssl
-
-        return bool(rust_openssl.is_fips_enabled())
-    except Exception:
-        return False

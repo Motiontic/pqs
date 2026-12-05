@@ -69,5 +69,32 @@ class SealBatchTest(unittest.TestCase):
             seal_batch.Sealer(self.ks).seal(("t", "c", "x" * 70000), b"")
 
 
+class SealBatchEmptyContext(unittest.TestCase):
+    def test_each_empty_part_refused_on_seal_and_open(self) -> None:
+        ks = keyset.create("seal")
+        s = seal_batch.Sealer(ks)
+        good = ("customers", "email", "42")
+        f = s.seal(good, b"a@x.test")
+        o = seal_batch.Opener(s.record, ks)
+        self.assertEqual(o.open(good, f), b"a@x.test")
+        for i, part in enumerate(("table", "column", "row")):
+            ctx = tuple("" if j == i else good[j] for j in range(3))
+            with self.subTest(part=part, op="seal"), self.assertRaisesRegex(KeysetError, "empty context part"):
+                s.seal(ctx, b"v")
+            with self.subTest(part=part, op="seal_batch"), self.assertRaises(KeysetError):
+                seal_batch.seal_batch([(good, b"ok"), (ctx, b"v")], ks)
+            with self.subTest(part=part, op="aad"), self.assertRaises(KeysetError):
+                seal_batch.aad(s.id, ctx)
+            with self.subTest(part=part, op="open"), self.assertRaises(OpenError) as cm:
+                o.open(ctx, f)
+            self.assertIs(type(cm.exception), OpenError)
+            with self.subTest(part=part, op="open_batch"), self.assertRaises(OpenError):
+                seal_batch.open_batch(s.record, [ctx], [f], ks)
+        with self.assertRaises(KeysetError):
+            s.seal(("", "", ""), b"v")
+        with self.assertRaises(OpenError):
+            o.open(("", "", ""), f)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -43,13 +43,21 @@ const (
 
 var aadLabel = []byte("PQLF v0")
 
-// Context names where a field lives. All three parts are bound into the ciphertext.
+// Context names where a field lives. All three parts are bound into the ciphertext, so a field
+// copied to another row, column or table does not open. Every part must be non-empty (the same
+// rule in every SDK): a field sealed without its row could be moved between rows.
 type Context struct {
 	Table, Column, Row string
 }
 
-// AAD returns the associated data for a field of batch id in ctx.
+var errEmptyContext = fmt.Errorf("%w: seal_batch: empty Context part; give the field's table, column and row", pql.ErrKeyset)
+
+// AAD returns the associated data for a field of batch id in ctx. An empty Table, Column or Row
+// is an error wrapping pql.ErrKeyset; so is a part longer than 65535 bytes.
 func AAD(id [rotate.IDLen]byte, ctx Context) ([]byte, error) {
+	if ctx.Table == "" || ctx.Column == "" || ctx.Row == "" {
+		return nil, errEmptyContext
+	}
 	if len(ctx.Table) > maxPart || len(ctx.Column) > maxPart || len(ctx.Row) > maxPart {
 		return nil, fmt.Errorf("%w: seal_batch: context part longer than 65535 bytes", pql.ErrKeyset)
 	}
@@ -101,7 +109,8 @@ func (s *Sealer) ID() [rotate.IDLen]byte { return s.id }
 // Record is the batch's data-key record. Store it once per batch, next to the fields.
 func (s *Sealer) Record() []byte { return append([]byte(nil), s.record...) }
 
-// Seal encrypts one field bound to ctx.
+// Seal encrypts one field bound to ctx. A Context with an empty part is an error wrapping
+// pql.ErrKeyset (Open refuses it with pql.ErrOpen).
 func (s *Sealer) Seal(ctx Context, plaintext []byte) ([]byte, error) {
 	if len(plaintext) > pql.MaxPlaintext { // also bounds the allocation below
 		return nil, fmt.Errorf("%w: seal_batch: plaintext larger than %d bytes", pql.ErrKeyset, pql.MaxPlaintext)

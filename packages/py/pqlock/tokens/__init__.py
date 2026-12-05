@@ -67,7 +67,9 @@ def _now(now: int | None) -> int:
 
 def issue(claims: Mapping, keyset: Keyset, *, ttl: int = DEFAULT_TTL, now: int | None = None) -> str:
     """Sign ``claims`` with the keyset's primary key. Fills ``iat``, ``exp`` (iat + ttl) and ``jti``
-    when absent."""
+    when absent. Raises PQLError for claims check() would refuse (the same rules as the TS and Go
+    SDKs): iss and sub strings, aud a string or a non-empty list of strings, iat and exp integers,
+    jti a non-empty string."""
     if not isinstance(keyset, Keyset):
         raise TypeError("keyset must be a pqlock.keyset.Keyset")
     if keyset.purpose != "token":
@@ -80,8 +82,12 @@ def issue(claims: Mapping, keyset: Keyset, *, ttl: int = DEFAULT_TTL, now: int |
     c = dict(claims)
     t = _now(now)
     c.setdefault("iat", t)
-    c.setdefault("exp", c["iat"] + ttl)
+    if "exp" not in c and _is_safe_int(c["iat"]):
+        c["exp"] = c["iat"] + ttl
     c.setdefault("jti", S.b64u(os.urandom(16)))
+    problem = _claims_problem(c)
+    if problem:
+        raise PQLError(f"pql: {problem}")
     header = {"alg": ALG, "kid": S.b64u(key.kid), "typ": "JWT"}
     signing_input = S.b64u(_json(header)) + "." + S.b64u(_json(c))
     # A token check() would refuse is never minted (spec/limits.md); 4412 = base64url of the 3309-byte signature.
@@ -113,6 +119,33 @@ def _parse_obj(part: str) -> dict:
     if not isinstance(obj, dict):
         raise ValueError("not a JSON object")
     return obj
+
+
+_MAX_SAFE_INT = 2**53 - 1
+
+
+def _is_safe_int(v: object) -> bool:
+    """An integer JSON number every SDK reads exactly (JavaScript Number.isSafeInteger)."""
+    return _is_int(v) and abs(v) <= _MAX_SAFE_INT
+
+
+def _claims_problem(c: Mapping) -> str | None:
+    """Same rules and messages as claimsProblem in the TS and Go SDKs."""
+    if not isinstance(c.get("iss"), str):
+        return "claim iss must be a string"
+    if not isinstance(c.get("sub"), str):
+        return "claim sub must be a string"
+    aud = c.get("aud")
+    if not (isinstance(aud, str) or (isinstance(aud, list) and aud and all(isinstance(a, str) for a in aud))):
+        return "claim aud must be a string or an array of strings"
+    if not _is_safe_int(c.get("iat")):
+        return "claim iat must be an integer"
+    if not _is_safe_int(c.get("exp")):
+        return "claim exp must be an integer"
+    jti = c.get("jti")
+    if not isinstance(jti, str) or not jti:
+        return "claim jti must be a non-empty string"
+    return None
 
 
 def _is_int(v: object) -> bool:
@@ -255,7 +288,7 @@ def check_reference(
     try:
         token = store.get(key)
     except Exception as e:  # a broken store is a failed check, never a pass
-        _log.debug("pql: reference store failed: %r", e)
+        _log.debug("pql: reference store failed: %s", type(e).__name__)
         raise VerifyError("pql: verification failed") from None
     if not isinstance(token, str):
         raise VerifyError("pql: verification failed")

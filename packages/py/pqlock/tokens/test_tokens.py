@@ -5,7 +5,7 @@ import unittest
 
 from pqlock import _suite as S
 from pqlock import keyset, seal, tokens
-from pqlock.errors import KeysetError, VerifyError
+from pqlock.errors import KeysetError, PQLError, VerifyError
 
 ISS, AUD, NOW = "https://login.example.test", "api.example.test", 1_800_000_000
 
@@ -104,6 +104,63 @@ class Tokens(unittest.TestCase):
                     S.b64u(b"[]") + "." + c + "." + s):
             with self.subTest(repr(bad)[:20]), self.assertRaises(VerifyError):
                 tokens.check(bad, self.ks, iss=ISS, aud=AUD, now=NOW)
+
+
+class IssueClaims(unittest.TestCase):
+    """issue() refuses the claims check() would refuse (same rules as claimsProblem in TS and Go)."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        cls.ks = keyset.create("token")
+
+    def test_bad_claims_refused_before_signing(self) -> None:
+        base = {"iss": ISS, "sub": "u1", "aud": AUD}
+        bad = {
+            "iss missing": ({"sub": "u1", "aud": AUD}, "iss"),
+            "iss int": ({**base, "iss": 1}, "iss"),
+            "sub missing": ({"iss": ISS, "aud": AUD}, "sub"),
+            "sub None": ({**base, "sub": None}, "sub"),
+            "aud missing": ({"iss": ISS, "sub": "u1"}, "aud"),
+            "aud empty list": ({**base, "aud": []}, "aud"),
+            "aud list of int": ({**base, "aud": ["a", 1]}, "aud"),
+            "aud tuple": ({**base, "aud": ("a",)}, "aud"),
+            "iat text": ({**base, "iat": "now"}, "iat"),
+            "iat bool": ({**base, "iat": True}, "iat"),
+            "iat float": ({**base, "iat": 1.5}, "iat"),
+            "iat unsafe": ({**base, "iat": 2**53}, "iat"),
+            "exp text": ({**base, "exp": "later"}, "exp"),
+            "exp nan": ({**base, "exp": float("nan")}, "exp"),
+            "exp None": ({**base, "exp": None}, "exp"),
+            "jti empty": ({**base, "jti": ""}, "jti"),
+            "jti int": ({**base, "jti": 7}, "jti"),
+        }
+        for name, (claims, field) in bad.items():
+            with self.subTest(name), self.assertRaisesRegex(PQLError, f"claim {field} "):
+                tokens.issue(claims, self.ks, now=NOW)
+
+    def test_good_claims(self) -> None:
+        for claims in (
+            {"iss": "", "sub": "", "aud": "a"},
+            {"iss": ISS, "sub": "u1", "aud": [AUD, "other"]},
+            {"iss": ISS, "sub": "u1", "aud": AUD, "iat": NOW, "exp": NOW + 5, "jti": "j"},
+            {"iss": ISS, "sub": "u1", "aud": AUD, "iat": float(NOW)},
+        ):
+            with self.subTest(claims):
+                tok = tokens.issue(claims, self.ks, now=NOW)
+                aud = claims["aud"] if isinstance(claims["aud"], str) else claims["aud"][0]
+                self.assertEqual(tokens.check(tok, self.ks, iss=claims["iss"], aud=aud, now=NOW)["sub"], claims["sub"])
+
+
+class StoreLogs(unittest.TestCase):
+    def test_store_failure_logs_only_the_type(self) -> None:
+        class Broken:
+            def get(self, k):
+                raise OSError("redis://admin:hunter2@cache")
+
+        cookie = "pqlr." + S.b64u(bytes(32))
+        with self.assertLogs("pqlock", "DEBUG") as logs, self.assertRaises(VerifyError):
+            tokens.check_reference(cookie, keyset.create("token"), Broken(), iss=ISS, aud=AUD)  # type: ignore[arg-type]
+        self.assertEqual(logs.output, ["DEBUG:pqlock:pql: reference store failed: OSError"])
 
 
 if __name__ == "__main__":

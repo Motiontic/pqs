@@ -106,8 +106,8 @@ export interface VerifyCallOptions {
   /** Verification time in ms (Date.now() by default). */
   now?: number;
   maxSkewMs?: number;
-  /** When set, a repeated (agent, nonce) is refused and accepted calls are recorded. */
-  replay?: ReplayCache;
+  /** Required: a repeated (agent, nonce) is refused and accepted calls are recorded. */
+  replay: ReplayCache;
 }
 
 /**
@@ -126,6 +126,7 @@ export function parseCall(text: string): Call {
  * the first failed check otherwise (FORMAT.md §1). The nonce is recorded only for accepted calls.
  */
 export function verifyCall(call: unknown, opts: VerifyCallOptions): Call {
+  if (!(opts?.replay instanceof ReplayCache)) throw new PQLError('pql: audit: verifyCall needs a shared ReplayCache ({ replay })');
   let c: Call;
   if (typeof call === 'string') c = parseCall(call);
   else if (call !== null && typeof call === 'object' && !Array.isArray(call)) c = call as Call;
@@ -153,7 +154,7 @@ export function verifyCall(call: unknown, opts: VerifyCallOptions): Call {
   const now = opts.now ?? Date.now();
   const skew = opts.maxSkewMs && opts.maxSkewMs > 0 ? opts.maxSkewMs : DEFAULT_MAX_SKEW_MS;
   if (Math.abs(now - c.ts) > skew) throw new CallError('stale');
-  if (opts.replay && !opts.replay.add(c.agent, c.nonce, c.ts + skew, now)) throw new CallError('replay');
+  if (!opts.replay.add(c.agent, c.nonce, c.ts + skew, now)) throw new CallError('replay');
   return { v: c.v, agent: c.agent, tool: c.tool, args: c.args, args_sha256: c.args_sha256, nonce: c.nonce, ts: c.ts, sig: c.sig };
 }
 
@@ -256,12 +257,12 @@ function entryLine(e: Entry): string {
   return line + '\n';
 }
 
-export interface Anchor {
-  /** Expected entry count. */
-  length?: number;
-  /** Expected hash of the last entry. */
-  head?: string;
-}
+/**
+ * What the verifier kept elsewhere to detect a truncated or rewritten log: the expected entry
+ * count and head hash (AuditLog.length / AuditLog.head, or the last verify result). Without one,
+ * cutting entries off the end is undetectable, so skipping it takes an explicit { unanchored: true }.
+ */
+export type Anchor = { length: number; head: string } | { unanchored: true };
 
 export type VerifyResult =
   | { ok: true; entries: number; head: string; firstBad: -1 }
@@ -272,10 +273,17 @@ const ENTRY_KEYS = ['v', 'seq', 'ts', 'prev', 'event', 'hash', 'sig'];
 /**
  * Verify an audit log (JSON Lines) with the writer's public sign keyset. Returns the first bad
  * entry (0-based) and why, or ok with the entry count and head hash (FORMAT.md §2). A line over
- * MAX_AUDIT_LINE_BYTES (1 MiB) is malformed and is not parsed.
+ * MAX_AUDIT_LINE_BYTES (1 MiB) is malformed and is not parsed. `anchor` is required: the expected
+ * { length, head }, or { unanchored: true } to accept a log that may have been cut short.
  */
-export function verify(keyset: Keyset, logText: string | Uint8Array, anchor: Anchor = {}): VerifyResult {
+export function verify(keyset: Keyset, logText: string | Uint8Array, anchor: Anchor): VerifyResult {
   requirePurpose(keyset, 'sign');
+  const a = anchor as { length?: unknown; head?: unknown; unanchored?: unknown } | null | undefined;
+  const unanchored = a?.unanchored === true;
+  if (!unanchored && !(isSafeInt(a?.length) && typeof a?.head === 'string' && HEX64_RE.test(a.head))) {
+    throw new PQLError('pql: audit: verify needs an anchor { length, head }, or { unanchored: true } to skip the truncation check');
+  }
+  if (unanchored && (a?.length !== undefined || a?.head !== undefined)) throw new PQLError('pql: audit: an anchor is either { length, head } or { unanchored: true }');
   const text = typeof logText === 'string' ? logText : Buffer.from(logText).toString('utf8');
   const lines = splitLines(text);
   let prev = ZERO_HASH;
@@ -303,8 +311,11 @@ export function verify(keyset: Keyset, logText: string | Uint8Array, anchor: Anc
     lastTs = e.ts;
   }
   const n = lines.length;
-  if (anchor.length !== undefined && anchor.length > 0 && n !== anchor.length) return bad(Math.min(n, anchor.length), 'length');
-  if (anchor.head && prev !== anchor.head) return bad(Math.max(n - 1, 0), 'head');
+  if (!unanchored) {
+    const { length, head } = a as { length: number; head: string };
+    if (n !== length) return bad(Math.min(n, length), 'length');
+    if (prev !== head) return bad(Math.max(n - 1, 0), 'head');
+  }
   return { ok: true, entries: n, head: prev, firstBad: -1 };
 }
 

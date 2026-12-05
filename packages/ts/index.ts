@@ -14,3 +14,4 @@ export * as stream from './stream/index.ts';
 export * as rotate from './rotate/index.ts';
 export * as webhooks from './webhooks/index.ts';
 export * as sealBatch from './seal_batch/index.ts';
+export * as fips from './fips/index.ts';

@@ -10,7 +10,7 @@ const T0 = 1_800_000_000;
 function pair(cacheSize?: number) {
   const clock = { now: T0 * 1000 };
   const key = W.generateKey();
-  const v = new W.Verifier([key.public], { clock: () => clock.now, ...(cacheSize ? { cache: new W.ReplayCache(cacheSize) } : {}) });
+  const v = new W.Verifier([key.public], { clock: () => clock.now, cache: new W.ReplayCache(cacheSize) });
   return { key, v, clock };
 }
 
@@ -37,8 +37,8 @@ test('key from seed, sizes, secret not enumerable', () => {
   assert.match(key.kid, /^[0-9a-f]{16}$/);
   assert.ok(!JSON.stringify(key).includes('seed'));
   assert.throws(() => W.keyFromSeed(Buffer.alloc(31)), PQLError);
-  assert.throws(() => new W.Verifier([]), PQLError);
-  assert.throws(() => new W.Verifier([Buffer.alloc(10)]), PQLError);
+  assert.throws(() => new W.Verifier([], { cache: new W.ReplayCache() }), PQLError);
+  assert.throws(() => new W.Verifier([Buffer.alloc(10)], { cache: new W.ReplayCache() }), PQLError);
 });
 
 test('replay rejected', () => {
@@ -116,7 +116,7 @@ test('one-shot verify needs a shared cache', () => {
 
 test('bad arguments', () => {
   const { key } = pair();
-  assert.throws(() => new W.Verifier([key.public], { tolerance: 0 }), PQLError);
+  assert.throws(() => new W.Verifier([key.public], { tolerance: 0, cache: new W.ReplayCache() }), PQLError);
   assert.throws(() => W.sign(key, enc('x'), -1), PQLError);
   assert.throws(() => W.sign(key, 'text' as never), PQLError);
 });
@@ -133,4 +133,16 @@ test('signature header over MAX_WEBHOOK_HEADER_BYTES is malformed, checked befor
   rejects(() => v.verify('t=' + '9'.repeat(W.MAX_WEBHOOK_HEADER_BYTES), body), 'malformed');
   rejects(() => v.verify('é'.repeat(W.MAX_WEBHOOK_HEADER_BYTES / 2 + 1), body), 'malformed');
   assert.equal(v.verify(h, body), key.kid);
+});
+
+test('Verifier needs a replay cache: no private default that would lose replays across instances', () => {
+  const key = W.generateKey();
+  assert.throws(() => new (W.Verifier as unknown as new (k: Uint8Array[]) => W.Verifier)([key.public]), /ReplayCache/);
+  assert.throws(() => new W.Verifier([key.public], {} as never), /ReplayCache/);
+  assert.throws(() => new W.Verifier([key.public], { cache: new Map() } as never), /ReplayCache/);
+  // Two Verifiers sharing one cache catch a replay across them.
+  const cache = new W.ReplayCache();
+  const h = W.sign(key, enc('x'));
+  assert.equal(new W.Verifier([key.public], { cache }).verify(h, enc('x')), key.kid);
+  rejects(() => new W.Verifier([key.public], { cache }).verify(h, enc('x')), 'replay');
 });

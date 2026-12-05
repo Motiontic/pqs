@@ -143,9 +143,13 @@ type VerifyOptions struct {
 	Now time.Time
 	// MaxSkew is the freshness window (DefaultMaxSkew when zero).
 	MaxSkew time.Duration
-	// Replay, when set, refuses an (agent, nonce) pair seen before and records accepted ones.
+	// Replay refuses an (agent, nonce) pair seen before and records accepted ones. Required:
+	// VerifyCall fails closed (ErrNoReplayCache) without it.
 	Replay *ReplayCache
 }
+
+// ErrNoReplayCache is returned by VerifyCall when VerifyOptions.Replay is nil.
+var ErrNoReplayCache = errors.New("pql: audit: VerifyCall needs a replay cache (VerifyOptions.Replay)")
 
 // ParseCall strictly decodes a call's JSON: exactly the FORMAT.md members, right types.
 func ParseCall(data []byte) (*Call, error) {
@@ -172,8 +176,12 @@ func ParseCall(data []byte) (*Call, error) {
 }
 
 // VerifyCall checks a call (FORMAT.md section 1) and returns nil if it is accepted, else a
-// *CallError naming the first failed check.
+// *CallError naming the first failed check. opt.Replay is required: without it VerifyCall
+// returns ErrNoReplayCache and accepts nothing.
 func VerifyCall(c *Call, opt VerifyOptions) error {
+	if opt.Replay == nil {
+		return ErrNoReplayCache
+	}
 	refuse := func(r string) error { return &CallError{Reason: r} }
 	if c == nil || c.V != CallVersion || !idRE.MatchString(c.Agent) || !idRE.MatchString(c.Tool) ||
 		len(c.Args) > MaxArgsBytes || !utf8.ValidString(c.Args) || !hex64RE.MatchString(c.ArgsSHA256) ||
@@ -205,7 +213,7 @@ func VerifyCall(c *Call, opt VerifyOptions) error {
 	if d := nowMs - c.TS; d > skewMs || -d > skewMs {
 		return refuse(ReasonStale)
 	}
-	if opt.Replay != nil && !opt.Replay.add(c.Agent, c.Nonce, c.TS+skewMs, nowMs) {
+	if !opt.Replay.add(c.Agent, c.Nonce, c.TS+skewMs, nowMs) {
 		return refuse(ReasonReplay)
 	}
 	return nil
@@ -294,11 +302,20 @@ func (l *Log) Head() (string, int) {
 	return l.head, len(l.lines)
 }
 
-// Anchor is what a verifier kept elsewhere to detect a truncated log. Zero values are unchecked.
+// Anchor is what a verifier kept elsewhere (the writer's Log.Head) to detect a truncated or
+// rolled-back log. Unless Unanchored is true, Verify checks both: Length (0 means the log must be
+// empty) and Head (64 lowercase hex; 64 zeros for an empty log). An empty or malformed Head, or a
+// negative Length, is refused (ReasonAnchor). Unanchored: true skips both checks, and then a log
+// cut after any entry still verifies; it must come with zero Length and empty Head.
 type Anchor struct {
-	Length int    // expected entry count (> 0 to check)
-	Head   string // expected hash of the last entry ("" to skip)
+	Length     int    // expected entry count
+	Head       string // expected hash of the last entry
+	Unanchored bool   // explicitly verify without an anchor (truncation is not detected)
 }
+
+// ReasonAnchor is the Result.Reason when Verify gets an unusable anchor: no valid Head or a
+// negative Length without Unanchored, or Unanchored together with a Length or Head.
+const ReasonAnchor = "anchor"
 
 // Result is the outcome of Verify. When OK is false, FirstBad is the 0-based index of the first bad
 // entry and Reason says why.
@@ -313,6 +330,11 @@ type Result struct {
 // Verify checks an audit log (JSON Lines) with the writer's public sign keyset and returns the
 // first bad entry, if any (FORMAT.md section 2).
 func Verify(ks *keyset.Keyset, log []byte, anchor Anchor) Result {
+	if anchor.Unanchored && (anchor.Length != 0 || anchor.Head != "") ||
+		!anchor.Unanchored && (anchor.Length < 0 || !hex64RE.MatchString(anchor.Head)) {
+		// Fail closed before reading anything: without an anchor a truncated log looks valid.
+		return Result{OK: false, Head: zeroHash, FirstBad: 0, Reason: ReasonAnchor}
+	}
 	lines := splitLines(log)
 	prev, lastTS := zeroHash, int64(0)
 	bad := func(i int, r string) Result {
@@ -344,10 +366,10 @@ func Verify(ks *keyset.Keyset, log []byte, anchor Anchor) Result {
 		prev, lastTS = e.Hash, e.TS
 	}
 	n := len(lines)
-	if anchor.Length > 0 && n != anchor.Length {
+	if !anchor.Unanchored && n != anchor.Length {
 		return bad(min(n, anchor.Length), "length")
 	}
-	if anchor.Head != "" && prev != anchor.Head {
+	if !anchor.Unanchored && prev != anchor.Head {
 		return bad(max(n-1, 0), "head")
 	}
 	return Result{OK: true, Entries: n, Head: prev, FirstBad: -1}

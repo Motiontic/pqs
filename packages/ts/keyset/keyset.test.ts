@@ -148,3 +148,92 @@ test('keyset JSON: MAX_KEYSET_BYTES accepted, one byte more rejected before pars
   // UTF-8 bytes, not UTF-16 units
   assert.throws(() => keyset.load(text + 'é'.repeat(keyset.MAX_KEYSET_BYTES - text.length)), tooLarge);
 });
+
+test('serialize writes the public form unless { secret: true }', () => {
+  const ks = keyset.add(keyset.create('sign'));
+  for (const text of [keyset.serialize(ks), keyset.serialize(ks, {}), keyset.serialize(ks, { secret: false }), JSON.stringify(ks)]) {
+    for (const k of JSON.parse(text).keys) assert.equal('secret' in k, false);
+  }
+  for (const k of JSON.parse(keyset.serialize(ks, { secret: true })).keys) assert.equal(typeof k.secret, 'string');
+});
+
+test('load rejects a keyset that mixes public and private keys', () => {
+  for (const p of PURPOSES) {
+    const f = JSON.parse(keyset.serialize(keyset.add(keyset.create(p)), { secret: true }));
+    for (const i of [0, 1]) {
+      const g = structuredClone(f);
+      delete g.keys[i].secret;
+      assert.throws(() => keyset.load(g), /all public or all private/, `${p} key ${i}`);
+    }
+  }
+});
+
+test('add keeps the primary key suite unless a suite is given; it needs a private keyset', () => {
+  for (const [p, suite] of [['seal', 'PQL-HIGH'], ['seal', 'PQL-CNSA'], ['sign', 'PQL-HIGH'], ['sign', 'PQL-CNSA']] as const) {
+    const ks = keyset.add(keyset.create(p, { suite }));
+    assert.deepEqual(ks.keys.map((k) => k.suite), [suite, suite]);
+    assert.equal(keyset.add(ks, { suite: 'PQL-DEFAULT' }).keys[2].suite, 'PQL-DEFAULT');
+  }
+  // After a promote the new primary's suite is what add follows.
+  let ks = keyset.add(keyset.create('seal'), { suite: 'PQL-CNSA' });
+  ks = keyset.promote(ks, ks.keys[1].kid);
+  assert.equal(keyset.add(ks).keys[2].suite, 'PQL-CNSA');
+  assert.throws(() => keyset.add(keyset.toPublic(ks)), /private keyset/);
+});
+
+// spec/keyset.md §4.1: one strict rule in every SDK (checked across SDKs by conformance/diff.mjs).
+test('strict parsing: no byte-order mark, valid UTF-8', () => {
+  const text = keyset.serialize(keyset.create('sign'));
+  assert.equal(keyset.load(text).keys.length, 1);
+  assert.throws(() => keyset.load('﻿' + text), /byte-order mark/);
+  assert.throws(() => keyset.load(Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), Buffer.from(text)])), /byte-order mark/);
+  assert.throws(() => keyset.load(Buffer.concat([Buffer.from(text), Buffer.from([0xff])])), /UTF-8/);
+});
+
+test('strict parsing: member names are exact and case-sensitive, top level and per key', () => {
+  const f = JSON.parse(keyset.serialize(keyset.create('sign')));
+  const rename = (o: Record<string, unknown>, from: string, to: string) => {
+    const { [from]: v, ...rest } = o;
+    return { ...rest, [to]: v };
+  };
+  const cases = [
+    rename(f, 'keys', 'KEYS'),
+    rename(f, 'purpose', 'Purpose'),
+    rename(f, 'pql_keyset', 'PQL_KEYSET'),
+    { ...f, keys: [rename(f.keys[0], 'kid', 'Kid')] },
+    { ...f, keys: [rename(f.keys[0], 'public', 'Public')] },
+    { ...f, keys: [{ ...f.keys[0], extra: 1 }] },
+  ];
+  for (const c of cases) {
+    assert.throws(() => keyset.load(c), PQLError, JSON.stringify(Object.keys(c)));
+    assert.throws(() => keyset.load(JSON.stringify(c)), PQLError);
+  }
+  // Duplicate member names: the last value wins (as in every SDK).
+  const text = keyset.serialize(keyset.create('sign'));
+  assert.equal(keyset.load(text.replace('"purpose": "sign"', '"purpose": "seal", "purpose": "sign"')).purpose, 'sign');
+});
+
+test('strict parsing: pql_keyset is written exactly 0', () => {
+  const text = keyset.serialize(keyset.create('sign'));
+  assert.match(text, /"pql_keyset": 0,/);
+  for (const v of ['0.0', '0e0', '0E+0', '-0', '0.00', '1', '"0"', 'null']) {
+    assert.throws(() => keyset.load(text.replace('"pql_keyset": 0,', `"pql_keyset": ${v},`)), PQLError, v);
+  }
+  assert.throws(() => keyset.load({ ...JSON.parse(text), pql_keyset: -0 }), PQLError);
+});
+
+test('strict parsing: created is YYYY-MM-DDTHH:MM:SS[.F]Z and a real calendar time', () => {
+  const f = JSON.parse(keyset.serialize(keyset.create('sign')));
+  const withCreated = (c: string) => ({ ...f, keys: [{ ...f.keys[0], created: c }] });
+  for (const ok of ['2026-12-03T16:00:00Z', '2024-02-29T00:00:00Z', '2000-02-29T23:59:59Z', '2026-01-31T00:00:00.1Z', '2026-01-31T00:00:00.123456789Z']) {
+    assert.equal(keyset.load(withCreated(ok)).keys[0].created, ok);
+  }
+  for (const bad of [
+    '2026-02-30T00:00:00Z', '2026-02-29T00:00:00Z', '1900-02-29T00:00:00Z', '2026-04-31T00:00:00Z', '2026-13-01T00:00:00Z',
+    '2026-00-01T00:00:00Z', '2026-01-00T00:00:00Z', '2026-01-01T24:00:00Z', '2026-01-01T00:60:00Z', '2026-01-01T00:00:60Z',
+    '2026-01-01T00:00:00.1234567890Z', '2026-01-01T00:00:00.Z', '2026-01-01t00:00:00Z', '2026-01-01T00:00:00z',
+    '2026-01-01 00:00:00Z', '2026-01-01T00:00:00+00:00', '2026-01-01T00:00:00', '2026-1-01T00:00:00Z', ' 2026-01-01T00:00:00Z',
+  ]) {
+    assert.throws(() => keyset.load(withCreated(bad)), /created/, bad);
+  }
+});
