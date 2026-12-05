@@ -52,7 +52,10 @@ PyPI token and offline release signing key. Spec: [SPEC.md](SPEC.md).
   (the `dist/cli-0.2.0/` output directory, the tag names, the awk that extracts the release
   notes) and the CHANGELOG merge. Nothing else was found. One nit fixed: the example version in
   `release-cli.sh`.
-- **Witness:** WITNESS_RESULT
+- **Witness: 8/8 use cases pass** on ceda9eb against real PostgreSQL and MinIO
+  ([report](https://app.witness.motiontic.com/d/PQS-22/report/1)). The conformance matrix and the
+  differential check also pass there.
+- **GitHub CI on ceda9eb:** `make ci`, fuzz, fuzz (address), timing and CodeQL all pass.
 
 ### How to publish (after this merges)
 This follows [docs/release.md](docs/release.md). Run everything on the squash-merge commit.
