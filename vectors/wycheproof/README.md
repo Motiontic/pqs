@@ -70,8 +70,9 @@ combiner, so the vector's attacker-controlled input enters exactly where it does
   low-order points that cause it) rejected by all three engines, which spec/suites.md §2 allows;
   other X25519 classes computed per RFC 7748. P-384 compressed points rejected (PQL takes only
   uncompressed SEC1). RSA DigestInfo without NULL rejected. Ed25519 mixed-order keys accepted
-  everywhere; **small-order Ed25519 public keys are rejected by node:crypto but accepted by pyca and
-  Go** (safe because Ed25519 is only ever half of the composite, with ML-DSA-65).
+  everywhere. Small-order Ed25519 public keys are rejected everywhere: PQL refuses them itself at
+  import with a constant table, because the engines disagreed (node:crypto rejected them, pyca and
+  Go accepted them).
 - Cases an engine API or PQL's encoding cannot express are skipped by flag or group type and the
   count is printed, never silently: ML-KEM expanded decapsulation keys (PQL stores seeds), the fixed
   `m` of derandomized encaps (the ek import is still checked), AES-GCM other than AES-256 / 96-bit

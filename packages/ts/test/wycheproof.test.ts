@@ -24,7 +24,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { hkdfSha256, sha3_256 } from '../internal/bytes.ts';
-import { mldsa65Public } from '../internal/composite.ts';
+import { ed25519SmallOrder, mldsa65Public } from '../internal/composite.ts';
 import {
   HIGH_KEM_LABEL, cnsaKemDecaps, cnsaKemEncaps, cnsaKemFromSecret, highKemDecaps, highKemFromSecret, mldsa87Public, mldsa87Verify, p384Public,
 } from '../internal/suites_v01.ts';
@@ -271,15 +271,17 @@ test('wycheproof x25519_test (X-Wing decaps)', () => {
 });
 
 // ---- Ed25519 (composite second half) ---------------------------------------------------------------
-// RFC 8032 leaves small- and mixed-order public keys to the verifier. OpenSSL (node:crypto) refuses
-// signatures under a small-order public key and verifies cofactorless otherwise, so a signature
-// under a mixed-order key that satisfies the cofactorless equation is accepted.
+// RFC 8032 leaves small- and mixed-order public keys to the verifier. PQL refuses small-order public
+// keys itself at import (a constant table, the same in every SDK), so the answer does not depend on
+// the engine. Otherwise OpenSSL verifies cofactorless, so a signature under a mixed-order key that
+// satisfies the cofactorless equation is accepted.
 const ED25519_ALLOW: Allow = [
-  ['SmallOrderPublicKey', 'reject', 'OpenSSL rejects small-order public keys (no universal forgery under the identity key)'],
+  ['SmallOrderPublicKey', 'reject', 'PQL refuses small-order public keys at import, in every SDK'],
   ['MixedOrderPublicKey', 'accept', 'OpenSSL accepts mixed-order public keys; cofactorless verification'],
 ];
 test('wycheproof ed25519_test (composite Ed25519 call)', () => {
   runFile('ed25519_test', ED25519_ALLOW, (g, tc) => verdict(() => {
+    if (ed25519SmallOrder(H(g.publicKey.pk))) return false; // compositePublic's import check
     const pk = crypto.createPublicKey({ key: H(g.publicKey.pk), format: 'raw-public', asymmetricKeyType: 'ed25519' } as never);
     const sig = H(tc.sig);
     if (sig.length !== 64) return false; // the composite signature is split at a fixed offset

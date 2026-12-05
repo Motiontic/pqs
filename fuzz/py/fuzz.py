@@ -156,7 +156,7 @@ POLICY_SEEDS = [
     "  suite: PQL-HIGH\n", "unknown: 1\n",
 ]
 
-BATCH_CTX = [("users", "email", "42"), ("users", "ssn", "42"), ("", "", "")]
+BATCH_CTX = [("users", "email", "42"), ("users", "ssn", "42"), ("orders", "note", "7")]
 BATCH_PTS = [b"alice@example.com", b"", b"0123456789" * 100]
 _sealer = seal_batch.Sealer(SEAL_KS)
 BATCH_FIELDS = [_sealer.seal(c, BATCH_PTS[i]) for i, c in enumerate(BATCH_CTX)]
@@ -179,7 +179,7 @@ for _n in (0, 100, stream.CHUNK_SIZE, stream.CHUNK_SIZE + 7):
 assert wh_verifier().verify(WH_HEADER, WH_BODY) == WH_KEY.kid
 for _t in JWTS:
     assert legacy.verify_jwt(_t, LG_KEYS, **LG)["sub"] == "user-7"
-assert audit.verify_call(CALL_JSON, keys_for, now_ms=T0 * 1000)["nonce"] == CALL["nonce"]
+assert audit.verify_call(CALL_JSON, keys_for, now_ms=T0 * 1000, replay=audit.ReplayCache())["nonce"] == CALL["nonce"]
 assert audit.verify(LOG, SIGN_KS, length=len(HEADS) - 1, head=HEADS[-1]).ok
 for _i, _f in enumerate(BATCH_FIELDS):
     assert OPENER.open(BATCH_CTX[_i], _f) == BATCH_PTS[_i]
@@ -355,8 +355,8 @@ def t_token(inp):
 def t_keyset(inp):
     ok, ks = expect_only(lambda: keyset.load(inp), PQLError)
     if ok:
-        once = keyset.dump(ks)
-        if keyset.dump(keyset.load(once)) != once:
+        once = keyset.dump(ks, secret=ks.is_private)
+        if keyset.dump(keyset.load(once), secret=ks.is_private) != once:
             raise Crash("keyset round trip unstable")
 
 
@@ -382,7 +382,7 @@ def t_legacy_jwt(inp):
 
 
 def t_audit_call(inp):
-    ok, c = expect_only(lambda: audit.verify_call(inp, keys_for, now_ms=T0 * 1000), audit.CallError)
+    ok, c = expect_only(lambda: audit.verify_call(inp, keys_for, now_ms=T0 * 1000, replay=audit.ReplayCache()), audit.CallError)
     # JSON spacing, escapes and member order may differ; the content may not.
     if ok and c != CALL:
         raise Crash("modified call verified")
@@ -392,7 +392,7 @@ def t_audit_log(inp):
     anchored = R.randrange(2) == 1
     n = len(HEADS) - 1
     try:
-        r = audit.verify(inp, SIGN_KS, length=n, head=HEADS[n]) if anchored else audit.verify(inp, SIGN_KS)
+        r = audit.verify(inp, SIGN_KS, length=n, head=HEADS[n]) if anchored else audit.verify(inp, SIGN_KS, unanchored=True)
     except Exception as e:
         raise Crash(f"verify raised {type(e).__name__}: {e}") from e
     # Accepted: the known chain (anchored) or a prefix of it (only an anchor detects truncation).
@@ -409,7 +409,7 @@ def grow_audit_line(n):
 
 
 def check_audit_grown(t):
-    r = audit.verify(t, SIGN_KS)
+    r = audit.verify(t, SIGN_KS, unanchored=True)
     if r.ok or r.first_bad != 0 or r.reason != "malformed":
         raise Crash("a log line over its limit was not malformed")
 

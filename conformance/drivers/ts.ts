@@ -26,7 +26,7 @@ const EXPECTED: Record<string, [string, string]> = {
   load: ['PQLError', 'keyset-error'], // the TS SDK raises the base PQLError for keyset problems
 };
 
-/** Canonical JSON: sorted keys (code point order), no spaces, non-ASCII and controls as \\uXXXX. */
+/** Canonical JSON: sorted keys (code point order), no spaces, non-ASCII and controls as \uXXXX. */
 function canon(v: unknown): string {
   if (v === null) return 'null';
   if (typeof v === 'boolean') return v ? 'true' : 'false';

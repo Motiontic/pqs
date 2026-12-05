@@ -78,7 +78,7 @@ def issue(job: dict) -> None:
     """Differential fuzzer setup (conformance/diff.mjs): a token keyset and one token per claims set."""
     ks = job["keysets"]
     tok = keyset.create("token")
-    write_secret(ks["token_private"], keyset.dump(tok))
+    write_secret(ks["token_private"], keyset.dump(tok, secret=True))
     Path(ks["token_public"]).write_text(keyset.dump(keyset.public(tok)), encoding="utf-8")
     priv = keyset.load(Path(ks["token_private"]).read_bytes())
     for t in job["tokens"]:

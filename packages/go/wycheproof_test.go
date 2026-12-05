@@ -463,12 +463,11 @@ func x25519Run(g *wpGroup, tc *wpCase) wpOutcome {
 
 // ---- Ed25519 ---------------------------------------------------------------------------------
 
-// RFC 8032 leaves small- and mixed-order public keys to the verifier. crypto/ed25519 does not reject
-// them and verifies cofactorless, so signatures that satisfy that equation are accepted (as pyca's
-// OpenSSL does; node:crypto rejects small-order keys). Safe in PQL only because Ed25519 is never used
-// alone: the composite also requires the ML-DSA-65 half, and a public key is fixed by its kid.
+// RFC 8032 leaves small- and mixed-order public keys to the verifier. PQL refuses small-order public
+// keys itself in ParseCompositePublic (a constant table, the same in every SDK), so the answer does
+// not depend on the engine. Otherwise crypto/ed25519 verifies cofactorless.
 var ed25519Allow = wpAllow{
-	{"SmallOrderPublicKey", "accept"},
+	{"SmallOrderPublicKey", "reject"},
 	{"MixedOrderPublicKey", "accept"},
 }
 

@@ -384,7 +384,7 @@ const (
 	legacyAud = "pql-fuzz"
 )
 
-var batchContexts = []sealbatch.Context{{Table: "users", Column: "email", Row: "42"}, {Table: "users", Column: "ssn", Row: "42"}, {}}
+var batchContexts = []sealbatch.Context{{Table: "users", Column: "email", Row: "42"}, {Table: "users", Column: "ssn", Row: "42"}, {Table: "orders", Column: "note", Row: "7"}}
 
 type webhookFx struct {
 	public []byte
@@ -422,6 +422,14 @@ type auditFx struct {
 	opts     audit.VerifyOptions
 	log      []byte
 	heads    []string
+}
+
+// verifyOpts returns the fixture options with a fresh replay cache, so the known call is
+// accepted on every fuzz input (a shared cache would refuse it as a replay after the first).
+func (af *auditFx) verifyOpts() audit.VerifyOptions {
+	o := af.opts
+	o.Replay = audit.NewReplayCache()
+	return o
 }
 
 var adFx = sync.OnceValue(func() *auditFx {
@@ -611,7 +619,11 @@ func FuzzKeysetLoad(f *testing.F) {
 			}
 			return
 		}
-		once, err := keyset.Marshal(ks)
+		marshal := keyset.MarshalSecret // round-trip the full form: secrets too, if it has them
+		if _, err := keyset.MarshalSecret(ks); err != nil {
+			marshal = keyset.Marshal
+		}
+		once, err := marshal(ks)
 		if err != nil {
 			t.Fatalf("marshal of a loaded keyset failed: %v", err)
 		}
@@ -619,7 +631,7 @@ func FuzzKeysetLoad(f *testing.F) {
 		if err != nil {
 			t.Fatalf("re-load of a marshalled keyset failed: %v", err)
 		}
-		twice, _ := keyset.Marshal(again)
+		twice, _ := marshal(again)
 		if !bytes.Equal(once, twice) {
 			t.Fatalf("keyset round trip unstable:\n%s\n%s", once, twice)
 		}
@@ -631,7 +643,7 @@ func FuzzKeysetLoad(f *testing.F) {
 func webhookVerify(header string, body []byte) (string, error) {
 	w := whFx()
 	// A fresh replay cache per call, so the known delivery is accepted every time.
-	v := must(webhooks.NewVerifier([][]byte{w.public}, webhooks.WithClock(func() time.Time { return T0 }), webhooks.WithReplayCache(webhooks.NewReplayCache(0))))
+	v := must(webhooks.NewVerifier([][]byte{w.public}, webhooks.NewReplayCache(0), webhooks.WithClock(func() time.Time { return T0 })))
 	return v.Verify(header, body)
 }
 
@@ -716,7 +728,7 @@ func FuzzAuditCall(f *testing.F) {
 			}
 			return
 		}
-		if err := audit.VerifyCall(c, af.opts); err != nil {
+		if err := audit.VerifyCall(c, af.verifyOpts()); err != nil {
 			var ce *audit.CallError
 			if !errors.As(err, &ce) {
 				t.Fatalf("verify call returned %v, want a *audit.CallError", err)
@@ -736,7 +748,7 @@ func checkAuditLog(t *testing.T, log []byte, anchored bool) audit.Result {
 	t.Helper()
 	af := adFx()
 	n := len(af.heads) - 1
-	var a audit.Anchor
+	a := audit.Anchor{Unanchored: true}
 	if anchored {
 		a = audit.Anchor{Length: n, Head: af.heads[n]}
 	}

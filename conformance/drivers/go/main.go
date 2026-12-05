@@ -483,7 +483,7 @@ func op1(q *batchReq, sealKs, signKs, tok *keyset.Keyset, cfg *batchConfig) (str
 }
 
 // canon is canonical JSON: sorted keys (code point order), no spaces, non-ASCII and controls as
-// \\uXXXX (UTF-16 escapes, like Python's json.dumps(ensure_ascii=True)). Integers are written in
+// \uXXXX (UTF-16 escapes, like Python's json.dumps(ensure_ascii=True)). Integers are written in
 // decimal; other numbers keep their JSON text.
 func canon(v any) (string, error) {
 	var o bytes.Buffer

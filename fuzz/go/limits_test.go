@@ -72,7 +72,7 @@ func TestGrowLegacyJWKS(t *testing.T) {
 func TestGrowAuditCall(t *testing.T) {
 	af := adFx()
 	c, err := audit.ParseCall(padJSON(t, af.callJSON, pql.MaxAuditCallBytes))
-	if err != nil || audit.VerifyCall(c, af.opts) != nil {
+	if err != nil || audit.VerifyCall(c, af.verifyOpts()) != nil {
 		t.Fatalf("a valid call of exactly MaxAuditCallBytes was refused: %v", err)
 	}
 	for _, k := range over {
@@ -188,7 +188,7 @@ func TestKnownInputsAccepted(t *testing.T) {
 		}
 	}
 	af := adFx()
-	if c, err := audit.ParseCall(af.callJSON); err != nil || audit.VerifyCall(c, af.opts) != nil {
+	if c, err := audit.ParseCall(af.callJSON); err != nil || audit.VerifyCall(c, af.verifyOpts()) != nil {
 		t.Fatalf("audit call: %v", err)
 	}
 	if r := checkAuditLog(t, af.log, true); !r.OK || r.Entries != len(af.heads)-1 {

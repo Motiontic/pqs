@@ -200,6 +200,8 @@ def x25519_run(g, tc):
 
 def ed25519_run(g, tc):
     def f():
+        if S.ed25519_small_order(H(g["publicKey"]["pk"])):  # check_public's import check
+            return False
         pk = ed25519.Ed25519PublicKey.from_public_bytes(H(g["publicKey"]["pk"]))
         sig = H(tc["sig"])
         if len(sig) != S.ED25519_SIG_LEN:  # the composite signature is split at a fixed offset
@@ -322,13 +324,11 @@ X25519_ALLOW = [
     ("EdgeCaseMultiplication", "accept"),
     ("Ktv", "accept"),
 ]
-# RFC 8032 leaves small- and mixed-order public keys to the verifier. pyca's OpenSSL (4.1.x) does not
-# reject them: signatures that satisfy the cofactorless equation are accepted, including the
-# identity-key "universal forgery" ones. This DIFFERS from node:crypto (which rejects small-order
-# keys) and matches Go. It is safe in PQL only because Ed25519 is never used alone: the composite
-# also requires the ML-DSA-65 half, and a public key is fixed by its kid (spec/keyset.md).
+# RFC 8032 leaves small- and mixed-order public keys to the verifier. PQL refuses small-order public
+# keys itself at import (a constant table, the same in every SDK), so the answer does not depend on
+# the engine. Otherwise pyca's OpenSSL verifies cofactorless.
 ED25519_ALLOW = [
-    ("SmallOrderPublicKey", "accept"),
+    ("SmallOrderPublicKey", "reject"),
     ("MixedOrderPublicKey", "accept"),  # cofactorless verification
 ]
 # PQL accepts only the 97-byte uncompressed SEC1 form (spec/suites.md section 6.1).

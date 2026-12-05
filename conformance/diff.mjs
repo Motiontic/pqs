@@ -193,6 +193,7 @@ function makeRng(seedHex) {
 const INTERESTING = [0x00, 0x01, 0x7f, 0x80, 0xfe, 0xff];
 const SUITE_IDS = [0x0000, 0x0001, 0x0002, 0x0003, 0x00ff, 0xff00, 0xffff];
 const b64u = (b) => b.toString('base64url');
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
 
 /** Valid UTF-8 or the replacement-char round trip (text inputs are strings in every SDK). */
 const toUtf8 = (b) => Buffer.from(b.toString('utf8'), 'utf8');
@@ -324,7 +325,7 @@ function mutateArmored(R, data, corpus, log) {
   return Buffer.from(mutateText(R, s, log), 'utf8');
 }
 
-const decodePart = (p) => { try { return JSON.parse(Buffer.from(p, 'base64url').toString('utf8')); } catch { return null; } };
+const decodePart = (p) => { try { const o = JSON.parse(Buffer.from(p, 'base64url').toString('utf8')); return isObj(o) ? o : null; } catch { return null; } };
 const encodePart = (o) => b64u(Buffer.from(typeof o === 'string' ? o : JSON.stringify(o), 'utf8'));
 
 function mutateToken(R, data, corpus, log) {
@@ -386,18 +387,28 @@ const CREATED = ['2026-12-03T16:00:00+00:00', '2026-12-03T16:00:00.123456789Z', 
   '2026-12-03t16:00:00z', '2026-12-03', '2026-13-03T16:00:00Z', '2026-02-30T16:00:00Z', '2026-12-03T24:00:00Z', '2026-12-03T16:00:60Z',
   '2026-12-03T16:00:00-23:59', '+2026-12-03T16:00:00Z', '20261203T160000Z', 'x', '', '0000-01-01T00:00:00Z', '9999-12-31T23:59:59Z'];
 const JVALS = [null, 0, 1, -1, '', 'x', [], {}, true, false, 'seal', 'sign', 'token', 'primary', 'PQL-DEFAULT'];
-const caseFlip = (k) => (R) => R.pick([k.toUpperCase(), k[0].toUpperCase() + k.slice(1), k.replace(/_/g, '-')]);
+const caseFlip = (k) => (R) => (k === '' ? 'X' : R.pick([k.toUpperCase(), k[0].toUpperCase() + k.slice(1), k.replace(/_/g, '-')]));
 
-/** Structure-aware keyset file edits (spec/keyset.md), then occasionally raw byte edits. */
+/**
+ * Structure-aware keyset file edits (spec/keyset.md), then occasionally raw byte edits. Earlier
+ * edits can leave any JSON shape (a key that is a string, an empty object, an array at the top), so
+ * every edit checks the shape it needs and falls back to a raw byte edit when it is not there.
+ */
 function mutateKeyset(R, data, corpus, log) {
   let obj;
   try { obj = JSON.parse(data.toString('utf8')); } catch { return mutateBytes(R, data, corpus, log); }
-  if (obj === null || typeof obj !== 'object' || !Array.isArray(obj.keys) || !obj.keys.length) return mutateBytes(R, data, corpus, log);
+  if (!isObj(obj) || !Array.isArray(obj.keys) || !obj.keys.length) return mutateBytes(R, data, corpus, log);
   const keys = obj.keys;
-  const key = R.pick(keys);
-  const other = () => { const o = corpus.filter((x) => x.op === 'load'); try { return JSON.parse(R.pick(o).data.toString('utf8')); } catch { return null; } };
+  const objKeys = keys.filter(isObj);
+  const key = objKeys.length ? R.pick(objKeys) : null;
+  const other = () => {
+    const o = corpus.filter((x) => x.op === 'load');
+    try { const j = JSON.parse(R.pick(o).data.toString('utf8')); return isObj(j) && Array.isArray(j.keys) ? j.keys.filter(isObj) : []; } catch { return []; }
+  };
   let text = null;
-  const e = R.int(22);
+  let e = R.int(22);
+  // Edits that need a field to rename/delete, or a key object, fall back to a raw edit without one.
+  if ((e <= 1 && !Object.keys(obj).length) || (e >= 5 && e <= 15 && (key === null || ((e === 5 || e === 6) && !Object.keys(key).length)))) e = 99;
   switch (e) {
     case 0: { const f = R.pick(Object.keys(obj)); delete obj[f]; log.push(`del-top:${f}`); break; }
     case 1: { const f = R.pick(Object.keys(obj)); const v = obj[f]; delete obj[f]; obj[caseFlip(f)(R)] = v; log.push(`case-top:${f}`); break; }
@@ -433,20 +444,20 @@ function mutateKeyset(R, data, corpus, log) {
       log.push(`${f}-flip`);
       break;
     }
-    case 15: { if (key.secret !== undefined) delete key.secret; else { const o = other(); const s = o?.keys?.find((k) => k.secret)?.secret; if (s) key.secret = s; } log.push('secret-toggle'); break; }
+    case 15: { if (key.secret !== undefined) delete key.secret; else { const s = other().find((k) => typeof k.secret === 'string')?.secret; if (s) key.secret = s; } log.push('secret-toggle'); break; }
     case 16: { // key list edits
       const t = R.int(5);
-      if (t === 0) keys.push(JSON.parse(JSON.stringify(key)));
+      if (t === 0) keys.push(JSON.parse(JSON.stringify(R.pick(keys))));
       else if (t === 1 && keys.length > 1) keys.splice(R.int(keys.length), 1);
       else if (t === 2) keys.reverse();
       else if (t === 3) keys.push(R.pick(JVALS));
-      else { for (const k of keys) k.status = R.pick(['primary', 'active']); }
+      else { for (const k of objKeys) k.status = R.pick(['primary', 'active']); }
       log.push(`keys-edit${t}`);
       break;
     }
     case 17: { // merge a key from another keyset (another suite or purpose): mixed keysets
       const o = other();
-      if (o?.keys?.length) { const k = JSON.parse(JSON.stringify(R.pick(o.keys))); if (R.chance(0.7)) k.status = 'active'; keys.push(k); }
+      if (o.length) { const k = JSON.parse(JSON.stringify(R.pick(o))); if (R.chance(0.7)) k.status = 'active'; keys.push(k); }
       log.push('merge-key');
       break;
     }
@@ -710,7 +721,7 @@ let code = 1;
 try {
   code = opts.replay ? await replay(path.resolve(opts.replay)) : await main();
 } catch (e) {
-  console.error(`diff: error: ${e.message}`);
+  console.error(`diff: error (seed ${SEED}): ${e.stack ?? e.message}`);
 } finally {
   cleanup();
 }

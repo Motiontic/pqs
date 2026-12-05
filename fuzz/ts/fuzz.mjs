@@ -113,7 +113,9 @@ const JWTS = ['ES256', 'RS256'].map((alg) => {
 
 const CALL = audit.signCall(SIGN_KS, { agent: 'agent-1', tool: 'db.query', args: '{"sql":"select 1","limit":10}', now: T0 * 1000 });
 const CALL_JSON = JSON.stringify(CALL);
-const CALL_OPTS = { keysFor: (a) => (a === 'agent-1' ? SIGN_KS : null), now: T0 * 1000 };
+const CALL_BASE = { keysFor: (a) => (a === 'agent-1' ? SIGN_KS : null), now: T0 * 1000 };
+// A fresh replay cache per call, so the known call is accepted on every input.
+const callOpts = () => ({ ...CALL_BASE, replay: new audit.ReplayCache() });
 const auditLog = new audit.AuditLog(SIGN_KS);
 const HEADS = [audit.ZERO_HASH];
 for (const [i, ev] of ['{"op":"login","user":"u1"}', '{"op":"read","rows":[1,2,3]}', 'plain text évent'].entries()) HEADS.push(auditLog.append(ev, T0 * 1000 + i * 1000).hash);
@@ -125,7 +127,7 @@ const POLICY_SEEDS = [
   '  suite: PQL-HIGH\n', 'unknown: 1\n',
 ];
 
-const BATCH_CTX = [{ table: 'users', column: 'email', row: '42' }, { table: 'users', column: 'ssn', row: '42' }, { table: '', column: '', row: '' }];
+const BATCH_CTX = [{ table: 'users', column: 'email', row: '42' }, { table: 'users', column: 'ssn', row: '42' }, { table: 'orders', column: 'note', row: '7' }];
 const BATCH_PTS = [Buffer.from('alice@example.com'), Buffer.alloc(0), Buffer.from('0123456789'.repeat(100))];
 const sealer = new sealBatch.Sealer(SEAL_KS);
 const BATCH_FIELDS = BATCH_CTX.map((c, i) => sealer.seal(c, BATCH_PTS[i]));
@@ -151,9 +153,9 @@ for (const n of [0, 100, stream.CHUNK_SIZE, stream.CHUNK_SIZE + 7]) {
 // the known input" branches are reachable.
 {
   const check = (what, ok) => { if (!ok) throw new Error(`setup: known ${what} was not accepted`); };
-  check('webhook', new webhooks.Verifier([WH_KEY.public], { clock: () => T0 * 1000 }).verify(WH_HEADER, WH_BODY) === WH_KEY.kid);
+  check('webhook', new webhooks.Verifier([WH_KEY.public], { clock: () => T0 * 1000, cache: new webhooks.ReplayCache() }).verify(WH_HEADER, WH_BODY) === WH_KEY.kid);
   for (const t of JWTS) check('legacy token', legacy.verifyJwt(t, LG_KEYS, LG).sub === 'user-7');
-  check('audit call', audit.verifyCall(CALL_JSON, CALL_OPTS).nonce === CALL.nonce);
+  check('audit call', audit.verifyCall(CALL_JSON, callOpts()).nonce === CALL.nonce);
   check('audit log', audit.verify(SIGN_KS, LOG, { length: HEADS.length - 1, head: HEADS.at(-1) }).ok);
   BATCH_FIELDS.forEach((f, i) => check('batch field', OPENER.open(BATCH_CTX[i], f).equals(BATCH_PTS[i])));
   for (const [h, k] of RECORDS) check('record', rotate.openDataKey(SEAL_KS, H(h), k.kind).dataKey.equals(k.dataKey));
@@ -328,7 +330,7 @@ const TARGETS = {
     },
     grow: {
       limit: L.MAX_WEBHOOK_HEADER_BYTES, make: (n) => padWith(WH_HEADER, n, 'A'),
-      check: (h) => mustReject(() => new webhooks.Verifier([WH_KEY.public], { clock: () => T0 * 1000 }).verify(h, WH_BODY), webhooks.WebhookError),
+      check: (h) => mustReject(() => new webhooks.Verifier([WH_KEY.public], { clock: () => T0 * 1000, cache: new webhooks.ReplayCache() }).verify(h, WH_BODY), webhooks.WebhookError),
     },
   },
   'legacy-jwks': {
@@ -353,7 +355,7 @@ const TARGETS = {
     text: true,
     seeds: [CALL_JSON, CALL_JSON.replaceAll('","', '", "'), '{"v":"pql-call/v0"}'],
     run(input) {
-      const r = expectOnly(() => audit.verifyCall(input, CALL_OPTS), audit.CallError);
+      const r = expectOnly(() => audit.verifyCall(input, callOpts()), audit.CallError);
       // JSON spacing, escapes and member order may differ; the content may not.
       if (r.ok && Object.keys(CALL).some((k) => r.value[k] !== CALL[k])) throw new Crash('modified call verified');
     },
@@ -365,7 +367,7 @@ const TARGETS = {
       const anchored = rint(2) === 1;
       const n = HEADS.length - 1;
       let r;
-      try { r = audit.verify(SIGN_KS, input, anchored ? { length: n, head: HEADS[n] } : {}); } catch (e) { throw new Crash(`verify threw ${e?.name}: ${e?.message}`); }
+      try { r = audit.verify(SIGN_KS, input, anchored ? { length: n, head: HEADS[n] } : { unanchored: true }); } catch (e) { throw new Crash(`verify threw ${e?.name}: ${e?.message}`); }
       // Accepted: the known chain (anchored) or a prefix of it (only an anchor detects truncation).
       if (r.ok && (r.entries > n || r.head !== HEADS[r.entries] || (anchored && r.entries !== n))) throw new Crash('modified log verified');
       if (!r.ok && !['malformed', 'seq', 'chain', 'ts', 'hash', 'signature', 'length', 'head'].includes(r.reason)) throw new Crash(`unknown reason ${r.reason}`);
@@ -373,7 +375,7 @@ const TARGETS = {
     grow: {
       limit: L.MAX_AUDIT_LINE_BYTES,
       make: (n) => { const lines = LOG.toString().split('\n'); lines[0] = padJson(lines[0], n); return lines.join('\n'); },
-      check: (t) => { const r = audit.verify(SIGN_KS, t); if (r.ok || r.firstBad !== 0 || r.reason !== 'malformed') throw new Crash('a log line over its limit was not malformed'); },
+      check: (t) => { const r = audit.verify(SIGN_KS, t, { unanchored: true }); if (r.ok || r.firstBad !== 0 || r.reason !== 'malformed') throw new Crash('a log line over its limit was not malformed'); },
     },
   },
   policy: {
