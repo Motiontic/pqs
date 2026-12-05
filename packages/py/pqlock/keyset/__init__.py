@@ -95,7 +95,7 @@ def _new_key(purpose: str, suite: str, status: str) -> Key:
 
 
 def _check_purpose_suite(purpose: object, suite: object) -> None:
-    if purpose not in S.PURPOSES:
+    if not isinstance(purpose, str) or purpose not in S.PURPOSES:
         raise KeysetError(f"pql: unknown keyset purpose {purpose!r}")
     if not isinstance(suite, str) or suite not in S.SUITE_NAMES:
         raise KeysetError(f"pql: unsupported suite {suite!r}")
@@ -220,7 +220,8 @@ def _from_obj(obj: Mapping) -> Keyset:
     if type(v) is not int or v != FORMAT_VERSION:
         raise KeysetError("pql: unsupported keyset format version")
     purpose = obj.get("purpose")
-    if purpose not in S.PURPOSES:
+    # isinstance first: PURPOSES is a dict, and a JSON list or object is unhashable (TypeError).
+    if not isinstance(purpose, str) or purpose not in S.PURPOSES:
         raise KeysetError("pql: unknown keyset purpose")
     raw = obj.get("keys")
     if not isinstance(raw, list) or not raw:
