@@ -83,7 +83,9 @@ differential fuzzer depends on. Lands after it.
       goes through PQL.
   - **CI security** (permissions, SHA pins, triggers, Dockerfile digest): no findings in either
     round.
-- **Witness:** WITNESS
+- **Witness: 8/8 use cases pass** against real PostgreSQL and MinIO
+  ([report](https://app.witness.motiontic.com/d/PQS-20/report/2)). This includes the uc7 harness
+  fix merged from #19.
 
 ### Risk
 - **No product code changes.** Under `packages/`, the diff touches only the three Wycheproof
