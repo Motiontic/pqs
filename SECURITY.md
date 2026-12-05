@@ -9,7 +9,7 @@ Please report security problems privately. Do not open a public issue, pull requ
 
 1. **GitHub private vulnerability reporting (preferred):** on this repository, go to
    **Security → Report a vulnerability**. Only the maintainers can see the report.
-2. **Email:** [akash@motiontic.com](mailto:akash@motiontic.com).
+2. **Email:** [security@motiontic.com](mailto:security@motiontic.com).
 
 Include the affected package (npm `pqlock`, PyPI `pqlock`, the Go module or the `pql` CLI), the
 version or commit, a description, and a proof of concept or reproduction steps. Tell us whether
