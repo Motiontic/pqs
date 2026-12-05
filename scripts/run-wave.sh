@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run one wave of PQS loops with gloop (gstack-loops).
+# Run one wave of PQL loops with gloop (gstack-loops).
 # Usage: scripts/run-wave.sh <wave-number>   (0..4, see loops/waves.json)
 # Loops in a wave run in parallel, at most maxParallel at once.
 # Builds and tests happen in Witness (the PR triggers a sandbox); this script only drives the agents.
